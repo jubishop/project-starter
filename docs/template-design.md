@@ -641,6 +641,18 @@ find the error and still copies it to the index log as it arrives. Forcing
 the CPU on every refresh was rejected, since the GPU embeds faster wherever
 it is available.
 
+QMD doesn't document `GGML_METAL_DEVICES`, so a backend release could rename
+or drop it. `bin/smoke-qmd` therefore ends by rebuilding its index, then
+running a keyword and a vector lookup, under `sandbox-exec` with a profile
+that denies opening `AGXDeviceUserClient`, and the Mac's weekly updater
+installs no runtime that fails it
+([issue #109](https://github.com/jubishop/project-starter/issues/109)).
+Strict diagnostics there accept each failed Metal attempt whole, from its
+first Metal error through the engine's retry line, rather than line by line,
+since a lookup's attempt prints QMD stack traces that change between
+releases; they judge everything else as usual, apart from QMD's notice that
+its CPU-only prebuilt is unavailable.
+
 ### CPU lookups without Metal — 2026-12-07
 
 In the same sandbox, QMD 2.9.0's `vsearch` and `query` load their models on

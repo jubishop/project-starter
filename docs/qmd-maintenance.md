@@ -64,11 +64,15 @@ QMD release version.
    `--project /path/to/adopter` for affected integrations.
 3. The smoke check covers fresh indexes, exclusions, keyword and vector
    retrieval, query expansion, reranking, repeat setup, linked worktrees,
-   orphaned-vector cleanup after an edit, and an index whose document and
+   orphaned-vector cleanup after an edit, an index whose document and
    vector counts match a fresh build's after a collection leaves
-   `.config/knowledge.json`.
+   `.config/knowledge.json`, and, in a `sandbox-exec` sandbox that denies
+   the GPU, a rebuild and lookups that retry on the CPU after Metal fails.
    It records diagnostics and rejects warnings in strict mode, including
-   warnings in indexing logs after a successful command.
+   warnings in indexing logs after a successful command. In the sandbox it
+   also accepts each failed Metal attempt, through the engine's retry line,
+   and QMD's notice that its CPU-only prebuilt is unavailable. A backend that
+   stops honoring `GGML_METAL_DEVICES=0` fails that step.
    On Apple M5 Macs, `ggml_metal_library_init_from_source: error compiling
    source` means the backend disabled Metal tensor acceleration. Treat it as a
    failed candidate rather than noise. Failure reports retain worker logs,

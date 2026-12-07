@@ -3,6 +3,44 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.7.0 — 2026-12-07
+
+### Synced
+
+- `bin/smoke-qmd` now ends by deleting its snapshot's index and rebuilding
+  it with `bin/qmd-index` under `sandbox-exec`, with a profile that denies
+  opening the GPU's `AGXDeviceUserClient`, then runs a keyword `search` and a
+  `vsearch` there
+  ([issue #109](https://github.com/jubishop/project-starter/issues/109)).
+  The rebuild must log 4.6.0's CPU retry and match a fresh build's document
+  and vector counts, and the `vsearch` must log 4.6.1's retry and find the
+  proof page. In that step, strict diagnostics accept each failed Metal
+  attempt, from its first Metal error through the engine's retry line, and
+  QMD's notice that its CPU-only prebuilt is unavailable, and judge
+  everything else as before. So the Mac's weekly updater installs no QMD or
+  node-llama-cpp release that stops honoring `GGML_METAL_DEVICES=0`, a
+  llama.cpp variable QMD doesn't document.
+  [Keep QMD current](docs/qmd-maintenance.md#verify-a-runtime-by-hand) and
+  [CPU embedding without Metal](docs/template-design.md#cpu-embedding-without-metal--2026-12-07)
+  say so. `bin/smoke-qmd` isn't in the bundle, so adopters receive only the
+  version change.
+
+### Manual follow-up
+
+None. Adopters take the [sync-only](docs/releases.md#sync-only-releases)
+path. The release changes nothing under `starter/bin/`, so it runs no
+adopter's tests, and neither managed module changes.
+
+### Verified
+
+`bin/check` passed 85 tests on macOS 27.0.1 with Python 3.15.2 and
+Git 2.56.1, and its strict `bin/smoke-qmd` run with QMD 2.9.0 (`aa247d0`)
+and node-llama-cpp 3.22.4's `mac-arm64-metal` prebuilt passed, the new step
+included. Strict smoke runs against copies of the bundle failed when the
+engine's CPU retry set only `QMD_FORCE_CPU=1`, since the sandboxed
+`bin/qmd-index` then failed with the same Metal errors, and when the retry
+logged an added `warning:` line, which strict diagnostics rejected.
+
 ## 4.6.1 — 2026-12-07
 
 ### Synced

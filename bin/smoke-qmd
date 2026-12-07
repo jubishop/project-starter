@@ -16,6 +16,15 @@ import tempfile
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
+# Denying the GPU's user client makes Metal fail as in agy's terminal sandbox, so the engine retries on the CPU.
+NO_GPU = ("/usr/bin/sandbox-exec", "-p",
+          '(version 1) (allow default) (deny iokit-open (iokit-user-client-class "AGXDeviceUserClient"))')
+CPU_RETRY = "failed on Metal; retrying on the CPU with QMD_FORCE_CPU=1 GGML_METAL_DEVICES=0"
+# Without a GPU, a failed Metal attempt, from its first Metal error through the engine's retry line, is expected, and
+# so is QMD's notice that the retry runs its Metal backend with offloading disabled.
+METAL_ATTEMPT = re.compile(r"^.*\bggml_(?:backend_)?metal\w*: error\b[\s\S]*?" + re.escape(CPU_RETRY) + r"\n?", re.M)
+CPU_NOTICE = ("QMD Warning: CPU-only llama.cpp prebuilt not available (NoBinaryFoundError); "
+              "using packaged backend with GPU offloading disabled.")
 
 
 def main():
@@ -37,11 +46,13 @@ def main():
     models.mkdir(parents=True, exist_ok=True)
     diagnostics = []
 
-    def observe(command, result):
+    def observe(command, result, without_gpu=False):
         if result.stderr:
             diagnostics.append({"command": list(command), "stderr": result.stderr})
             sys.stderr.write(result.stderr)
             plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", result.stderr)
+            if without_gpu:
+                plain = METAL_ATTEMPT.sub("", plain, count=1).replace(CPU_NOTICE, "")
             if args.strict_diagnostics and re.search(r"\b(?:warning|error|failed)\b", plain, re.I):
                 raise RuntimeError("Unexpected diagnostics from " + repr(command))
 
@@ -100,21 +111,22 @@ def main():
         (smoke_home / ".cache/qmd/models").symlink_to(models, target_is_directory=True)
         env["HOME"] = str(smoke_home)
 
-        def run(*command, cwd=repo, check=True):
+        def run(*command, cwd=repo, check=True, without_gpu=False):
             def worker_logs():
                 return "\n".join(str(path) + "\n" + path.read_text()[-12000:] for path in base.rglob("index.log"))
             try:
-                result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True,
-                                        timeout=args.command_timeout)
+                result = subprocess.run([*NO_GPU, *command] if without_gpu else command, cwd=cwd, env=env,
+                                        capture_output=True, text=True, timeout=args.command_timeout)
             except subprocess.TimeoutExpired as error:
                 raise RuntimeError(str(error) + "\n" + worker_logs()) from error
             if check and result.returncode:
                 raise RuntimeError("Command failed: " + repr(command) + "\n" + result.stdout + result.stderr + "\n" + worker_logs())
-            observe(command, result)
+            observe(command, result, without_gpu)
             if command[0] in {"bin/setup", "bin/qmd-index"}:
                 log = cwd / ".cache/qmd/index.log"
                 if log.exists():
-                    observe([*command, "index.log"], subprocess.CompletedProcess(command, 0, stderr=log.read_text()))
+                    observe([*command, "index.log"], subprocess.CompletedProcess(command, 0, stderr=log.read_text()),
+                            without_gpu)
             return result
 
         def passed(name):
@@ -233,6 +245,23 @@ def main():
         fresh = contents()
         assert refreshed == fresh and all(map(int.__lt__, fresh, with_dropped)), (with_dropped, refreshed, fresh)
         passed("a dropped collection's pages and vectors leave the index, as a fresh build shows")
+
+        # Last, since a later reading of the index log would find this rebuild's Metal errors.
+        for path in (repo / ".cache/qmd").glob("index.sqlite*"):
+            path.unlink()
+        run("bin/qmd-index", without_gpu=True)
+        log = (repo / ".cache/qmd/index.log").read_text()
+        assert "qmd embed " + CPU_RETRY in log, "The rebuild logged no CPU retry"
+        rebuilt = contents()
+        assert rebuilt == fresh, (fresh, rebuilt)
+        result = json.loads(run("bin/knowledge", "search", "orionmosaic", "--json", without_gpu=True).stdout)
+        assert result and "retrieval-proof.md" in json.dumps(result), result
+        lookup = run("bin/knowledge", "vsearch", "Each branch needs an independent search database",
+                     "--json", "-n", "5", without_gpu=True)
+        assert "QMD " + CPU_RETRY in lookup.stderr, lookup.stderr
+        result = json.dumps(json.loads(lookup.stdout))
+        assert any(name in result for name in ("retrieval-proof.md", "knowledge-search.md")), result
+        passed("a rebuild and lookups without the GPU, which embed on the CPU after Metal fails")
 
     print("Real-QMD smoke checks passed; report: " + str(output), flush=True)
     return 0
