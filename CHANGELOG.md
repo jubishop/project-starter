@@ -3,6 +3,57 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.6.0 — 2026-12-07
+
+### Synced
+
+- When `qmd embed` fails with a Metal error, as in a macOS sandbox that
+  denies GPU access, the refresh logs the failure and retries once on the
+  CPU with `QMD_FORCE_CPU=1` and `GGML_METAL_DEVICES=0`, unless the caller
+  set either variable
+  ([issue #107](https://github.com/jubishop/project-starter/issues/107)).
+  agy runs an agent's commands in such a sandbox, in its default mode too,
+  where `bin/setup` and any lookup that refreshed first failed with
+  `ggml_metal_init: error: failed to create command queue`.
+  `QMD_FORCE_CPU=1` alone still failed, since node-llama-cpp ships only its
+  Metal prebuilt for Apple silicon. The knowledge-search page's
+  [refresh and recovery](starter/docs/foundation/knowledge-search.md#refresh-and-recovery)
+  says so; see
+  [CPU embedding without Metal](docs/template-design.md#cpu-embedding-without-metal--2026-12-07).
+  `bin/knowledge vsearch` and `query` still load their models on Metal
+  there ([issue #108](https://github.com/jubishop/project-starter/issues/108)).
+
+### Manual follow-up
+
+None. Adopters take the [sync-only](docs/releases.md#sync-only-releases) path.
+In the managed modules, only `_knowledge.py` changed: `Knowledge.refresh` now
+runs `embed` through the new `Knowledge.embed` and `run_logged`, and no
+adopter imports any of them. Podhaven, the one adopter that imports from
+`_knowledge.py`, uses `atomic_json`, `git`, `git_environment`,
+`primary_checkout`, `read_json`, and `stamp`. Disposable clones of health,
+podhaven, and trading, synced to this change, passed health's
+`tests/test_pre_push.py`, podhaven's `bin/tests/test_pre_push_application.py`,
+`bin/tests/test_setup_application.py`, `bin/tests/test_simulator_check.py`,
+`bin/tests/test_test_all.py`, and `bin/tests/test_worktrees.py`, and trading's
+`tests/test_ci_workflow.py`. artisanalsoftware.com's `test/deployment.test.js`
+names `bin/_knowledge.py` only in a list of paths, and screenr's
+`bin/check-application` names `bin/_checks.py` only in a comment, so neither
+runs a managed script.
+
+### Verified
+
+`bin/check` passed 84 tests on macOS 27.0.1 with Python 3.15.2 and Git 2.56.1,
+and its strict `bin/smoke-qmd` run with QMD 2.9.0 (`aa247d0`) passed. The new
+refresh test failed on 4.5.0's engine, whose `bin/setup` stopped at the
+stand-in QMD's Metal error. In a temporary adopter on macOS 27.0.1 with QMD
+2.9.0 (`aa247d0`) and node-llama-cpp 3.22.4's `mac-arm64-metal` prebuilt,
+`sandbox-exec` with a profile that denies opening the GPU's
+`AGXDeviceUserClient` reproduced the failure: 4.5.0's `bin/setup` failed in
+`qmd embed` with the log above, as did a refresh with `QMD_FORCE_CPU=1` alone.
+With this change, `bin/setup` in that sandbox rebuilt the deleted index on the
+CPU after logging the retry, and `bin/knowledge search` found a README term,
+also after an uncommitted edit made it refresh first. No agent harness ran.
+
 ## 4.5.0 — 2026-11-26
 
 ### Synced

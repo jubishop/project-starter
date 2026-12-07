@@ -618,6 +618,29 @@ path, and fails with `Collection not found` whenever the index holds nothing
 under the name, such as after its file was deleted. QMD needs no fix, since
 it keeps a dropped collection's index state by design.
 
+### CPU embedding without Metal — 2026-12-07
+
+agy 1.5.25 runs an agent's commands in a macOS `sandbox-exec` sandbox, in its
+default `auto` mode too, and that sandbox denies GPU access. There
+`qmd embed` failed with `ggml_metal_init: error: failed to create command
+queue` and `Failed to create any embedding context`, so `bin/setup` and every
+lookup that refreshed first failed (jubishop/zshrc#636,
+[issue #107](https://github.com/jubishop/project-starter/issues/107)).
+node-llama-cpp ships only its Metal prebuilt for Apple silicon, so
+`QMD_FORCE_CPU=1`, which only stops QMD offloading layers to the GPU, still
+starts the Metal backend and fails the same way. `GGML_METAL_DEVICES=0`
+leaves that backend no device, so llama.cpp runs on the CPU.
+
+When `embed` exits nonzero and its output holds a `ggml_metal…: error` or
+`ggml_backend_metal…: error` line, the refresh logs the failure and retries
+once with both variables, unless the caller set either, which leaves the
+choice to the caller. Matching any Metal error, not only the command queue's,
+covers other ways Metal can fail, at the cost of a retry that may fail too.
+Only `embed` loads a model during a refresh. The engine reads QMD's output to
+find the error and still copies it to the index log as it arrives. Forcing
+the CPU on every refresh was rejected, since the GPU embeds faster wherever
+it is available.
+
 ### Override-only follow-up — 2026-10-24
 
 A release whose manual follow-up applies only to adopters that override a

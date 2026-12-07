@@ -50,7 +50,8 @@ if sys.argv[1:] == ["--version"]:
     sys.exit(0)
 record = {"command": sys.argv[1], "cwd": os.getcwd(),
           "config": os.environ["QMD_CONFIG_DIR"], "cache": os.environ["XDG_CACHE_HOME"],
-          "index": os.environ["INDEX_PATH"], "arguments": sys.argv[2:]}
+          "index": os.environ["INDEX_PATH"], "arguments": sys.argv[2:],
+          "variables": {name: os.environ[name] for name in ("QMD_FORCE_CPU", "GGML_METAL_DEVICES") if name in os.environ}}
 record["collections"] = json.loads((Path(record["config"]) / "index.yml").read_text())["collections"]
 if os.environ.get("REWRITE_QMD_CONFIG"):
     (Path(record["config"]) / "index.yml").write_text("models:\\n  embed: upstream-default\\n")
@@ -62,6 +63,11 @@ if sys.argv[1] in ("update", "embed", "cleanup"):
         time.sleep(0.01)
     if sys.argv[1] == "update" and os.environ.get("FAIL_UPDATE"):
         sys.exit(23)
+    if sys.argv[1] == "embed" and os.environ.get("METAL_UNAVAILABLE") and os.environ.get("GGML_METAL_DEVICES") != "0":
+        # As in a macOS sandbox that denies GPU access, where QMD_FORCE_CPU alone still starts Metal.
+        print("[node-llama-cpp] ggml_metal_init: error: failed to create command queue", flush=True)
+        print("Failed to create any embedding context", file=sys.stderr)
+        sys.exit(1)
     if sys.argv[1] == "embed" and os.environ.get("FAIL_EMBED"):
         sys.exit(24)
     if sys.argv[1] == "cleanup" and os.environ.get("FAIL_CLEANUP"):
@@ -1060,6 +1066,26 @@ fcntl.flock = flock
         self.assertEqual(report["last_refresh"]["status"], "failed")
         self.run_command("bin/qmd-index", "--force")
         self.run_command("bin/doctor")
+
+    def test_embed_retries_on_the_cpu_when_metal_is_unavailable(self):
+        for name in ("QMD_FORCE_CPU", "GGML_METAL_DEVICES"):
+            self.env.pop(name, None)
+        self.run_command("bin/setup", extra={"METAL_UNAVAILABLE": "1"})
+        cpu = {"QMD_FORCE_CPU": "1", "GGML_METAL_DEVICES": "0"}
+        self.assertEqual([(r["command"], r["variables"]) for r in self.records()],
+                         [("update", {}), ("embed", {}), ("embed", cpu), ("cleanup", {})])
+        log = (self.repo / ".cache/qmd/index.log").read_text()
+        self.assertIn("ggml_metal_init: error: failed to create command queue", log)
+        self.assertIn("Failed to create any embedding context", log)
+        self.assertIn("retrying on the CPU", log)
+        # A caller that chose either variable, and an embed that fails without a Metal error, get no retry.
+        for extra in ({"METAL_UNAVAILABLE": "1", "QMD_FORCE_CPU": "1"},
+                      {"METAL_UNAVAILABLE": "1", "GGML_METAL_DEVICES": "1"}, {"FAIL_EMBED": "1"}):
+            with self.subTest(extra=extra):
+                initial = len(self.records())
+                result = self.run_command("bin/qmd-index", "--force", extra=extra, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual([r["command"] for r in self.records()[initial:]], ["update", "embed"])
 
     def test_collection_config_changes_and_archive_edits(self):
         self.run_command("bin/setup")

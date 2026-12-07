@@ -25,6 +25,10 @@ itself, so adopter documents never become test fixtures. It covers:
   it. Without direnv, `bin/setup` and `bin/doctor` pass in a checkout without
   an `.envrc`, and they and `bin/prep-worktree` fail in one with it. Without
   ShellCheck, `bin/doctor` fails.
+  When `qmd embed` fails with a Metal error, the refresh logs it and retries
+  once with `QMD_FORCE_CPU=1` and `GGML_METAL_DEVICES=0`, while a caller's
+  own setting of either, or an embed failure without a Metal error, gets no
+  retry.
   When `core.hooksPath` names one checkout's `bin/hooks` by absolute path,
   `bin/doctor` passes and `bin/setup` leaves the path unchanged in that
   checkout and a linked worktree. A hook there that differs from the
