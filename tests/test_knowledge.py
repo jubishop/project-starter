@@ -571,6 +571,8 @@ else:
                 self.assertEqual([r["command"] for r in self.records()[initial:]], ["vsearch"] * runs)
 
     def test_lookups_that_quote_a_metal_error_run_once(self):
+        for name in ("QMD_FORCE_CPU", "GGML_METAL_DEVICES"):
+            self.env.pop(name, None)
         self.run_command("bin/setup")
         error = "ggml_metal_init: error: failed to create command queue"
         # Neither results nor QMD's echo of a query and its expansions that quote a Metal error are one, even with the
