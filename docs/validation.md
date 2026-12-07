@@ -30,8 +30,13 @@ itself, so adopter documents never become test fixtures. It covers:
   own setting of either, or an embed failure without a Metal error, gets no
   retry. A `vsearch` or `query` whose QMD reports a Metal error on stderr
   returns only its CPU retry's results, and returns nothing when the caller
-  set either variable or the retry reports one too, while results that quote
-  a Metal error cause no retry.
+  set either variable or the retry reports one too. The stand-in QMD reports a
+  Metal error as node-llama-cpp does, for `query` after an unfinished progress
+  line and for `embed` after a cursor escape, colored when `FORCE_COLOR` asks,
+  and echoes a lookup's query and expansions, or a structured query's lines,
+  on stderr as QMD does. A `search`, `vsearch`, or `query`, structured too,
+  whose text quotes a Metal error, even with the backend's `[node-llama-cpp] `
+  prefix, runs once.
   When `core.hooksPath` names one checkout's `bin/hooks` by absolute path,
   `bin/doctor` passes and `bin/setup` leaves the path unchanged in that
   checkout and a linked worktree. A hook there that differs from the

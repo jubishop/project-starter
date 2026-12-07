@@ -16,15 +16,23 @@ import tempfile
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "starter/bin"))
+from _knowledge import ANSI_ESCAPE, METAL_ERROR
+
 # Denying the GPU's user client makes Metal fail as in agy's terminal sandbox, so the engine retries on the CPU.
 NO_GPU = ("/usr/bin/sandbox-exec", "-p",
           '(version 1) (allow default) (deny iokit-open (iokit-user-client-class "AGXDeviceUserClient"))')
 CPU_RETRY = "failed on Metal; retrying on the CPU with QMD_FORCE_CPU=1 GGML_METAL_DEVICES=0"
-# Without a GPU, a failed Metal attempt, from its first Metal error through the engine's retry line, is expected, and
-# so is QMD's notice that the retry runs its Metal backend with offloading disabled.
-METAL_ATTEMPT = re.compile(r"^.*\bggml_(?:backend_)?metal\w*: error\b[\s\S]*?" + re.escape(CPU_RETRY) + r"\n?", re.M)
+# Without a GPU, a failed Metal attempt, from the line of its first Metal error, as the engine finds one, through the
+# engine's retry line, is expected, and so is QMD's notice that the retry runs its Metal backend with offloading
+# disabled.
+METAL_ATTEMPT = re.compile(METAL_ERROR.pattern + r"[\s\S]*?" + re.escape(CPU_RETRY) + r"\n?", re.M)
 CPU_NOTICE = ("QMD Warning: CPU-only llama.cpp prebuilt not available (NoBinaryFoundError); "
               "using packaged backend with GPU offloading disabled.")
+# A lookup's QMD echoes its query and the model's expansions of it on these lines, which are never diagnostics.
+QUERY_ECHO = re.compile(r"^[├└]─ .*$", re.M)
+QUOTED_METAL_ERROR = "[node-llama-cpp] ggml_metal_init: error: failed to create command queue"
 
 
 def main():
@@ -50,7 +58,7 @@ def main():
         if result.stderr:
             diagnostics.append({"command": list(command), "stderr": result.stderr})
             sys.stderr.write(result.stderr)
-            plain = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", result.stderr)
+            plain = QUERY_ECHO.sub("", ANSI_ESCAPE.sub("", result.stderr))
             if without_gpu:
                 plain = METAL_ATTEMPT.sub("", plain, count=1).replace(CPU_NOTICE, "")
             if args.strict_diagnostics and re.search(r"\b(?:warning|error|failed)\b", plain, re.I):
@@ -182,6 +190,10 @@ def main():
                                 "--json", "-n", "5", "-C", "5").stdout)
         assert result and any(name in json.dumps(result) for name in ("retrieval-proof.md", "knowledge-search.md")), result
         passed("query expansion and reranking with real models")
+        lookup = run("bin/knowledge", "vsearch", QUOTED_METAL_ERROR, "--json", "-n", "5")
+        assert "─ " + QUOTED_METAL_ERROR in lookup.stderr and CPU_RETRY not in lookup.stderr, lookup.stderr
+        assert isinstance(json.loads(lookup.stdout), list), lookup.stdout
+        passed("a lookup whose query, echoed on stderr, quotes a Metal error runs once")
 
         def readback(root):
             return {str(path.relative_to(root)): (path.stat().st_mtime_ns, path.read_bytes())

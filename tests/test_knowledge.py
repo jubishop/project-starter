@@ -59,6 +59,12 @@ if os.environ.get("REWRITE_QMD_CONFIG"):
 # runtime where GGML_METAL_DEVICES=0 no longer avoids it.
 metal_fails = os.environ.get("METAL_UNAVAILABLE") == "always" or (
     os.environ.get("METAL_UNAVAILABLE") and os.environ.get("GGML_METAL_DEVICES") != "0")
+# node-llama-cpp's logger colors its lines, as chalk does, whenever FORCE_COLOR asks for color.
+if os.environ.get("FORCE_COLOR", "0") not in ("0", "false"):
+    metal_error = ("\\x1b[90m[node-llama-cpp]\\x1b[39m "
+                   "\\x1b[31mggml_metal_init: error: failed to create command queue\\x1b[39m")
+else:
+    metal_error = "[node-llama-cpp] ggml_metal_init: error: failed to create command queue"
 with open(os.environ["EVENTS"], "a") as stream:
     stream.write(json.dumps(record) + "\\n")
 if sys.argv[1] in ("update", "embed", "cleanup"):
@@ -68,7 +74,8 @@ if sys.argv[1] in ("update", "embed", "cleanup"):
     if sys.argv[1] == "update" and os.environ.get("FAIL_UPDATE"):
         sys.exit(23)
     if sys.argv[1] == "embed" and metal_fails:
-        print("[node-llama-cpp] ggml_metal_init: error: failed to create command queue", flush=True)
+        # QMD hides the cursor just before its backend reports the error.
+        print("\\x1b[?25l" + metal_error, flush=True)
         print("Failed to create any embedding context", file=sys.stderr)
         sys.exit(1)
     if sys.argv[1] == "embed" and os.environ.get("FAIL_EMBED"):
@@ -96,10 +103,20 @@ else:
     if os.environ.get("FAIL_QUERY"):
         print("partial results must not escape")
         sys.exit(25)
-    if sys.argv[1] in ("vsearch", "query") and metal_fails:
-        # QMD reports the error on stderr, then exits 0 with no results or lexical results only.
-        print("[node-llama-cpp] ggml_metal_init: error: failed to create command queue", file=sys.stderr)
-        print("Failed to create any embedding context", file=sys.stderr)
+    if sys.argv[1] in ("vsearch", "query"):
+        if metal_fails:
+            # The backend reports the error on stderr, for query after a progress line QMD left unfinished, then
+            # QMD exits 0 with no results or lexical results only.
+            progress = "Expanding query..." if sys.argv[1] == "query" else ""
+            sys.stderr.write(progress + metal_error + "\\n")
+            sys.stderr.write("Failed to create any embedding context\\n")
+        # QMD echoes the query and its expansions, or a structured query's lines, on stderr.
+        lines = [line.strip() for line in sys.argv[2].splitlines() if line.strip()]
+        if sys.argv[1] == "query" and all(line.startswith(("lex:", "vec:", "hyde:")) for line in lines):
+            *echo, last = lines + ["Searching..."]
+        else:
+            *echo, last = sys.argv[2], "vec: how to fix " + sys.argv[2], "hyde: " + sys.argv[2]
+        sys.stderr.write("".join("├─ " + line + "\\n" for line in echo) + "└─ " + last + "\\n")
     if os.environ.get("EDIT_DURING_QUERY"):
         with (Path.cwd() / "docs/README.md").open("a") as stream:
             stream.write("Changed during lookup.\\n")
@@ -524,19 +541,22 @@ else:
                 self.run_command("bin/knowledge", "search", "reference")
 
     def test_model_lookups_retry_on_the_cpu_when_metal_is_unavailable(self):
-        for name in ("QMD_FORCE_CPU", "GGML_METAL_DEVICES"):
+        for name in ("QMD_FORCE_CPU", "GGML_METAL_DEVICES", "FORCE_COLOR"):
             self.env.pop(name, None)
         self.run_command("bin/setup")
         cpu = {"QMD_FORCE_CPU": "1", "GGML_METAL_DEVICES": "0"}
         for command in ("vsearch", "query"):
-            with self.subTest(command=command):
-                initial = len(self.records())
-                result = self.run_command("bin/knowledge", command, "reference", extra={"METAL_UNAVAILABLE": "1"})
-                self.assertEqual(json.loads(result.stdout)["variables"], cpu)
-                self.assertEqual([(r["command"], r["variables"]) for r in self.records()[initial:]],
-                                 [(command, {}), (command, cpu)])
-                self.assertIn("ggml_metal_init: error: failed to create command queue", result.stderr)
-                self.assertIn("retrying on the CPU", result.stderr)
+            # node-llama-cpp colors its lines when FORCE_COLOR asks it to.
+            for color in ({}, {"FORCE_COLOR": "1"}):
+                with self.subTest(command=command, color=color):
+                    initial = len(self.records())
+                    result = self.run_command("bin/knowledge", command, "reference",
+                                              extra={"METAL_UNAVAILABLE": "1", **color})
+                    self.assertEqual(json.loads(result.stdout)["variables"], cpu)
+                    self.assertEqual([(r["command"], r["variables"]) for r in self.records()[initial:]],
+                                     [(command, {}), (command, cpu)])
+                    self.assertIn("ggml_metal_init: error: failed to create command queue", result.stderr)
+                    self.assertIn("retrying on the CPU", result.stderr)
         # A caller that chose either variable gets no retry, and a retry that fails on Metal too returns nothing.
         for extra, runs in (({"METAL_UNAVAILABLE": "1", "QMD_FORCE_CPU": "1"}, 1),
                             ({"METAL_UNAVAILABLE": "1", "GGML_METAL_DEVICES": "1"}, 1),
@@ -549,11 +569,23 @@ else:
                 self.assertIn("could not load its models on Metal", result.stderr)
                 self.assert_defers_to_home_rule(result)
                 self.assertEqual([r["command"] for r in self.records()[initial:]], ["vsearch"] * runs)
-        # Results that quote a Metal error are not one.
-        initial = len(self.records())
-        result = self.run_command("bin/knowledge", "search", "ggml_metal_init: error: failed to create command queue")
-        self.assertEqual(json.loads(result.stdout)["variables"], {})
-        self.assertEqual(len(self.records()), initial + 1)
+
+    def test_lookups_that_quote_a_metal_error_run_once(self):
+        self.run_command("bin/setup")
+        error = "ggml_metal_init: error: failed to create command queue"
+        # Neither results nor QMD's echo of a query and its expansions that quote a Metal error are one, even with the
+        # backend's own prefix.
+        for command, text in (("search", error), ("vsearch", error), ("vsearch", "[node-llama-cpp] " + error),
+                              ("query", "why does " + error + " appear in the index log"),
+                              ("query", "lex: " + error + "\nvec: how to fix " + error)):
+            with self.subTest(command=command, text=text):
+                initial = len(self.records())
+                result = self.run_command("bin/knowledge", command, text)
+                self.assertEqual(json.loads(result.stdout)["arguments"], [text])
+                self.assertEqual([r["variables"] for r in self.records()[initial:]], [{}])
+                self.assertNotIn("retrying", result.stderr)
+                if command != "search":
+                    self.assertIn("─ " + text.splitlines()[0], result.stderr)
 
     def test_lookup_missing_tool_reports_failure_without_fallback(self):
         self.run_command("bin/setup")
@@ -1107,7 +1139,7 @@ fcntl.flock = flock
         self.run_command("bin/doctor")
 
     def test_embed_retries_on_the_cpu_when_metal_is_unavailable(self):
-        for name in ("QMD_FORCE_CPU", "GGML_METAL_DEVICES"):
+        for name in ("QMD_FORCE_CPU", "GGML_METAL_DEVICES", "FORCE_COLOR"):
             self.env.pop(name, None)
         self.run_command("bin/setup", extra={"METAL_UNAVAILABLE": "1"})
         cpu = {"QMD_FORCE_CPU": "1", "GGML_METAL_DEVICES": "0"}
@@ -1117,6 +1149,11 @@ fcntl.flock = flock
         self.assertIn("ggml_metal_init: error: failed to create command queue", log)
         self.assertIn("Failed to create any embedding context", log)
         self.assertIn("retrying on the CPU", log)
+        # The backend's colored lines count too.
+        initial = len(self.records())
+        self.run_command("bin/qmd-index", "--force", extra={"METAL_UNAVAILABLE": "1", "FORCE_COLOR": "1"})
+        self.assertEqual([(r["command"], r["variables"]) for r in self.records()[initial:]],
+                         [("update", {}), ("embed", {}), ("embed", cpu), ("cleanup", {})])
         # A caller that chose either variable, and an embed that fails without a Metal error, get no retry.
         for extra in ({"METAL_UNAVAILABLE": "1", "QMD_FORCE_CPU": "1"},
                       {"METAL_UNAVAILABLE": "1", "GGML_METAL_DEVICES": "1"}, {"FAIL_EMBED": "1"}):

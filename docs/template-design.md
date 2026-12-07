@@ -632,10 +632,11 @@ starts the Metal backend and fails the same way. `GGML_METAL_DEVICES=0`
 leaves that backend no device, so llama.cpp runs on the CPU.
 
 When `embed` exits nonzero and its output holds a `ggml_metal…: error` or
-`ggml_backend_metal…: error` line, the refresh logs the failure and retries
-once with both variables, unless the caller set either, which leaves the
-choice to the caller. Matching any Metal error, not only the command queue's,
-covers other ways Metal can fail, at the cost of a retry that may fail too.
+`ggml_backend_metal…: error` that node-llama-cpp logs, as the next section
+describes, the refresh logs the failure and retries once with both
+variables, unless the caller set either, which leaves the choice to the
+caller. Matching any Metal error, not only the command queue's, covers other
+ways Metal can fail, at the cost of a retry that may fail too.
 Only `embed` loads a model during a refresh. The engine reads QMD's output to
 find the error and still copies it to the index log as it arrives. Forcing
 the CPU on every refresh was rejected, since the GPU embeds faster wherever
@@ -674,6 +675,24 @@ three seconds to a lookup; remembering the failure across lookups was
 rejected, since it would have to notice when the sandbox no longer applies.
 Whether QMD should exit nonzero when it cannot load its models is an upstream
 question.
+
+Within stderr, only node-llama-cpp's lines count. It starts each with
+`[node-llama-cpp] `, at times after a progress line QMD left unfinished,
+such as `Expanding query...`, or after QMD's cursor escape in `embed`'s
+output. QMD also echoes a `vsearch` or `query`'s query and its expansions
+there, on lines it starts with `├─` or `└─`, which never count. Matching a
+Metal error anywhere in stderr made any lookup that quoted one, as an agent
+investigating this failure would, retry and then fail on a working GPU
+([issue #110](https://github.com/jubishop/project-starter/issues/110)).
+Matching only at a line's start was rejected, since it misses the backend's
+first line after a progress line or escape. QMD echoes the later lines of a
+multi-line `vsearch` query without a tree character, so pasting the
+backend's own line there still makes a lookup fail. `bin/smoke-qmd` checks
+with real QMD that a `vsearch` quoting that line runs once. When
+`FORCE_COLOR` asks for color, node-llama-cpp colors each line even off a
+terminal, which hid the error from 4.7.0's check too: with it set, a
+sandboxed `vsearch` returned `[]` and exited 0 without a retry. The engine
+therefore removes terminal escapes before it reads QMD's output.
 
 ### Override-only follow-up — 2026-10-24
 

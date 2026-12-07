@@ -3,6 +3,71 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.7.1 — 2026-12-07
+
+### Synced
+
+- A `bin/knowledge vsearch` or `query` whose text quotes a Metal error, such
+  as `ggml_metal_init: error: failed to create command queue`, now runs once
+  and returns its results
+  ([issue #110](https://github.com/jubishop/project-starter/issues/110)).
+  Since 4.6.1, QMD 2.9.0's echo of the query and its expansions on stderr
+  matched the engine's Metal error check, so on any Mac such a lookup reran
+  on the CPU, then failed with `QMD could not load its models on Metal`.
+  The lookup and the refresh's `embed` check now count only the lines
+  node-llama-cpp logs, which start with `[node-llama-cpp] `, sometimes after
+  a progress line QMD left unfinished, and never QMD's echo lines, which
+  start with `├─` or `└─`. They also find node-llama-cpp's errors when
+  `FORCE_COLOR` makes it color them, which 4.6.0 through 4.7.0 missed: with
+  it set, a sandboxed `vsearch` returned `[]` and exited 0 without a retry.
+  See [CPU lookups without Metal](docs/template-design.md#cpu-lookups-without-metal--2026-12-07).
+- `bin/smoke-qmd` now checks that a real `vsearch` quoting node-llama-cpp's
+  whole Metal error line runs once, takes its Metal error pattern from the
+  engine, and keeps strict diagnostics from judging QMD's echo of a lookup's
+  query and expansions, which the model writes.
+  [Keep QMD current](docs/qmd-maintenance.md#verify-a-runtime-by-hand) says
+  so. `bin/smoke-qmd` isn't in the bundle.
+
+### Manual follow-up
+
+None. Adopters take the [sync-only](docs/releases.md#sync-only-releases) path.
+In the managed modules, only `_knowledge.py` changed: `METAL_ERROR` now
+matches only node-llama-cpp's lines outside QMD's echo, and the new
+`metal_failed` applies it after the new `ANSI_ESCAPE` removes terminal
+escapes; no adopter imports any of them. Podhaven, the one adopter that
+imports from `_knowledge.py`, uses `atomic_json`, `git`, `git_environment`,
+`primary_checkout`, `read_json`, and `stamp`, and health and home-infra import
+only from the unchanged `_checks.py`. Disposable clones of health, podhaven,
+and trading, synced to this change, passed health's `tests/test_pre_push.py`,
+podhaven's `bin/tests/test_pre_push_application.py`,
+`bin/tests/test_setup_application.py`, `bin/tests/test_simulator_check.py`,
+`bin/tests/test_test_all.py`, and `bin/tests/test_worktrees.py`, and trading's
+`tests/test_ci_workflow.py`. artisanalsoftware.com's `test/deployment.test.js`
+names `bin/_knowledge.py` only in a list of paths, and screenr's
+`bin/check-application` names `bin/_checks.py` only in a comment, so neither
+runs a managed script.
+
+### Verified
+
+`bin/check` passed 86 tests on macOS 27.0.1 with Python 3.15.2 and Git 2.56.1,
+and its strict `bin/smoke-qmd` run with QMD 2.9.0 (`aa247d0`) and
+node-llama-cpp 3.22.4's `mac-arm64-metal` prebuilt passed, the new step and
+the sandboxed CPU retries included. The new lookup test failed on 4.7.0's
+engine, which reran each lookup that quoted a Metal error, then failed, and so
+did the retry tests' colored cases, which got no retry. In a temporary adopter
+with those versions, `bin/knowledge vsearch` quoting `ggml_metal_init: error:
+failed to create command queue`, with and without the `[node-llama-cpp] `
+prefix, and a `query` and a structured `lex:` query quoting `ggml_metal_init:
+error` each ran once and exited 0, while under `sandbox-exec` with a profile
+that denies opening the GPU's `AGXDeviceUserClient`, `vsearch`, `query`, and
+`bin/qmd-index` each logged one CPU retry and succeeded, with `FORCE_COLOR=1`
+too, which colored node-llama-cpp's lines; 4.7.0's engine returned `[]` there
+without a retry. There, QMD's real output put node-llama-cpp's first Metal
+error after `Expanding query...` in `query`'s stderr and after a cursor escape
+in `embed`'s, where a pattern anchored at a line's start would miss it. The
+home repository's knowledge tests, which run this engine, passed against it.
+No agent harness ran.
+
 ## 4.7.0 — 2026-12-07
 
 ### Synced
