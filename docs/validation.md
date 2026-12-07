@@ -28,7 +28,10 @@ itself, so adopter documents never become test fixtures. It covers:
   When `qmd embed` fails with a Metal error, the refresh logs it and retries
   once with `QMD_FORCE_CPU=1` and `GGML_METAL_DEVICES=0`, while a caller's
   own setting of either, or an embed failure without a Metal error, gets no
-  retry.
+  retry. A `vsearch` or `query` whose QMD reports a Metal error on stderr
+  returns only its CPU retry's results, and returns nothing when the caller
+  set either variable or the retry reports one too, while results that quote
+  a Metal error cause no retry.
   When `core.hooksPath` names one checkout's `bin/hooks` by absolute path,
   `bin/doctor` passes and `bin/setup` leaves the path unchanged in that
   checkout and a linked worktree. A hook there that differs from the

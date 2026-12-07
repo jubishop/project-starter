@@ -3,6 +3,58 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.6.1 — 2026-12-07
+
+### Synced
+
+- A `bin/knowledge` lookup whose QMD reports a Metal error on stderr, as
+  `vsearch` and `query` do in a macOS sandbox that denies GPU access, now
+  discards QMD's results and reruns once on the CPU with `QMD_FORCE_CPU=1`
+  and `GGML_METAL_DEVICES=0`, unless the caller set either variable
+  ([issue #108](https://github.com/jubishop/project-starter/issues/108)).
+  When the error remains, or the caller set either, the lookup fails and
+  returns nothing. QMD 2.9.0 exits 0 there, so `vsearch` printed
+  `No results found.` and `query` returned lexical results only. QMD's
+  lookup progress still reaches stderr as it arrives. The knowledge-search
+  page's
+  [refresh and recovery](starter/docs/foundation/knowledge-search.md#refresh-and-recovery)
+  says so; see
+  [CPU lookups without Metal](docs/template-design.md#cpu-lookups-without-metal--2026-12-07).
+
+### Manual follow-up
+
+None. Adopters take the [sync-only](docs/releases.md#sync-only-releases) path.
+In the managed modules, only `_knowledge.py` changed: `Knowledge.lookup` now
+runs QMD through the new `Knowledge.run_lookup`, `run_logged` copies output
+through the new `copy_stream`, and the new `CPU_SETTINGS` names the CPU
+variables; no adopter imports any of them. Podhaven, the one adopter that
+imports from `_knowledge.py`, uses `atomic_json`, `git`, `git_environment`,
+`primary_checkout`, `read_json`, and `stamp`, and home-infra imports only
+from the unchanged `_checks.py`. Disposable clones of health, podhaven, and
+trading, synced to this change, passed health's `tests/test_pre_push.py`,
+podhaven's `bin/tests/test_pre_push_application.py`,
+`bin/tests/test_setup_application.py`, `bin/tests/test_simulator_check.py`,
+`bin/tests/test_test_all.py`, and `bin/tests/test_worktrees.py`, and trading's
+`tests/test_ci_workflow.py`. artisanalsoftware.com's `test/deployment.test.js`
+names `bin/_knowledge.py` only in a list of paths, and screenr's
+`bin/check-application` names `bin/_checks.py` only in a comment, so neither
+runs a managed script.
+
+### Verified
+
+`bin/check` passed 85 tests on macOS 27.0.1 with Python 3.15.2 and
+Git 2.56.1, and its strict `bin/smoke-qmd` run with QMD 2.9.0 (`aa247d0`)
+passed. The new lookup test failed on 4.6.0's engine, which returned the
+stand-in QMD's results from the failed Metal run. In a temporary adopter with
+QMD 2.9.0 (`aa247d0`) and node-llama-cpp 3.22.4's `mac-arm64-metal` prebuilt,
+under `sandbox-exec` with a profile that denies opening the GPU's
+`AGXDeviceUserClient`, 4.6.0's `bin/knowledge vsearch` printed
+`No results found.` and its `query` returned lexical results only, both
+exiting 0. With this change, both logged the retry and returned vector
+results, `query` with its expansion and reranking, while outside the sandbox
+neither retried. The home repository's knowledge tests, which run this
+engine, passed against it. No agent harness ran.
+
 ## 4.6.0 — 2026-12-07
 
 ### Synced

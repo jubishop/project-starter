@@ -641,6 +641,28 @@ find the error and still copies it to the index log as it arrives. Forcing
 the CPU on every refresh was rejected, since the GPU embeds faster wherever
 it is available.
 
+### CPU lookups without Metal — 2026-12-07
+
+In the same sandbox, QMD 2.9.0's `vsearch` and `query` load their models on
+Metal, fail, and still exit 0: `vsearch` prints `No results found.`, and
+`query` returns lexical results only, so an agent reads a failed lookup as an
+empty or complete one
+([issue #108](https://github.com/jubishop/project-starter/issues/108)). QMD
+prints those Metal errors on stderr. A lookup now copies QMD's stderr to its own as
+it arrives, keeping progress visible, and holds QMD's results until the run
+ends. When that stderr holds a Metal error, the lookup discards the results
+and reruns once on the CPU, as the refresh retries `embed`, unless the caller
+set either variable. When the final run's stderr still holds one, the lookup
+fails and returns nothing, whatever QMD's exit status. Only stderr is read,
+since results can quote a Metal error, as this repository's pages do. The M5
+probe error that [Keep QMD current](qmd-maintenance.md) describes would match
+too and make lookups run on the CPU, but the Mac's updater rejects a runtime
+that logs it. In the sandbox, the failed Metal attempt added about one to
+three seconds to a lookup; remembering the failure across lookups was
+rejected, since it would have to notice when the sandbox no longer applies.
+Whether QMD should exit nonzero when it cannot load its models is an upstream
+question.
+
 ### Override-only follow-up — 2026-10-24
 
 A release whose manual follow-up applies only to adopters that override a
