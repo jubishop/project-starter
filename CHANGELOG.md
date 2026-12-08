@@ -3,6 +3,55 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.7.2 — 2026-12-08
+
+### Synced
+
+- `-h` or `--help` alone on `bin/knowledge`, `bin/qmd-index`, `bin/doctor`,
+  `bin/setup`, `bin/prep-worktree`, `bin/knowledge-hook`, or `bin/check` now
+  prints the tool's usage and a short summary that names the foundation page
+  describing it, to stdout, and exits 0 without running anything
+  ([issue #111](https://github.com/jubishop/project-starter/issues/111)).
+  Before, `bin/knowledge --help` exited 1 with the notice to handle a failed
+  knowledge search, sending an agent that only wanted its options to report a
+  failure and run `bin/doctor`; `bin/prep-worktree --help` took `--help` as
+  the checkout to prepare; `bin/knowledge-hook --help` reported that the hook
+  failed; and the others printed their usage as an error and exited 1. A
+  lookup's own help, such as `bin/knowledge search --help`, still reaches
+  QMD, and any other argument a tool doesn't take, a help flag beside another
+  argument included, still fails with its usage, as before.
+
+### Manual follow-up
+
+None. Adopters take the [sync-only](docs/releases.md#sync-only-releases) path.
+In the managed modules, `cli` in `_knowledge.py` and `main` in `_checks.py`
+now answer a help request first, taking the text from the new `USAGES` and
+`usage` in `_knowledge.py` and `USAGE` and `SUMMARY` in `_checks.py`; no
+adopter imports any of them. Podhaven imports `atomic_json`, `git`,
+`git_environment`, `primary_checkout`, `read_json`, and `stamp` from
+`_knowledge.py`, and `link_targets`, `local_target`, and `pass_record` from
+`_checks.py`; health imports `application_checks` and
+`application_variables`, and home-infra `SHELL_SHEBANG` and `tracked_files`,
+all unchanged. Disposable clones of health, podhaven, and trading, synced to
+this change, passed health's `tests/test_pre_push.py`, podhaven's
+`bin/tests/test_pre_push_application.py`,
+`bin/tests/test_setup_application.py`, `bin/tests/test_simulator_check.py`,
+`bin/tests/test_test_all.py`, and `bin/tests/test_worktrees.py`, and trading's
+`tests/test_ci_workflow.py`. artisanalsoftware.com's `test/deployment.test.js`
+names `bin/_knowledge.py` only in a list of paths, and screenr's
+`bin/check-application` names `bin/_checks.py` only in a comment, so neither
+runs a managed script.
+
+### Verified
+
+`bin/check` passed 88 tests on macOS 27.0.1 with Python 3.15.2 and Git 2.56.1,
+and its strict `bin/smoke-qmd` run with QMD 2.9.0 (`aa247d0`) passed. The new
+help test failed on 4.7.1's tools: each but `bin/knowledge-hook` exited 1,
+`bin/knowledge` with the failed-search notice and `bin/prep-worktree` after
+trying to change into `--help`, and `bin/knowledge-hook` printed its usage as
+an error. The new test that other arguments still fail passed on both. No
+agent harness ran.
+
 ## 4.7.1 — 2026-12-07
 
 ### Synced

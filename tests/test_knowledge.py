@@ -1514,11 +1514,49 @@ sys.exit(1 if found else 0)
             self.run_command("bin/check", root=pushed, extra=github("push", before=replaced))
 
     def test_check_rejects_unknown_or_combined_modes(self):
-        for args in (("--unknown",), ("--full", "--documents-only"), ("--no-reuse",), ("--no-reuse", "--full")):
+        for args in (("--unknown",), ("--full", "--documents-only"), ("--no-reuse",), ("--no-reuse", "--full"),
+                     ("--help", "--full")):
             with self.subTest(args=args):
                 result = self.run_command("bin/check", *args, check=False)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Usage:", result.stderr)
+
+    def test_help_prints_usage_and_runs_nothing(self):
+        # A page every check rejects shows that bin/check --help checks nothing.
+        (self.repo / "memory/broken.md").write_text("# No frontmatter\n")
+        for tool in ("bin/knowledge", "bin/qmd-index", "bin/doctor", "bin/setup", "bin/prep-worktree", "bin/check",
+                     "bin/knowledge-hook"):
+            for flag in ("-h", "--help"):
+                with self.subTest(tool=tool, flag=flag):
+                    result = self.run_command(tool, flag)
+                    self.assertTrue(result.stdout.startswith("Usage: " + tool), result.stdout)
+                    self.assertNotIn("passed", result.stdout)
+                    self.assertEqual(result.stderr, "")
+                    self.assert_document_references(result.stdout)
+        self.assertEqual(self.records(), [])
+        self.assertFalse((self.repo / ".cache").exists())
+        self.assertEqual(self.run_command("git", "config", "--local", "--get-regexp",
+                                          r"^(core\.hookspath|alias\.knowledge|knowledge\.)", check=False).stdout, "")
+
+    def test_other_arguments_still_fail_with_usage(self):
+        for command in (("bin/knowledge", "--unknown"), ("bin/knowledge", "--help", "search"),
+                        ("bin/qmd-index", "--unknown"), ("bin/qmd-index", "-h", "--force"),
+                        ("bin/doctor", "--unknown"), ("bin/doctor", "--help", "--json"), ("bin/setup", "--unknown"),
+                        ("bin/prep-worktree", "--help", ".")):
+            with self.subTest(command=command):
+                result = self.run_command(*command, check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue(result.stderr.startswith("Usage: " + command[0]), result.stderr)
+                self.assertEqual(result.stdout, "")
+                if command[0] == "bin/knowledge":
+                    self.assert_defers_to_home_rule(result)
+        result = self.run_command("bin/knowledge-hook", "--unknown")
+        self.assertTrue(result.stderr.startswith("Usage: bin/knowledge-hook"), result.stderr)
+        self.assertIn("Knowledge hook failed; Git can continue.", result.stderr)
+        # A lookup's own help still reaches QMD.
+        result = self.run_command("bin/knowledge", "search", "--help")
+        record = json.loads(result.stdout)
+        self.assertEqual((record["command"], record["arguments"]), ("search", ["--help"]))
 
     def test_document_schema_names_and_index_coverage(self):
         self.run_command("bin/check", "--documents-only")
