@@ -1422,6 +1422,42 @@ sys.exit(1 if found else 0)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("trailing whitespace", result.stdout)
 
+    def test_fast_check_rejects_whitespace_in_untracked_files(self):
+        (self.repo / "fixture.txt").write_text("published trailing space \n")
+        outside = self.repo / "outside"
+        outside.mkdir()
+        (outside / "kept.txt").write_text("kept\n")
+        self.run_command("git", "add", ".")
+        self.run_command("git", "commit", "-m", "Fixture")
+        self.run_command("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.run_command("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        # A move that isn't staged yet keeps whitespace already on the default branch, which passes, as it will in CI.
+        (self.repo / "fixture.txt").rename(self.repo / "moved.txt")
+        # An embedded repository holds none of this repository's file content.
+        self.run_command("git", "init", "--quiet", "nested")
+        self.run_command("bin/check")
+        index = self.repo / ".git/index"
+        before = index.read_bytes()
+        (self.repo / "new.service").write_text("[Unit]\n\n")
+        result = self.run_command("bin/check", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("new.service:2: new blank line at EOF.", result.stdout)
+        self.assertNotIn("moved.txt", result.stdout)
+        self.assertEqual(index.read_bytes(), before)
+        # Untracked files in a GitHub Actions job are its own steps' artifacts.
+        self.run_command("bin/check", extra={"GITHUB_ACTIONS": "true"})
+        # The bundle's .gitignore ignores .cache.
+        (self.repo / ".cache").mkdir(exist_ok=True)
+        (self.repo / "new.service").rename(self.repo / ".cache/new.service")
+        self.run_command("bin/check")
+        # Outside a sparse checkout's patterns, an untracked file is still checked.
+        self.run_command("git", "sparse-checkout", "set", "--no-cone", "/*", "!/outside/")
+        outside.mkdir(exist_ok=True)
+        (outside / "new.txt").write_text("trailing space \n")
+        result = self.run_command("bin/check", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("outside/new.txt:1: trailing whitespace.", result.stdout)
+
     def test_fast_check_rejects_whitespace_committed_since_the_default_branch(self):
         (self.repo / "fixture.txt").write_text("published trailing space \n")
         self.run_command("git", "add", ".")

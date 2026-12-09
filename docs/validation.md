@@ -49,9 +49,13 @@ itself, so adopter documents never become test fixtures. It covers:
   branch's commits since it left `origin`'s default branch in a clone, while
   content already on that branch passes. A fix in the working tree passes
   before it is committed, and a clone without `origin/HEAD` checks only
-  uncommitted changes. In an emulated GitHub Actions checkout, a pull
-  request's merge fails on whitespace its branch adds and passes on the base
-  branch's own, a push fails on whitespace since the commit it replaced, a
+  uncommitted changes. An untracked file ending in a blank line fails, outside
+  a sparse checkout's patterns too, and leaves the index's bytes unchanged.
+  An ignored file, an embedded repository, a tracked file moved to an
+  untracked name with whitespace it already had, and any untracked file
+  under `GITHUB_ACTIONS=true` pass. In an emulated GitHub Actions checkout, a
+  pull request's merge fails on whitespace its branch adds and passes on the
+  base branch's own, a push fails on whitespace since the commit it replaced, a
   shallow checkout fails with the `fetch-depth: 0` fix, and a push that
   created its branch or rewrote history checks only uncommitted changes. A
   local HTTP server that answers only with a token stands in for a private

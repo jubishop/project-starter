@@ -3,6 +3,53 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.7.3 — 2026-12-09
+
+### Synced
+
+- Outside GitHub Actions, the `bin/check` whitespace checks now read
+  untracked files that no ignore rule covers, so a new file with whitespace
+  errors fails before it is added, as CI fails it once it is committed
+  ([issue #112](https://github.com/jubishop/project-starter/issues/112)).
+  Before, `git diff --check` read only tracked files, so arclab's new
+  `ops/arclab-import.service`, ending in a blank line, passed a local
+  `bin/check --full` and then failed CI. The check marks each untracked file
+  intent-to-add in a temporary copy of the index and runs the same single
+  diff, so rename detection still passes whitespace a change only moves into
+  a new file, and the checkout's own index is never written. Files outside a
+  sparse checkout's patterns count too; an embedded repository doesn't. A
+  checkout holding a stray untracked file with whitespace errors now fails
+  until the file is fixed, ignored, or removed. In a GitHub Actions job,
+  untracked files are its own steps' output, so the check still skips them
+  there.
+
+### Manual follow-up
+
+None. Adopters take the [sync-only](docs/releases.md#sync-only-releases) path.
+In the managed modules, `check_whitespace` in `_checks.py` now reads
+untracked files through the new `untracked_files`; no adopter imports either.
+Podhaven imports `atomic_json`, `git`, `git_environment`, `primary_checkout`,
+`read_json`, and `stamp` from `_knowledge.py`, and `link_targets`,
+`local_target`, and `pass_record` from `_checks.py`; health imports
+`application_checks` and `application_variables`, and home-infra
+`SHELL_SHEBANG` and `tracked_files`, all unchanged. Disposable clones of
+health, podhaven, and trading, synced to this change, passed health's
+`tests/test_pre_push.py`, podhaven's `bin/tests/test_pre_push_application.py`,
+`bin/tests/test_setup_application.py`, `bin/tests/test_simulator_check.py`,
+`bin/tests/test_test_all.py`, and `bin/tests/test_worktrees.py`, and trading's
+`tests/test_ci_workflow.py`. artisanalsoftware.com's `test/deployment.test.js`
+names `bin/_knowledge.py` only in a list of paths, and screenr's
+`bin/check-application` names `bin/_checks.py` only in a comment, so neither
+runs a managed script.
+
+### Verified
+
+`bin/check` passed 89 tests on macOS 27.0.1 with Python 3.15.2 and Git
+2.56.1. The new test failed on 4.7.2's check, which passed an untracked file
+ending in a blank line. Removing `--sparse` or the embedded-repository filter
+fails it too: Git then refuses the file outside the sparse patterns, or
+`git diff` exits 128 on the embedded repository.
+
 ## 4.7.2 — 2026-12-08
 
 ### Synced
