@@ -3,6 +3,54 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.7.4 — 2026-12-13
+
+### Synced
+
+- The engineering policy's
+  [Node LTS step](starter/docs/foundation/engineering-policy.md#runtime-and-toolchain-versions)
+  now retries its read of nodejs.org's release index for about a minute
+  ([issue #113](https://github.com/jubishop/project-starter/issues/113)).
+  Before, `curl -fsSL --retry 3` paused 1, 2, and 4 seconds and retried only
+  what curl counts as transient, so an outage of more than a few seconds
+  failed every CI job that copied the step, and with it any required check.
+  A single refused or reset connection or partial transfer failed a job
+  outright, and a hung connection held it until its timeout. The step now
+  runs
+  `curl -fsSL --retry 6 --retry-all-errors --retry-max-time 60 --max-time 20`
+  and has `jq` read the index from `$RUNNER_TEMP/node-index.json`, since curl
+  clears an output file before each retry but can't clear a pipe. Screenr's
+  `bin/node-lts` gained the same retry in
+  [jubishop/screenr#602](https://github.com/jubishop/screenr/issues/602).
+
+### Manual follow-up
+
+In each adopter whose CI copies the step, replace the step's `run:` script
+with the policy's, keeping its other keys, such as stories' `if:`. At
+release, these are arclab, artisanalsoftware.com, kidsbank, sourdough,
+stories, and vidservey (`check.yml`), podhaven (`sentry-intake.yml`), and
+steam-starter (both jobs in `build.yml`, including its `windows-latest`
+build); screenr reads the index through `bin/node-lts`, which already
+retries. Run the checks the workflow change needs, push, and confirm that CI
+installs the newest LTS. Other adopters take the
+[sync-only](docs/releases.md#sync-only-releases) path. Nothing under
+`starter/bin` changed, so no adopter's imports of managed modules or tests
+that run managed scripts need rechecking.
+
+### Verified
+
+`bin/check` passed 89 tests on macOS 27.0.1 with Python 3.15.2 and Git
+2.56.1. Run as GitHub's `shell: bash` runs it, the new step read 26.15.0 from
+nodejs.org's live index with curl 8.7.1, and actionlint 1.7.12 accepts it.
+Against a local server that failed for a while and then served an index, the
+step found the newest LTS through 20 seconds of HTTP 503s, 10 seconds of
+404s, refused connections, or resets, and 5 seconds of half-sent bodies,
+each of which failed 4.7.3's step within 7 seconds. With
+the server down, it failed after 63 seconds of HTTP 503s, or after three
+20-second attempts that got no answer, where 4.7.3's step hung until
+stopped. With a pipe in place of the file, a retry after a half-sent body
+failed `jq`'s parse.
+
 ## 4.7.3 — 2026-12-09
 
 ### Synced
