@@ -221,7 +221,8 @@ in the adopters a follow-up applies to:
 1. Set the version, add the changelog entry with any follow-up that
    [imports of managed modules](#imports-of-managed-modules) and
    [tests that run managed scripts](#tests-that-run-managed-scripts) call
-   for, commit, tag `vX.Y.Z`, and run `git push origin main vX.Y.Z`.
+   for and any Verified section as [cut a release](#cut-a-release)
+   describes, commit, tag `vX.Y.Z`, and run `git push origin main vX.Y.Z`.
 2. Fetch every adopter listed by `bin/sync --status`, then sync each one,
    enabling [secret scanning](#secret-scanning) where sync warns about it.
    Where no follow-up applies, commit only the synced files and push. Put
@@ -261,7 +262,10 @@ the adopter current closes the issue.
    with the synced changes, the manual follow-up, including any that
    [imports of managed modules](#imports-of-managed-modules) and
    [tests that run managed scripts](#tests-that-run-managed-scripts) call
-   for, and the verified QMD and platform versions.
+   for, and a Verified section. It names each suite and platform that
+   passed, with the tool versions they ran, such as QMD's, Python's, and
+   Git's, but no test counts, which go stale whenever `main` gains tests
+   before the release lands.
 3. Run `bin/check` and, since a commit pushed to `main` gets its first
    hosted run only after it lands,
    [`bin/check-linux`](validation.md#current-automated-checks), which runs it
