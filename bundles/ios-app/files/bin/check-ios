@@ -12,8 +12,8 @@ names in a "Check evidence: " line, and it keeps the newest RETAINED_RUNS of tho
 A pass on a checkout whose checked files, those the checkedPaths setting names and the bundle's .swift-format and
 AppTelemetry Package.swift and sources, match HEAD is recorded in the clone's Git directory for those files, the
 CHECKED_SETTINGS that _ios_app.py names, and this Xcode, with this macOS for My Mac. With --reuse, the check skips
-itself when such a pass is under 7 days old, and --verify only reports whether one exists, for --revision's commit
-when given. bin/pre-push-ios refuses a push of checked files without one.
+itself when such a pass is under 7 days old, and --verify only reports whether one exists. bin/pre-push-ios refuses a
+push of checked files without one.
 
 One check at a time runs in a checkout; another waits. Then, where the Git config key that testHostConfig names
 holds a second Mac's SSH destination, a check of a commit whose checked files and scripts match HEAD runs there in
@@ -489,14 +489,10 @@ def arguments():
     mode.add_argument("--verify", action="store_true",
                       help="run nothing; fail unless these checked files passed it within "
                            f"{app.LIFETIME.days} days")
-    parser.add_argument("--revision", metavar="COMMIT",
-                        help="with --reuse or --verify, fail unless the checkout is at this commit")
     parser.add_argument("--here", action="store_true", help="run on this Mac even when a second Mac is configured")
     parser.add_argument("--test-timeout", type=float, default=TEST_MINUTES, metavar="MINUTES",
                         help=f"stop each destination's tests and fail after this many minutes (default {TEST_MINUTES})")
     args = parser.parse_args()
-    if args.revision and not (args.reuse or args.verify):
-        parser.error("--revision needs --reuse or --verify")
     if args.test_timeout <= 0:
         parser.error("--test-timeout must be positive")
     return args
@@ -511,16 +507,8 @@ def main():
     tools = app.toolchain(found)
     if not xcode or not tools:
         raise CheckFailure("bin/check-ios could not read the selected Xcode's or macOS's version.")
-    if args.revision:
-        resolved = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options",
-                                   args.revision + "^{commit}"], cwd=ROOT, env=app.environment(),
-                                  capture_output=True, text=True).stdout.strip()
-        if not resolved:
-            raise CheckFailure(f"--revision {args.revision} names no commit in this repository.")
-        if resolved != app.git("rev-parse", "HEAD").strip():
-            raise CheckFailure(f"The checkout is not at {args.revision}; check out that commit first.")
     key = app.working_key(found)
-    if (args.verify or args.revision) and not key:
+    if args.verify and not key:
         raise CheckFailure("The checked files differ from HEAD or are missing, so no pass can cover them; commit "
                            "them first.")
     found_pass = app.passed(key, tools) if args.reuse or args.verify else None

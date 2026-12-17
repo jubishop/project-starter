@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the bundle or an adopter snapshot with real QMD and shared models."""
+"""Exercise the starter or an adopter snapshot with real QMD and shared models."""
 
 import argparse
 import json

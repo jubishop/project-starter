@@ -1,4 +1,4 @@
-"""Test that the bundle's bin/check holds each skill in .agents/skills to the frontmatter rules runtimes read."""
+"""Test that the starter's bin/check holds each skill in .agents/skills to the frontmatter rules runtimes read."""
 
 import os
 from pathlib import Path
@@ -26,7 +26,7 @@ class SkillCheckTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         base = Path(temp.name).resolve()
         self.repo = base / "adopter"
-        # The bundle is the fixture: tests never depend on an adopter's documents.
+        # The starter is the fixture: tests never depend on an adopter's documents.
         shutil.copytree(SOURCE, self.repo, ignore=shutil.ignore_patterns("__pycache__", ".cache"))
         tools = base / "tools"
         tools.mkdir()

@@ -3,6 +3,33 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.20.0 — 2026-12-17
+
+### Synced
+
+- The `ios-app` bundle's `bin/check-ios` drops `--revision`, which made
+  `--reuse` or `--verify` fail unless the checkout was at the given commit
+  ([issue #142](https://github.com/jubishop/project-starter/issues/142)).
+  It was added for the release commands, which instead run the adopter's
+  `releaseGate` on the commit they ship, so nothing called it. `--verify`
+  still reports whether a recorded pass covers the checked files. An adopter
+  that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The changed
+script reaches only an adopter that enables the bundle, so no adopter's
+imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites and
+`bin/smoke-qmd --strict-diagnostics` on macOS 27.0.1 with Python 3.15.3, Git
+2.56.1, and QMD 2.9.0, and `bin/check-linux` passed the suites on Ubuntu
+26.04.1 LTS with Python 3.14.4. The release only removes `--revision`, so
+its tests went with it and none could fail first.
+
 ## 4.19.3 — 2026-12-17
 
 ### Synced

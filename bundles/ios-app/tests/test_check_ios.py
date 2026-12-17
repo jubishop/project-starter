@@ -55,9 +55,9 @@ class CheckIOSTests(Fixture):
                          ("Xcode 27.0 Build version 27A266a", self.git("rev-parse", "HEAD"), str(run), None))
         self.assertIn(f"Check evidence: {run}\n", result.stdout)
 
-        # A reuse, a verification, and a release's --revision accept the recorded pass without running anything.
+        # A reuse and a verification accept the recorded pass without running anything.
         self.clear_events()
-        for args in (["--reuse"], ["--verify"], ["--verify", "--revision", "HEAD"], ["--reuse", "--revision", "HEAD"]):
+        for args in (["--reuse"], ["--verify"]):
             self.assertIn("already passed for these checked files", self.check(*args, check=0).stdout)
         self.assertNotIn("xcodebuild build", self.steps())
 
@@ -109,14 +109,6 @@ class CheckIOSTests(Fixture):
         self.assertIn("This pass is not recorded", result.stdout)
         self.assertEqual(self.records(), [])
         self.assertIn("ios/App/New.swift", self.events("xcrun")[0])
-
-    def test_a_revision_must_be_the_checkout_head(self):
-        first = self.git("rev-parse", "HEAD")
-        self.write("README.md", "# Fixture, renamed\n")
-        self.commit("Rename the fixture")
-        self.assertIn("The checkout is not at", self.check("--verify", "--revision", first, check=1).stderr)
-        self.assertIn("names no commit", self.check("--verify", "--revision", "nowhere", check=1).stderr)
-        self.assertIn("--revision needs --reuse or --verify", self.check("--revision", first, check=2).stderr)
 
     def test_output_that_is_not_utf_8_passes_into_the_log(self):
         self.check(check=0, FAKE_OUTPUT_test="Command line invocation:\nApp log: caf\udce9\n** TEST SUCCEEDED **")

@@ -1,4 +1,4 @@
-"""Test the starter bundle in disposable repositories; no network or models."""
+"""Test the starter in disposable repositories; no network or models."""
 
 import hashlib
 import json
@@ -24,7 +24,7 @@ class KnowledgeTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name).resolve()
         self.repo = self.base / "main checkout"
-        # The bundle is the fixture: tests never depend on an adopter's documents.
+        # The starter is the fixture: tests never depend on an adopter's documents.
         shutil.copytree(SOURCE, self.repo, ignore=shutil.ignore_patterns("__pycache__", ".cache"))
         self.tools = self.base / "fake tools"
         self.tools.mkdir()
@@ -159,7 +159,7 @@ else:
         return result
 
     def assert_document_references(self, text):
-        """Guidance printed by the helpers must name pages and headings that exist in the bundle."""
+        """Guidance printed by the helpers must name pages and headings that exist in the starter."""
         references = re.findall(r"(docs/[\w/.-]+\.md)(?:#([\w-]+))?", text)
         self.assertTrue(references, text)
         for page, anchor in references:
@@ -177,7 +177,7 @@ else:
         self.assert_document_references(result.stderr)
 
     def assert_fails_naming(self, command, message):
-        """The command fails, naming the problem and a bundled page that explains it."""
+        """The command fails, naming the problem and a starter page that explains it."""
         result = self.run_command(command, check=False)
         self.assertNotEqual(result.returncode, 0, (command, result.stdout, result.stderr))
         self.assertIn(message, result.stdout + result.stderr)
@@ -1449,7 +1449,7 @@ sys.exit(1 if found else 0)
         self.assertEqual(index.read_bytes(), before)
         # Untracked files in a GitHub Actions job are its own steps' artifacts.
         self.run_command("bin/check", extra={"GITHUB_ACTIONS": "true"})
-        # The bundle's .gitignore ignores .cache.
+        # The starter's .gitignore ignores .cache.
         (self.repo / ".cache").mkdir(exist_ok=True)
         (self.repo / "new.service").rename(self.repo / ".cache/new.service")
         self.run_command("bin/check")

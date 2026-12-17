@@ -141,13 +141,13 @@ class SyncTests(unittest.TestCase):
         self.commit(source, tag)
         self.run_command("git", "tag", tag, cwd=source)
 
-    def test_init_copies_bundle_records_hashes_and_never_commits(self):
+    def test_init_copies_the_starter_records_hashes_and_never_commits(self):
         repo = self.target()
         self.sync("--init", "--ref", "WORKTREE", str(repo))
         self.assertEqual(self.commits(repo), 1)
-        bundle = [p.relative_to(ROOT / "starter") for p in (ROOT / "starter").rglob("*")
-                  if p.is_file() and "__pycache__" not in p.parts]
-        for relative in bundle:
+        starter = [p.relative_to(ROOT / "starter") for p in (ROOT / "starter").rglob("*")
+                   if p.is_file() and "__pycache__" not in p.parts]
+        for relative in starter:
             self.assertTrue((repo / relative).is_file(), relative)
             self.assertEqual(os.access(repo / relative, os.X_OK), os.access(ROOT / "starter" / relative, os.X_OK), relative)
         manifest = json.loads((repo / ".project-starter.json").read_text())

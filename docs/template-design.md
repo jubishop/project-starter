@@ -182,7 +182,7 @@ Use the following defaults to implement the requested foundation:
   duplicates and preserve conflicting files for inspection. Integrate with
   existing environment setup.
 - Treat copied starter files as project-owned files that can evolve with the
-  project. Keep the guide and bundle usable without an installed skill.
+  project. Keep the guide and starter usable without an installed skill.
   From 2.0.0, [managed files](#managed-vendoring-and-sync--2026-10-09) are
   synced from releases instead; other copied files remain project-owned.
 
@@ -1465,8 +1465,9 @@ gives the setup; these choices shaped it:
   `sentry` CLI, which the home `track-sentry-findings` skill requires and
   which holds the user's authentication.
 - Settings are named for the whole bundle, so the release commands and the
-  telemetry package share `sentryOrg` and `sentryProjects`, which lists the
-  app's project first. Labels go per project, since Screenr's iOS and server
+  MetricKit summarizer share `sentryOrg` and `sentryProjects`, which lists
+  the app's project first; AppTelemetry reads none, since the app passes its
+  DSN at run time. Labels go per project, since Screenr's iOS and server
   issues take different areas. The intake looks up project IDs at run time
   rather than taking them as settings, and an empty project list leaves it
   nothing to do and needs no other Sentry setting, for an app without Sentry

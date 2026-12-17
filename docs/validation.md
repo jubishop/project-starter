@@ -54,7 +54,7 @@ ShellCheck, and actionlint checks that every batch of changes needs.
 since merge preparation records a suite's test count from its last unittest
 summary, which had been one suite's alone.
 
-Since 2.0.0, the behavior suite runs only here, against copies of the bundle
+Since 2.0.0, the behavior suite runs only here, against copies of the starter
 itself, so adopter documents never become test fixtures. It covers:
 
 - Knowledge tooling: setup, search routing, freshness, refresh coordination,
@@ -224,7 +224,7 @@ The [QMD maintenance guide](qmd-maintenance.md) records the current runtime,
 the weekly updates on the Mac, and strict diagnostic checks.
 
 Outside GitHub Actions, `bin/check` runs `bin/smoke-qmd` when a change
-touches the knowledge tools. Run `bin/smoke-qmd` for the bundle or
+touches the knowledge tools. Run `bin/smoke-qmd` for the starter or
 `bin/smoke-qmd --project /absolute/path/to/adopter` for a current adopter
 snapshot. Both use `~/.cache/qmd/models`. Reports identify the source and
 models under `.cache/validation/`. The adopter mode tests uncommitted source

@@ -25,7 +25,7 @@ Reference: [XDG Base Directory Specification](https://specifications.freedesktop
 ## Make setup repeatable and preserve existing integrations
 
 Inspect existing setup commands, active Git hooks, and environment files
-before integrating the bundle. Repeated setup should preserve local choices
+before integrating the starter. Repeated setup should preserve local choices
 and existing behavior. When a hook manager is present, integrate with it
 instead of taking ownership of its configuration.
 
@@ -115,7 +115,7 @@ Keep detailed rules in the [Markdown guidance](../starter/docs/foundation/engine
 
 ## Validate the copied result and record its version
 
-Test the starter as copied into disposable repositories. Run the base bundle
+Test the starter as copied into disposable repositories. Run the foundation
 and the optional GitHub integration on macOS and Linux in CI. Include existing
 hooks, missing required tools, subdirectory searches,
 repeated setup, concurrent refresh requests, and worktree isolation.

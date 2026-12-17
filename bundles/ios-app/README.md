@@ -104,8 +104,7 @@ the settings the check reads, from `project` to `checkedPaths` in the
 and the macOS version too when a destination is My Mac. So a change outside
 the checked files, such as to docs, AppTelemetry's README, the Sentry
 settings, or the bundle's own scripts, keeps the pass. `--reuse` skips a
-recorded check, and `--verify` with `--revision` lets a release command
-require a pass for the exact commit it ships.
+recorded check, and `--verify` runs nothing and fails without one.
 
 ### Slots and locks
 
