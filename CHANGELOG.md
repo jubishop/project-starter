@@ -31,15 +31,17 @@ The release changes no managed module or script.
 
 ### Verified
 
-`bin/check` passed 94 tests on macOS 27.0.1 with Python 3.15.3 and Git
-2.56.1, and `bundles/ios-app/tests/test-swift` passed the package's 8 tests,
-9 runs, on an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3, in
-about 40 seconds on a warm build. Without the package's `beforeSend` and its
-environment stamp on logs, five of those runs failed. A new sync test syncs the real
+`bin/check` passed the 93 maintainer tests and the bundle's 12 on macOS
+27.0.1 with Python 3.15.3 and Git 2.56.1, and
+`bundles/ios-app/tests/test-swift` passed the package's 8 tests, 9 runs, on
+an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3, in about 40 seconds
+on a warm build. Without the package's `beforeSend` and its environment
+stamp on logs, five of those runs failed. A new sync test syncs the real
 bundle into a fixture adopter. For this repository's own checks,
 `bin/sync --ref WORKTREE` now reads the files Git would commit, leaving out
-ignored build output such as Xcode's, and `bin/check` runs the Swift package
-tests outside GitHub Actions when a change touches them.
+ignored build output such as Xcode's; `bin/check` runs the Swift package
+tests outside GitHub Actions when a change touches them; and the bundle's
+`.gitignore` test no longer reads the Mac's global Git ignore file.
 
 ## 4.10.0 — 2026-12-16
 
