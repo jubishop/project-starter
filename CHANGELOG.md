@@ -3,6 +3,52 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.18.0 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle's MetricKit diagnostic summarizer,
+  `summarize_metrickit_diagnostic.py`, now reads crash and memory exception
+  diagnostics the right way up
+  ([issue #132](https://github.com/jubishop/project-starter/issues/132)).
+  MetricKit roots their call stacks at the frame that was running, so 4.17.0
+  read a crash's threads backwards: its heaviest path started at the crashing
+  frame, and `dyld` held the thread's own sample. It now turns those stacks
+  around in both `MXDiagnosticPayload.json` and iOS 27's
+  `DiagnosticReport.json`, so a crashed thread's heaviest path reads
+  outermost first and ends at the frame that crashed, which holds its own
+  sample. It also knows a lone crash by its termination reason or
+  Objective-C exception, and names iOS 27's memory exceptions. Hang, CPU
+  exception, and disk write exception summaries are unchanged.
+  `analyze-sentry-issue` now also runs it for `MXCrashDiagnostic` and
+  `mx_memory_exception` events, reading the attributed thread first, and the
+  [design record](docs/template-design.md#ios-app-metrickit-summarizer--2026-12-16)
+  gives the evidence. An adopter that doesn't enable `ios-app` receives only
+  the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The release
+changes no module in `bin/`, so no adopter's imports or script tests can
+change. Screenr's own copy of the summarizer keeps the defect until
+jubishop/screenr#897 replaces it, as 4.17.0 plans, but its skill runs it only
+for the hang, CPU exception, and disk write exception events the defect
+never touched.
+
+### Verified
+
+`bin/check` passed the 94 maintainer tests, `ios-app`'s 93, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
+the summarizer's tests passed under Python 3.12. They run a fixture
+adopter's copy on synthetic crash diagnostics in both forms and an iOS 27
+memory exception, which failed before the fix, and on every other kind,
+whose stacks stay as MetricKit roots them. Live, a fixture adopter's copy set to
+PodHaven's binary and Sentry project summarized two real crash diagnostics
+PodHaven attached: each crashed thread's heaviest path ran from `dyld` and
+PodHaven's `main` to the frame that crashed, which held the own sample, and
+a logging thread listed each caller before its callee.
+
 ## 4.17.0 — 2026-12-16
 
 ### Synced

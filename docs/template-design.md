@@ -1640,11 +1640,27 @@ attachment holds evidence the event lacks. These choices shaped it:
   and function names, never the diagnostic's device metadata or the UUID of a
   binary it can't name, such as the kernel's, which identifies the device's
   OS build.
-- The `analyze-sentry-issue` skill runs it for the hang, CPU exception, and
-  disk write exception events that AppTelemetry's sentry-cocoa sends. Crash
-  diagnostics root their call stacks at the innermost frame, which the
-  summary doesn't yet handle
+- MetricKit roots a crash's and a memory exception's call stacks at the frame
+  that was running, with each caller nested in the frame it called, and its
+  other diagnostics' at the outermost caller
   ([issue #132](https://github.com/jubishop/project-starter/issues/132)).
+  PodHaven's real crash diagnostics, a real crash in sentry-cocoa's fixtures,
+  and Apple's `jsonRepresentation()` example show the crash form. bitdrift's
+  SDK reads iOS 27 crashes and memory exceptions the same way, and PostHog's
+  and KSCrash's read iOS 27 memory exceptions so, which no live iOS 27 report
+  here has confirmed yet. The
+  summarizer turns those kinds around, merging stacks where their outermost
+  frames match, so every summary reads outermost first and a crashed thread's
+  own sample falls on the frame that crashed. It goes by kind, since a hang's
+  stacks are per thread too, and reads an unknown kind as rooted outermost.
+- sentry-cocoa's code flattens every kind root first into the event's stack
+  trace, which Sentry lists caller first, so its own crash and memory
+  exception events, which AppTelemetry's 9.37.0 doesn't send, would name the
+  outermost frame as the one that crashed; the summary doesn't depend on that.
+- The `analyze-sentry-issue` skill runs it for the hang, CPU exception, and
+  disk write exception events that AppTelemetry's sentry-cocoa sends, and for
+  crash and memory exception events, such as the crash diagnostics PodHaven
+  forwards itself.
   Which of a project's builds attach the raw diagnostic, such as Screenr's
   since its own fix, stays in that project's `docs/sentry-triage.md`.
 

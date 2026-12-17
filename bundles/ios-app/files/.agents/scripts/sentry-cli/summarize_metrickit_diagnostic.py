@@ -10,7 +10,10 @@ MXDiagnosticPayload, whose lists of diagnostics each hold one.
 For each call stack, one per thread, numbered as in the event's threads, when callStackPerThread is true, it prints
 its samples, the samples in each binary, its heaviest path, and every frame in the app's binary, the one that
 .project-starter.json's bundles.ios-app.appBinary names, with its offset and samples. A frame's samples include its
-callees', and a root frame is the outermost caller. "attributed" marks a stack that MetricKit flagged with
+callees', and a root frame is the outermost caller. MetricKit roots a crash's and a memory exception's call stacks at
+the frame that was running instead, with each caller nested in the frame it called, so it turns those around: a
+crashed thread's heaviest path then ends at the frame that crashed, which holds the thread's own sample. It reads a
+diagnostic of unknown kind as rooted at the outermost caller. "attributed" marks a stack that MetricKit flagged with
 threadAttributed, which need not be the main thread. Offsets are MetricKit's offsetIntoBinaryTextSegment, in
 hexadecimal. It counts the frames and call stacks it cannot read and skips them.
 
@@ -47,18 +50,25 @@ from _sentry import Failure  # noqa: E402
 from _checks import bundle_settings  # noqa: E402
 
 NO_BINARY = "(no binary)"
-# A whole MXDiagnosticPayload's lists of diagnostics, in the order to print them, and their kinds.
+# A whole MXDiagnosticPayload's lists of diagnostics, in the order to print them, and their kinds. Without its final s,
+# a list's name is iOS 27's DiagnosticReport key for one such diagnostic; only iOS 27 reports memory exceptions.
 PAYLOAD_LISTS = {"crashDiagnostics": "crash", "hangDiagnostics": "hang", "cpuExceptionDiagnostics": "CPU exception",
-                 "diskWriteExceptionDiagnostics": "disk write exception", "appLaunchDiagnostics": "app launch"}
-# A lone diagnostic names no kind, but the measurement in its metadata does.
-KIND_KEYS = (("exceptionType", "crash"), ("signal", "crash"), ("hangDuration", "hang"),
-             ("totalCPUTime", "CPU exception"), ("writesCaused", "disk write exception"),
-             ("launchDuration", "app launch"))
+                 "diskWriteExceptionDiagnostics": "disk write exception", "appLaunchDiagnostics": "app launch",
+                 "memoryExceptionDiagnostics": "memory exception"}
+# A lone diagnostic names no kind, but its metadata does: a crash's exception or termination, or another's measurement.
+KIND_KEYS = (("exceptionType", "crash"), ("exceptionCode", "crash"), ("signal", "crash"),
+             ("terminationReason", "crash"), ("objectiveCexceptionReason", "crash"),
+             ("virtualMemoryRegionInfo", "crash"), ("hangDuration", "hang"), ("totalCPUTime", "CPU exception"),
+             ("writesCaused", "disk write exception"), ("launchDuration", "app launch"))
+# MetricKit roots these kinds' call stacks at the frame that was running, nesting each caller in the frame it called,
+# and the other kinds' at the outermost caller.
+INNERMOST_ROOTED = {"crash", "memory exception"}
 MACH_O = {b"\xca\xfe\xba\xbe", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
 SAFE_ID = re.compile(r"[A-Za-z0-9_-]+", re.ASCII)
 LONGEST_VALUE = 200
 SKIPPED_STACKS = "Skipped unreadable call stacks"
 SKIPPED_FRAMES = "Skipped unreadable frames and their callees"
+SKIPPED_CALLERS = "Skipped unreadable frames and their callers"
 UNCOUNTED = "Counted as 0 samples, frames without a sample count"
 
 
@@ -97,6 +107,12 @@ class Frame:
             notes[UNCOUNTED] += 1
             self.samples = 0
         self.children = []
+
+    def bare(self):
+        """Return a copy of this frame without samples or subframes."""
+        twin = Frame.__new__(Frame)
+        twin.binary, twin.uuid, twin.offset, twin.samples, twin.children = self.binary, self.uuid, self.offset, 0, []
+        return twin
 
 
 def text(value):
@@ -162,10 +178,10 @@ def binary_names(info):
     return names
 
 
-def call_stacks(diagnostic, notes):
-    """Parse a diagnostic's call stack tree, without recursion. Return whether it has one stack per thread, how
-    many stacks it has, and each readable stack's index, whether MetricKit attributes the diagnostic to it, and
-    its root frames."""
+def call_stacks(diagnostic, notes, innermost):
+    """Parse a diagnostic's call stack tree, without recursion, turning it around when MetricKit roots it at the
+    innermost frame. Return whether it has one stack per thread, how many stacks it has, and each readable stack's
+    index, whether MetricKit attributes the diagnostic to it, and its root frames, the outermost callers."""
     tree = diagnostic.get("callStackTree") if isinstance(diagnostic, dict) else None
     if not isinstance(tree, dict):
         raise Unreadable("has a diagnostic without a readable callStackTree")
@@ -187,13 +203,38 @@ def call_stacks(diagnostic, notes):
             raw, siblings = pending.pop()
             subframes = raw.get("subFrames", []) if isinstance(raw, dict) else None
             if not isinstance(subframes, list):
-                notes[SKIPPED_FRAMES] += 1
+                notes[SKIPPED_CALLERS if innermost else SKIPPED_FRAMES] += 1
                 continue
             frame = Frame(raw, notes, names)
             siblings.append(frame)
             pending += [(sub, frame.children) for sub in reversed(subframes)]
-        parsed.append((index, stack.get("threadAttributed") is True, roots))
+        parsed.append((index, stack.get("threadAttributed") is True, turned_around(roots) if innermost else roots))
     return tree.get("callStackPerThread") is True, len(stacks), parsed
+
+
+def turned_around(roots):
+    """Turn call stacks rooted at their innermost frames into a tree rooted at their outermost callers, without
+    recursion. A frame ends a stack, the path to it from a root, when it has no subframes, its callers, or more
+    samples than they have together; the stack holds the difference. Stacks merge where their outer frames match."""
+    turned, path = [], []
+    work = [(0, frame) for frame in reversed(roots)]
+    while work:
+        depth, frame = work.pop()
+        del path[depth:]
+        path.append(frame)
+        own = frame.samples - sum(caller.samples for caller in frame.children)
+        if own > 0 or not frame.children:
+            level = turned
+            for original in reversed(path):
+                key = (original.binary, original.uuid, original.offset)
+                node = next((node for node in level if (node.binary, node.uuid, node.offset) == key), None)
+                if node is None:
+                    node = original.bare()
+                    level.append(node)
+                node.samples += max(own, 0)
+                level = node.children
+        work += [(depth + 1, caller) for caller in reversed(frame.children)]
+    return turned
 
 
 def walk(roots):
@@ -421,7 +462,7 @@ def main():
     try:
         for kind, diagnostic in diagnostics(document):
             notes = Counter()
-            parsed.append((kind, notes, *call_stacks(diagnostic, notes)))
+            parsed.append((kind, notes, *call_stacks(diagnostic, notes, kind in INNERMOST_ROOTED)))
     except Unreadable as reason:
         raise Failure(f"{args.file} {reason}") from None
 

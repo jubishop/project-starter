@@ -50,6 +50,15 @@ def frame(binary, offset, samples, *callees):
     return found
 
 
+def chain(*frames):
+    """A thread's call stack as MetricKit roots a crash's: at the frame that was running, the first given, with each
+    caller, the next, nested in the frame it called, and one sample in every frame."""
+    root = None
+    for binary, offset in reversed(frames):
+        root = frame(binary, offset, 1, *([root] if root else []))
+    return root
+
+
 def unnamed(stack, *binaries):
     """A copy of a call stack whose frames in the binaries given name only their UUID, as MetricKit sometimes
     sends an app's frames, and the kernel's."""
@@ -133,6 +142,35 @@ WAITING_SUMMARY = (
     "        1  libsystem_kernel.dylib  0x200  40\n"
     "    App frames: none\n")
 SYMBOLIZED = f"Symbols for App {APP_ID}: Sentry's debug file dsym-1, a dSYM; atos placed 2 of 3 offsets\n"
+
+# A crash's threads: the app's view body crashed under the app's main, and another thread waited in the kernel.
+CRASHED_THREAD = (True, [chain(("App", 0x4000), ("SwiftUI", 0x5000), ("UIKitCore", 0x3000), ("App", 0x2000),
+                               ("dyld", 0x1000))])
+IDLE_THREAD = (False, [chain((KERNEL, 0x200), ("libsystem_pthread.dylib", 0x100))])
+CRASH_SUMMARY = (
+    "  Thread 0, attributed: 1 sample, 5 frames\n"
+    "    Samples by binary, in its own frames and anywhere on the stack:\n"
+    "      App  1 own, 1 on the stack\n"
+    "      SwiftUI  0 own, 1 on the stack\n"
+    "      UIKitCore  0 own, 1 on the stack\n"
+    "      dyld  0 own, 1 on the stack\n"
+    "    Heaviest path, outermost first, 5 frames:\n"
+    "        0  dyld  0x1000  1\n"
+    "        1  App  0x2000  1{main}\n"
+    "        2  UIKitCore  0x3000  1\n"
+    "        3  SwiftUI  0x5000  1\n"
+    "        4  App  0x4000  1{body}\n"
+    "    App frames, 2 offsets, most samples on the stack first:\n"
+    "      0x4000  1 on the stack, 1 own{body}\n"
+    "      0x2000  1 on the stack, 0 own{main}\n"
+    "  Thread 1: 1 sample, 2 frames\n"
+    "    Samples by binary, in its own frames and anywhere on the stack:\n"
+    "      libsystem_kernel.dylib  1 own, 1 on the stack\n"
+    "      libsystem_pthread.dylib  0 own, 1 on the stack\n"
+    "    Heaviest path, outermost first, 2 frames:\n"
+    "        0  libsystem_pthread.dylib  0x100  1\n"
+    "        1  libsystem_kernel.dylib  0x200  1\n"
+    "    App frames: none\n")
 
 
 class MetricKitTests(AdopterTests):
@@ -306,6 +344,91 @@ class MetricKitTests(AdopterTests):
                          + "  Call stack 0" + WAITING_SUMMARY)
         self.assertEqual((len(self.calls(self.sentry_state)), len(self.calls(self.atos_state))), (2, 1))
 
+    def test_crash_and_memory_exception_stacks_read_from_the_outermost_caller(self):
+        crash = payload_diagnostic(CRASHED_THREAD, IDLE_THREAD, exceptionType=1, signal=11)
+        for label, name, document, kind in (
+                ("one crash", "MXDiagnosticPayload.json", crash, "crash"),
+                ("a whole payload", "MXDiagnosticPayload.json", {"crashDiagnostics": [crash]}, "crash"),
+                ("a crash naming only its termination reason", "metrickit-crash-diagnostic.json",
+                 payload_diagnostic(CRASHED_THREAD, IDLE_THREAD, terminationReason="Namespace SIGNAL, Code 11"),
+                 "crash"),
+                ("an iOS 27 crash", "DiagnosticReport.json",
+                 report("crashDiagnostic", CRASHED_THREAD, IDLE_THREAD, exceptionType=1, signal=11), "crash"),
+                ("an iOS 27 memory exception", "DiagnosticReport.json",
+                 report("memoryExceptionDiagnostic", CRASHED_THREAD, IDLE_THREAD), "memory exception")):
+            with self.subTest(label):
+                self.reset()
+                self.lookup()
+                self.assertEqual(self.summarize(document, name=name).stdout, (
+                    f"{name}: 1 diagnostic\n"
+                    f"Symbols for App {APP_ID}: Sentry's debug file dsym-1, a dSYM; atos placed 2 of 2 offsets\n"
+                    f"Diagnostic 1 of 1, {kind}: 2 call stacks, one per thread\n" + CRASH_SUMMARY.format(**SYMBOLS)))
+
+    def test_only_crash_and_memory_exception_stacks_are_turned_around(self):
+        stack = (True, [chain(("App", 0x4000), (KERNEL, 0x200), ("dyld", 0x1000))])
+        app, kernel, dyld = "App  0x4000  1\n", "libsystem_kernel.dylib  0x200  1\n", "dyld  0x1000  1\n"
+        as_rooted = f"        0  {app}        1  {kernel}        2  {dyld}"
+        turned = f"        0  {dyld}        1  {kernel}        2  {app}"
+        for stem, kind, metadata, path in (
+                ("hang", "hang", {"hangDuration": "9 sec"}, as_rooted),
+                ("cpuException", "CPU exception", {"totalCPUTime": "9 min"}, as_rooted),
+                ("diskWriteException", "disk write exception", {"writesCaused": "9 GB"}, as_rooted),
+                ("appLaunch", "app launch", {"launchDuration": "9 sec"}, as_rooted),
+                ("crash", "crash", {"signal": 11}, turned),
+                ("memoryException", "memory exception", None, turned)):
+            documents = [("an iOS 27 report", "DiagnosticReport.json", report(stem + "Diagnostic", stack))]
+            if metadata:  # Only iOS 27 reports memory exceptions.
+                documents += [("one diagnostic", "MXDiagnosticPayload.json", payload_diagnostic(stack, **metadata)),
+                              ("a whole payload", "MXDiagnosticPayload.json",
+                               {stem + "Diagnostics": [payload_diagnostic(stack, **metadata)]})]
+            for label, name, document in documents:
+                with self.subTest(f"{kind} in {label}"):
+                    result = self.summarize(document, "--offline", name=name).stdout
+                    self.assertIn(f"Diagnostic 1 of 1, {kind}: 1 call stack, one per thread\n", result)
+                    self.assertIn("    Heaviest path, outermost first, 3 frames:\n" + path, result)
+
+    def test_a_crash_stack_that_branches_or_lacks_counts_still_turns_around(self):
+        # The crashed frame's two callers, both under dyld, merge under that one outermost frame.
+        branched = (True, [frame("App", 0x4000, 2, frame("SwiftUI", 0x5000, 1, frame("dyld", 0x1000, 1)),
+                                 frame("UIKitCore", 0x3000, 1, frame("dyld", 0x1000, 1)))])
+        uncounted = (False, [frame("App", 0x6000, None, frame("dyld", 0x1000, None))])
+        broken = (False, [frame("App", 0x2000, 1, {**frame("dyld", 0x1000, 1), "subFrames": "bad"})])
+        result = self.summarize(payload_diagnostic(branched, uncounted, broken, signal=11), "--offline").stdout
+        self.assertEqual(result, (
+            "MXDiagnosticPayload.json: 1 diagnostic\n"
+            f"Symbols for App {APP_ID}: unavailable, not looked up with --offline; showing offsets only\n"
+            "Diagnostic 1 of 1, crash: 3 call stacks, one per thread\n"
+            "  Counted as 0 samples, frames without a sample count: 2\n"
+            "  Skipped unreadable frames and their callers: 1\n"
+            "  Thread 0, attributed: 2 samples, 5 frames\n"
+            "    Samples by binary, in its own frames and anywhere on the stack:\n"
+            "      App  2 own, 2 on the stack\n"
+            "      dyld  0 own, 2 on the stack\n"
+            "      SwiftUI  0 own, 1 on the stack\n"
+            "      UIKitCore  0 own, 1 on the stack\n"
+            "    Heaviest path, outermost first, 3 frames:\n"
+            "        0  dyld  0x1000  2\n"
+            "        1  SwiftUI  0x5000  1\n"
+            "        2  App  0x4000  1\n"
+            "    App frames, 1 offset, most samples on the stack first:\n"
+            "      0x4000  2 on the stack, 2 own\n"
+            "  Thread 1: 0 samples, 2 frames\n"
+            "    Samples by binary, in its own frames and anywhere on the stack:\n"
+            "      App  0 own, 0 on the stack\n"
+            "      dyld  0 own, 0 on the stack\n"
+            "    Heaviest path, outermost first, 2 frames:\n"
+            "        0  dyld  0x1000  0\n"
+            "        1  App  0x6000  0\n"
+            "    App frames, 1 offset, most samples on the stack first:\n"
+            "      0x6000  0 on the stack, 0 own\n"
+            "  Thread 2: 1 sample, 1 frame\n"
+            "    Samples by binary, in its own frames and anywhere on the stack:\n"
+            "      App  1 own, 1 on the stack\n"
+            "    Heaviest path, outermost first, 1 frame:\n"
+            "        0  App  0x2000  1\n"
+            "    App frames, 1 offset, most samples on the stack first:\n"
+            "      0x2000  1 on the stack, 1 own\n"))
+
     def test_malformed_frames_are_counted_and_untrusted_names_neutralized(self):
         document = payload_diagnostic((True, [frame("dyld", 0x1, 5, frame("Hostile\x1b[2J", 0x10, 5),
                                                     frame("App", 0x20, None), "not a frame",
@@ -323,15 +446,15 @@ class MetricKitTests(AdopterTests):
         self.assertIn("  Thread 2: 40 samples, 2 frames\n", result)
         self.assertNotIn("0x30", result)
 
-        # iOS 27's report names its kind from its result, and its binaries in binaryInfo, which may lack one.
-        modern = report("memoryExceptionDiagnostic", (True, [frame("Hostile\x1b[2J", 0x10, 5)]),
+        # iOS 27's report names an unknown kind from its result, and its binaries in binaryInfo, which may lack one.
+        modern = report("futureDiagnostic", (True, [frame("Hostile\x1b[2J", 0x10, 5)]),
                         (False, [frame("Lost", 0x20, 3)]), per_thread=False)
-        info = modern["memoryExceptionDiagnostic"]["callStackTree"]["binaryInfo"]
+        info = modern["futureDiagnostic"]["callStackTree"]["binaryInfo"]
         info[:] = [entry for entry in info if entry["name"] != "Lost"] + ["not an entry", {"uuid": "bad", "name": "X"}]
         result = self.summarize(modern, "--offline", name="DiagnosticReport.json").stdout
         self.assertIn("Frames that name only a binary UUID: 1, unmatched, not looked up with --offline; "
                       "App's frames may be among them\n"
-                      "Diagnostic 1 of 1, memoryException: 2 call stacks, all threads together\n", result)
+                      "Diagnostic 1 of 1, future: 2 call stacks, all threads together\n", result)
         self.assertIn("      Hostile [2J  5 own, 5 on the stack\n", result)
         self.assertIn("      (no binary)  3 own, 3 on the stack\n", result)
         self.assertEqual(self.calls(self.sentry_state), [])
