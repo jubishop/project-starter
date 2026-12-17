@@ -122,7 +122,8 @@ public final class Telemetry: Sendable {
 
   // Applies the hang policy, then the app's processing and attachments, then the privacy scrub.
   // Attachments go through the hint because Sentry doesn't send a scope's attachments with an
-  // event from an earlier process, such as a crash report sent on the next launch.
+  // event from an earlier process, such as a crash report sent on the next launch. Sentry 9 passes
+  // transactions through here too, and they hold only timings, so they go without the app's files.
   @diagnose(
     DeprecatedDeclaration,
     as: ignored,
@@ -137,9 +138,11 @@ public final class Telemetry: Sendable {
     options.beforeSendWithHint = { event, hint in
       if hangReporting == .fatalOnly, isRecoveredHang(event) { return nil }
       guard let event = hooks.processEvent(event) else { return nil }
-      for attachment in hooks.attachments()
-      where !hint.attachments.contains(where: { $0.filename == attachment.filename }) {
-        hint.attachments.append(attachment)
+      if event.type != "transaction" {
+        for attachment in hooks.attachments()
+        where !hint.attachments.contains(where: { $0.filename == attachment.filename }) {
+          hint.attachments.append(attachment)
+        }
       }
       return TelemetryPrivacy.scrub(event)
     }

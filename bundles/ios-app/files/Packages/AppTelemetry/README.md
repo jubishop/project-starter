@@ -100,6 +100,8 @@ existed. Each choice, and what it changes for each app:
   doesn't send a scope's attachments with an event from an earlier process,
   such as a crash report sent on the next launch. sentry-cocoa 9 deprecates
   that callback, and sentry-cocoa 10 adds the hint to `beforeSend`.
+  Transactions, which hold only timings, go without the files, so an app
+  that traces doesn't upload its logs with each one.
 - **Feedback.** Sent with the name and email the person chose to give, as
   PodHaven asks for them, or none, as Screenr sends, and with the app's
   screenshots and logs as attachments.

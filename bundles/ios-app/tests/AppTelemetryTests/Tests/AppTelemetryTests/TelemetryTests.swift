@@ -181,7 +181,7 @@ struct TelemetryTests {
     #expect(types.sorted() == expected)
   }
 
-  @Test func hooksAttachFilesToEachEventAndProcessItBeforeTheScrub() async throws {
+  @Test func hooksAttachFilesToEachErrorEventAndProcessItBeforeTheScrub() async throws {
     defer { capture.close() }
     _ = start(
       attachments: {
@@ -194,15 +194,20 @@ struct TelemetryTests {
         user.email = "alice@example.com"
         event.user = user
         return event
-      }
+      },
+      configureOptions: { $0.tracesSampleRate = 1 }
     )
 
     let dropped = Event(level: .error)
     dropped.message = SentryMessage(formatted: "Drop me")
     SentrySDK.capture(event: dropped)
+    // A transaction, which holds only timings, goes without the app's files.
+    SentrySDK.startTransaction(name: "Load feed", operation: "ui.load").finish()
     SentrySDK.capture(error: Failure())
 
-    let items = try await capture.items { $0.contains { $0.type == "event" } }
+    let items = try await capture.items { items in
+      ["event", "transaction"].allSatisfy { type in items.contains { $0.type == type } }
+    }
     let event = try #require(items.filter { $0.type == "event" }.only)
     let json = try event.json
     #expect(Self.tags(json)["processed"] == "yes")

@@ -59,9 +59,10 @@ public struct TelemetryConfiguration: Sendable {
 
 /// The app's own additions to what Telemetry sends.
 public struct TelemetryHooks: Sendable {
-  /// Attachments for every event, such as recent log files. Telemetry asks for them as each event
-  /// goes out, crash reports sent on the next launch included, and adds each one whose file name
-  /// the event lacks. A path attachment is read as it is sent.
+  /// Attachments for every event but a transaction, such as recent log files. Telemetry asks for
+  /// them as each event goes out, crash reports sent on the next launch included, and adds each one
+  /// whose file name the event lacks. A path attachment is read as it is sent. Feedback takes only
+  /// the attachments `sendFeedback` gets.
   public var attachments: @Sendable () -> [Attachment]
   /// Changes or drops an event, as Sentry's beforeSend does: return nil to drop it. It runs after
   /// the hang policy and before the privacy scrub, so the scrub sees what it adds.
