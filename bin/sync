@@ -38,7 +38,8 @@ BUNDLE_FIELDS = {"description", "settings", PRODUCTION, CHECKED, "gitignore"}
 WORKTREE = "WORKTREE"
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?|(?:ssh://)?git@)github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?", re.I)
 SECRET_SCANNING = {"secret_scanning": "secret scanning", "secret_scanning_push_protection": "push protection"}
-# The project's own trailers for sync-only commits, such as a deployment skip; sync keeps and prints them.
+# The project's own trailers for sync commits that change no production file, such as a deployment skip; sync keeps
+# and prints them.
 SYNC_COMMIT_TRAILERS = "syncCommitTrailers"
 TRAILER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 # Managed modules that an adopter's own code may import, and the first line that makes a script without .py Python.
@@ -214,7 +215,7 @@ def enabled_bundles(manifest, available, label, enable, remove):
 
 
 def sync_commit_trailers(manifest):
-    """Return the manifest's trailers for sync-only commits, refusing any Git could not read as one-line trailers."""
+    """Return the manifest's trailers for sync commits, refusing any Git could not read as one-line trailers."""
     trailers = manifest.get(SYNC_COMMIT_TRAILERS, {})
     if not isinstance(trailers, dict) or not all(
             TRAILER_NAME.fullmatch(name) and isinstance(value, str) and value.splitlines() == [value] == [value.strip()]
