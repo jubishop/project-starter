@@ -4,7 +4,8 @@ Its settings live under bundles.ios-app in .project-starter.json:
 
 - sentryOrg: the Sentry organization's slug.
 - sentryProjects: the slugs of the Sentry projects the app and its services report to, the app's first; an empty
-  list until the project has one, which leaves the intake nothing to do and the triage commands nothing to list.
+  list until the project has one, which needs no other Sentry setting and leaves the intake nothing to do and the
+  triage commands nothing to list.
 - sentryLabels: for each of those projects, the labels its intake issues get beyond sentry-issue or
   sentry-feedback and the priority, such as {"app-ios": ["area: ios"]}; {} gives none.
 - sentryIntakePriority: the priority label every intake issue starts at, such as p2.
@@ -66,11 +67,20 @@ class Settings:
     priority: str
 
 
-def settings(intake=False):
-    """Return the bundle's Sentry settings, which the intake needs all of and the other commands only in part."""
+def settings(intake=False, allow_empty=False):
+    """Return the bundle's Sentry settings, which the intake needs all of and the other commands only in part.
+
+    An empty sentryProjects, as a project without Sentry records, needs no other setting. A caller that then has
+    nothing to do passes allow_empty and gets settings without an org or priority; any other fails, since it reads
+    the listed projects' Sentry items.
+    """
+    where = ".project-starter.json's bundles." + BUNDLE + "."
+    if bundle_settings(BUNDLE).get("sentryProjects") == []:
+        if not allow_empty:
+            raise Failure(where + "sentryProjects must list a Sentry project for this command")
+        return Settings(None, (), {}, None)
     names = ("sentryOrg", "sentryProjects") + (("sentryLabels", "sentryIntakePriority") if intake else ())
     raw = bundle_settings(BUNDLE, *names)
-    where = ".project-starter.json's bundles." + BUNDLE + "."
     org, projects, labels, priority = (raw.get(name) for name in (
         "sentryOrg", "sentryProjects", "sentryLabels", "sentryIntakePriority"))
     if not isinstance(org, str) or not SLUG.fullmatch(org):
@@ -457,7 +467,7 @@ def triage(kind, usage, argv):
     if len(argv) > 1 or (argv and argv[0].startswith("-") and argv[0] != "--list"):
         print(usage.strip(), file=sys.stderr)
         return 2
-    config = settings()
+    config = settings(allow_empty=argv in ([], ["--list"]))
     if argv == ["--list"]:
         rows = triage_rows(config, kind, plain=True)
         print("\n".join(display for _, display in rows) if rows else f"No unresolved Sentry {NOUNS[kind]}s.")

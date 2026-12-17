@@ -1464,7 +1464,8 @@ gives the setup; these choices shaped it:
   app's project first. Labels go per project, since Screenr's iOS and server
   issues take different areas. The intake looks up project IDs at run time
   rather than taking them as settings, and an empty project list leaves it
-  nothing to do, for an app without Sentry yet.
+  nothing to do and needs no other Sentry setting, for an app without Sentry
+  yet.
 - Each difference took the better side. From PodHaven: leaving out
   `diagnostic-run` probe events, restoring a resolution that only probes
   regressed, the closeout's commit, release, and next-release modes, and

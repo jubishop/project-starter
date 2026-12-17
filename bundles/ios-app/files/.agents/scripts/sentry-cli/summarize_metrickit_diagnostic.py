@@ -88,7 +88,7 @@ def app_settings():
     if not isinstance(binary, str) or not binary.strip() or "/" in binary:
         raise Failure(f".project-starter.json's bundles.{_sentry.BUNDLE}.appBinary must be the app's executable "
                       "name, such as App")
-    config = _sentry.settings()
+    config = _sentry.settings(allow_empty=True)
     return App(binary, f"projects/{config.org}/{config.projects[0]}/files/dsyms/" if config.projects else "")
 
 

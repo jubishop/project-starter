@@ -150,23 +150,46 @@ class InstallTests(AdopterTests):
         original = manifest_path.read_text()
         self.addCleanup(manifest_path.write_text, original)
         manifest = json.loads(original)
-        manifest["bundles"]["ios-app"] = {"sentryOrg": ORG}
-        manifest_path.write_text(json.dumps(manifest))
+
+        def record(settings):
+            manifest["bundles"]["ios-app"] = settings
+            manifest_path.write_text(json.dumps(manifest))
+
+        def without(name):
+            return {key: value for key, value in SETTINGS.items() if key != name}
+
+        record({"sentryOrg": ORG})
         missing = self.run_command("bin/snissue", "--list", code=1).stderr
         self.assertIn("lacks the ios-app bundle's setting sentryProjects", missing)
-        manifest["bundles"]["ios-app"] = dict(SETTINGS, sentryLabels={"other": ["x"]})
-        manifest_path.write_text(json.dumps(manifest))
+        record(without("sentryOrg"))
+        self.assertIn("lacks the ios-app bundle's setting sentryOrg",
+                      self.run_command("bin/snissue", "--list", code=1).stderr)
+        record(without("sentryIntakePriority"))
+        self.assertIn("lacks the ios-app bundle's setting sentryIntakePriority",
+                      self.run_command("bin/sentry-intake", env={"SENTRY_AUTH_TOKEN": "token"}, code=1).stderr)
+        record(dict(SETTINGS, sentryLabels={"other": ["x"]}))
         wrong = self.run_command("bin/sentry-intake", env={"SENTRY_AUTH_TOKEN": "token"}, code=1).stderr
         self.assertIn("sentryLabels must map projects in sentryProjects", wrong)
-        manifest["bundles"]["ios-app"] = dict(SETTINGS, sentryProjects=[], sentryLabels={})
-        manifest_path.write_text(json.dumps(manifest))
-        self.assertIn("nothing to track", self.run_command("bin/sentry-intake").stdout)
+
+        # A project without Sentry yet records only the empty project list, and the intake has nothing to track.
+        record({"sentryProjects": []})
+        self.assertEqual(self.run_command("bin/sentry-intake").stdout,
+                         "bundles.ios-app in .project-starter.json lists no Sentry projects, so there is nothing to "
+                         "track.\n")
         # Without projects, the triage commands list nothing rather than the whole organization's items.
         self.write_sentry({"lists": {"issue": [{"id": "1001", "project": {"slug": "elsewhere"}}],
                                      "feedback": [{"id": "2002", "project": {"slug": "elsewhere"}}]}})
         self.assertEqual(self.run_command("bin/snissue", "--list").stdout, "No unresolved Sentry error issues.\n")
         self.assertEqual(self.run_command("bin/snfeedback", "--list").stdout,
                          "No unresolved Sentry feedback items.\n")
+        self.assertEqual(self.run_command("bin/snfeedback", input="").stdout, "No unresolved Sentry feedback items.\n")
+        # What reads a Sentry item of the projects fails naming the setting.
+        for command in (("bin/snissue", "1001"), (".agents/scripts/sentry-cli/find_tracking_issues.py", "--issue",
+                                                  "1001")):
+            failed = self.run_command(*command, env={"GH_REPO": REPO}, code=1).stderr
+            self.assertEqual(failed, "Error: .project-starter.json's bundles.ios-app.sentryProjects must list a "
+                                     "Sentry project for this command\n")
+        self.assertFalse((self.work / "claude.json").exists())
         self.assertEqual((self.calls(self.sentry_state), self.calls(self.gh_state)), ([], []))
 
 

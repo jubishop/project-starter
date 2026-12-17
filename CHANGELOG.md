@@ -3,6 +3,40 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.18.1 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle's Sentry commands need only `"sentryProjects": []`
+  from an app without a Sentry project yet
+  ([issue #133](https://github.com/jubishop/project-starter/issues/133)).
+  Before, `bin/sentry-intake`, which the intake workflow runs each morning,
+  and `bin/snissue --list` and `bin/snfeedback --list` failed until
+  `sentryOrg`, and for the intake `sentryLabels` and `sentryIntakePriority`,
+  were recorded too. Now the intake prints that there is nothing to track,
+  and the triage commands list nothing. The triage commands given an item to
+  analyze, and the helpers that read a Sentry item, stop with an error naming
+  `sentryProjects` before they reach Sentry or start Claude Code. A missing
+  `sentryProjects`, or a listed project without `sentryOrg`, still fails
+  naming the setting. An adopter that doesn't enable `ios-app` receives only
+  the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The changed
+`bin/` modules reach only an adopter that enables the bundle, so no
+adopter's imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the 100 maintainer tests, `ios-app`'s 93, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1,
+and `bin/check-linux` passed them on Ubuntu. Before the fix, the extended
+settings test failed as the issue describes: with only
+`"sentryProjects": []`, `bin/sentry-intake` exited 1 naming `sentryOrg`,
+`sentryLabels`, and `sentryIntakePriority`.
+
 ## 4.18.0 — 2026-12-16
 
 ### Synced

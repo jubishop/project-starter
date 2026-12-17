@@ -110,7 +110,7 @@ def settings(sentry=True):
         raise SystemExit(f".project-starter.json's bundles.{app.BUNDLE} settings are wrong: " + "; ".join(wrong))
     org = project = ""
     if sentry:
-        found_sentry = _sentry.settings()
+        found_sentry = _sentry.settings(allow_empty=True)
         if not found_sentry.projects:
             raise asc.Failure("A release uploads its debug files to Sentry, so sentryProjects must list the app's "
                               "Sentry project first.")

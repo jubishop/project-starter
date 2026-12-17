@@ -403,7 +403,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true",
                         help="print what it would file, label, comment on, and resolve, and change nothing")
     args = parser.parse_args()
-    config = _sentry.settings(intake=True)
+    config = _sentry.settings(intake=True, allow_empty=True)
     if not config.projects:
         print("bundles.ios-app in .project-starter.json lists no Sentry projects, so there is nothing to track.")
         return 0
