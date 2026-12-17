@@ -1415,6 +1415,32 @@ choices shaped it:
   whether a checkout suits the adopter's pull request is that adopter's rule.
 - Bundles hold only managed files, with no project-owned pages or
   managed-block text, which no bundle needs yet.
+  [Bundle .gitignore lines](#bundle-gitignore-lines--2026-12-16) later let a
+  bundle add to the `.gitignore` block.
+
+### Bundle .gitignore lines — 2026-12-16
+
+A bundle may add lines to the managed `.gitignore` block, so its adopters stop
+finding the same lines by hand. Groceries and Screenr each added `/.build/`
+only after SourceKit-LSP's index build left untracked files at the root, and
+they and PodHaven keep their own lines for Swift and Xcode output
+([issue #122](https://github.com/jubishop/project-starter/issues/122)).
+
+- `bundle.json` lists the lines, and sync writes each enabled bundle's at the
+  end of the one block, in name order under a comment naming it. The block's
+  hash then covers them and `--remove-bundle` removes them with no new
+  markers or manifest fields, and an adopter that enables no bundle keeps its
+  block.
+- The lines are patterns only, without comments or marker text, which would
+  break the block; sync writes the comments.
+- A sync that adds lines names them, since an adopter's own lines may already
+  cover them, as the three iOS apps' lines do.
+- `ios-app` writes Xcode's output under `.build/xcode/`, which its `.build/`
+  line covers, rather than adding an unanchored `build/`, which would also
+  hide source folders named `build`. The ship-issues coordinator chose the
+  path from this evidence on 2026-12-16, and the bundle's
+  [README](../bundles/ios-app/README.md) records it for the commands that
+  write there.
 
 ### Unchanged choices — 2026-10-09
 

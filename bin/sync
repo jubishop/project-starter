@@ -20,17 +20,19 @@ from _checks import digest, managed_block, MARKERS  # noqa: E402
 from _knowledge import matches  # noqa: E402
 
 MANIFEST = ".project-starter.json"
-BLOCKS = ("AGENTS.md", ".gitignore")
+GITIGNORE = ".gitignore"
+BLOCKS = ("AGENTS.md", GITIGNORE)
 # Pages each project adapts: --init copies them once, and sync never changes them.
 PROJECT_OWNED = {"README.md", "docs/README.md", "memory/README.md", "docs/development-workflow.md",
                  "docs/git-remotes.md", ".config/knowledge.json", ".github/workflows/check.yml"}
 EXTRAS = {".github/workflows/check.yml": "extras/github/.github/workflows/check.yml"}
 # Opt-in bundles: bundles/<name>/bundle.json describes one, and bundles/<name>/files holds what it syncs. The manifest
-# maps each enabled bundle to its settings and lists the managed files that are production code.
+# maps each enabled bundle to its settings and lists the managed files that are production code. A bundle's .gitignore
+# lines join the end of the managed .gitignore block, under a comment naming it.
 BUNDLES = "bundles"
 PRODUCTION = "production"
 BUNDLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-BUNDLE_FIELDS = {"description", "settings", "production"}
+BUNDLE_FIELDS = {"description", "settings", "production", "gitignore"}
 WORKTREE = "WORKTREE"
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?|(?:ssh://)?git@)github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?", re.I)
 SECRET_SCANNING = {"secret_scanning": "secret scanning", "secret_scanning_push_protection": "push protection"}
@@ -109,7 +111,8 @@ def release(ref):
 def checked_bundles(raw, foundation):
     """Check each bundle's bundle.json and files, refusing a release with any bundle that could not sync safely.
 
-    Return {name: {"description", "settings": {name: description}, "production": [patterns], "files"}}.
+    Return {name: {"description", "settings": {name: description}, "production": [patterns], "gitignore": [lines],
+    "files"}}.
     """
     result, owners = {}, {}
     taken = set(foundation) | PROJECT_OWNED | set(BLOCKS) | {MANIFEST}
@@ -128,9 +131,9 @@ def checked_bundles(raw, foundation):
             return RuntimeError(where + "/bundle.json: " + text)
 
         if not isinstance(details, dict) or set(details) - BUNDLE_FIELDS:
-            raise problem("holds only description, settings, and production")
+            raise problem("holds only description, settings, production, and gitignore")
         description, settings = details.get("description"), details.get("settings", {})
-        production = details.get(PRODUCTION, [])
+        production, gitignore = details.get(PRODUCTION, []), details.get("gitignore", [])
         if not isinstance(description, str) or not description.strip() or len(description.splitlines()) != 1:
             raise problem("needs a one-line description")
         if not isinstance(settings, dict) or not all(isinstance(text, str) and text.strip()
@@ -138,9 +141,13 @@ def checked_bundles(raw, foundation):
             raise problem("settings must map each setting to its description")
         if not isinstance(production, list) or not all(isinstance(pattern, str) for pattern in production):
             raise problem("production must list patterns of its files")
+        if not isinstance(gitignore, list) or not all(
+                isinstance(line, str) and line.splitlines() == [line] == [line.strip()] and not line.startswith("#")
+                and not any(marker in line for marker in MARKERS) for line in gitignore):
+            raise problem("gitignore must list one-line patterns, with no comments or Project Starter markers")
         files = parts.get("files", {})
-        if not files:
-            raise RuntimeError(where + "/files: holds no files")
+        if not files and not gitignore:
+            raise RuntimeError(where + ": syncs no files or .gitignore lines")
         for pattern in production:
             if not any(matches(path, [pattern]) for path in files):
                 raise problem("production pattern " + pattern + " matches none of its files")
@@ -151,7 +158,7 @@ def checked_bundles(raw, foundation):
                 raise RuntimeError(BUNDLES + "/" + owners[path] + " and " + where + " both sync " + path)
             owners[path] = name
         result[name] = {"description": description.strip(), "settings": settings, "production": production,
-                        "files": files}
+                        "gitignore": gitignore, "files": files}
     return result
 
 
@@ -213,7 +220,7 @@ class Plan:
 def plan(target, label, files, manifest, init, enabled=None, available=None):
     """Decide every change before writing, so conflicts leave the target untouched.
 
-    Each enabled bundle's files join the foundation's as managed files.
+    Each enabled bundle's files join the foundation's as managed files, and its .gitignore lines join the block.
     """
     result = Plan()
     overrides = dict(manifest.get("overrides", {}))
@@ -228,6 +235,13 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
         if missing:
             result.notes.append("the " + name + " bundle needs settings that " + MANIFEST + " lacks under "
                                 + BUNDLES + "." + name + ": " + ", ".join(missing))
+    ignored = {name: available[name]["gitignore"] for name in sorted(enabled) if available[name]["gitignore"]}
+    if ignored:
+        foundation = files[GITIGNORE][0].decode().splitlines(keepends=True)
+        end = next(i for i, line in enumerate(foundation) if MARKERS[1] in line)
+        groups = ["\n# " + name + " bundle\n" + "".join(line + "\n" for line in patterns)
+                  for name, patterns in ignored.items()]
+        files[GITIGNORE] = ("".join(foundation[:end] + groups + foundation[end:]).encode(), files[GITIGNORE][1])
 
     def bases(relative, block):
         recorded = manifest.get("blocks" if block else "managed", {}).get(relative)
@@ -295,6 +309,14 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
         new = block_digest(template)
         if current == new:
             continue
+        if relative == GITIGNORE:
+            # The project's own lines may already cover a bundle's, as hand-written ones did before bundles.
+            held = set((managed_block(text) or "").splitlines())
+            for name, patterns in ignored.items():
+                added = [line for line in patterns if line not in held]
+                if added:
+                    result.notes.append("the " + name + " bundle adds " + ", ".join(added) + " to the " + GITIGNORE
+                                        + " block; remove the project's own lines that these cover")
         lines = text.splitlines(keepends=True)
         template_lines = template.splitlines(keepends=True)
         first = next(i for i, line in enumerate(template_lines) if MARKERS[0] in line)

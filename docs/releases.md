@@ -14,7 +14,7 @@ and what needs manual follow-up. The decisions behind this process are in the
 | Category | Files | Sync behavior |
 | --- | --- | --- |
 | Managed | The foundation, everything in `starter/` not listed below, and `bundles/<name>/files/` for each [bundle](#bundles) the adopter enables | Replaced each release; hashes recorded in `.project-starter.json` and verified by every `bin/check` mode. |
-| Managed blocks | The marked sections of `AGENTS.md` and `.gitignore` | Only the text between the `project-starter:begin` and `project-starter:end` markers is replaced and hashed. |
+| Managed blocks | The marked sections of `AGENTS.md` and `.gitignore`, whose block ends with the `.gitignore` lines of each [bundle](#bundles) the adopter enables | Only the text between the `project-starter:begin` and `project-starter:end` markers is replaced and hashed. |
 | Project-owned | `README.md`, `docs/README.md`, `memory/README.md`, `docs/development-workflow.md`, `docs/git-remotes.md`, `.config/knowledge.json`, `.github/workflows/check.yml` | Copied by `--init` when missing, then never changed. |
 
 A managed file that differs from its recorded hash is a conflict, and sync
@@ -29,10 +29,12 @@ a conflict too; move or delete that file first.
 
 ## Bundles
 
-A bundle is an opt-in set of managed files that adopters of one kind share,
-such as iOS apps. `bundles/<name>/bundle.json` describes it, and
-`bundles/<name>/files/` holds what sync installs, at its paths in the
-adopter; the rest of the bundle's folder, such as its tests, stays here.
+A bundle is an opt-in set of managed files and `.gitignore` lines that
+adopters of one kind share, such as iOS apps. `bundles/<name>/bundle.json`
+describes it, and `bundles/<name>/files/` holds what sync installs, at its
+paths in the adopter. The rest of the bundle's folder stays here: its tests,
+in `tests/`, which `bin/check` runs, and a `README.md` that records its
+choices for maintainers, such as where its commands write output.
 `bundle.json` holds:
 
 - `description`: one line, which `bin/sync --list-bundles` prints.
@@ -40,10 +42,14 @@ adopter; the rest of the bundle's folder, such as its tests, stays here.
   one-line description.
 - `production`: patterns, such as `Packages/Telemetry/*`, where `*` also
   matches `/`, for its [production files](#production-files-in-bundles).
+- `gitignore`: patterns, such as `.build/`, that sync adds to the end of the
+  managed `.gitignore` block under a comment naming the bundle.
 
 `bin/sync --bundle <name>` enables a bundle, with `--init` or in a later sync,
-and later syncs keep it. `--remove-bundle <name>` removes its unchanged files
-and its settings. A bundle's files are managed files: hashes, conflicts,
+and later syncs keep it. `--remove-bundle <name>` removes its unchanged files,
+its `.gitignore` lines, and its settings. A sync that adds a bundle's
+`.gitignore` lines names them; remove the adopter's own lines that they
+cover. A bundle's files are managed files: hashes, conflicts,
 overrides, drift, and the scans for
 [imports of managed modules](#imports-of-managed-modules) and
 [tests that run managed scripts](#tests-that-run-managed-scripts) treat them

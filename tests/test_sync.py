@@ -86,9 +86,10 @@ class SyncTests(unittest.TestCase):
         return self.run_command(str(source / "bin/sync"), *args, cwd=self.base, check=check)
 
     def source(self):
-        """Copy this checkout into a disposable source repository that can be tagged."""
+        """Copy this checkout, without its bundles, which sample bundles replace, into a disposable source repository
+        that can be tagged."""
         source = self.base / "starter source"
-        shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".cache", "__pycache__"))
+        shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".cache", "__pycache__", "bundles"))
         self.run_command("git", "init", "-b", "main", cwd=source)
         self.commit(source, "Release")
         self.run_command("git", "tag", "v2.0.0", cwd=source)
@@ -447,6 +448,73 @@ class SyncTests(unittest.TestCase):
         self.assertFalse(set(SERVICE) & set(manifest["managed"]))
         self.check_documents(repo)
 
+    def test_bundles_gitignore_lines_join_the_managed_block_until_each_bundle_is_removed(self):
+        source = self.source()
+        self.add_bundle(source, "service", SERVICE, {**SERVICE_DETAILS, "gitignore": ["/ops/*.local"]})
+        self.add_bundle(source, "swift", {}, {"description": "Swift output", "gitignore": [".build/", "xcuserdata/"]},
+                        tag="v2.1.0")
+        template = (source / "starter/.gitignore").read_text()
+        plain, repo = self.target("plain"), self.target()
+
+        # An adopter that enables no bundle keeps the foundation's block.
+        self.sync("--init", str(plain), source=source)
+        self.assertEqual((plain / ".gitignore").read_text(), template)
+        foundation_block = self.manifest(plain)["blocks"][".gitignore"]
+
+        own = "# The project's own lines\n/.build/\n*.log\n"
+        (repo / ".gitignore").write_text(own)
+        self.commit(repo, "Ignore the project's own output")
+        self.sync("--init", str(repo), source=source)
+        self.assertEqual((repo / ".gitignore").read_text(), own + template)
+        self.commit(repo, "Adopt")
+
+        # Each enabled bundle's lines join the end of the block, in name order under a comment naming the bundle,
+        # and sync names the lines it adds, since the project's own lines may already cover them.
+        enabled = self.sync("--bundle", "swift", "--bundle", "service", str(repo), source=source).stdout
+        self.assertIn("  updated: .gitignore\n", enabled)
+        self.assertIn("note: the service bundle adds /ops/*.local to the .gitignore block; remove the project's own"
+                      " lines that these cover\n", enabled)
+        self.assertIn("note: the swift bundle adds .build/, xcuserdata/ to the .gitignore block;", enabled)
+        bundled = template.replace("# project-starter:end\n", "\n# service bundle\n/ops/*.local\n"
+                                   "\n# swift bundle\n.build/\nxcuserdata/\n# project-starter:end\n")
+        self.assertEqual((repo / ".gitignore").read_text(), own + bundled)
+        block = self.manifest(repo)["blocks"][".gitignore"]
+        self.assertNotEqual(block, foundation_block)
+        self.commit(repo, "Enable the bundles")
+        self.check_documents(repo)
+        self.assertNotIn("bundle adds", self.sync(str(repo), source=source).stdout)
+
+        # The block's hash covers the bundles' lines.
+        gitignore = repo / ".gitignore"
+        gitignore.write_text(gitignore.read_text().replace("\nxcuserdata/\n", "\n"))
+        self.assertIn(".gitignore: managed block differs", self.check_documents(repo, check=False).stderr)
+        gitignore.write_text(own + bundled)
+
+        # A release that adds a line to an enabled bundle names only that line.
+        details = source / "bundles/swift/bundle.json"
+        details.write_text(json.dumps({"description": "Swift output",
+                                       "gitignore": [".build/", "xcuserdata/", ".swiftpm/"]}))
+        self.commit(source, "Ignore .swiftpm")
+        self.run_command("git", "tag", "v2.1.1", cwd=source)
+        updated = self.sync(str(repo), source=source).stdout
+        self.assertIn("note: the swift bundle adds .swiftpm/ to the .gitignore block;", updated)
+        self.assertNotIn("service bundle adds", updated)
+        bundled = bundled.replace("xcuserdata/\n", "xcuserdata/\n.swiftpm/\n")
+        self.assertEqual(gitignore.read_text(), own + bundled)
+        self.commit(repo, "Sync")
+
+        # Removing a bundle removes its lines and comment, and removing the last restores the foundation's block.
+        self.sync("--remove-bundle", "swift", str(repo), source=source)
+        self.assertEqual(gitignore.read_text(), own + template.replace(
+            "# project-starter:end\n", "\n# service bundle\n/ops/*.local\n# project-starter:end\n"))
+        self.check_documents(repo)
+        self.commit(repo, "Remove the swift bundle")
+        removed = self.sync("--remove-bundle", "service", str(repo), source=source).stdout
+        self.assertIn("removed: bin/service-address, ops/service.conf", removed)
+        self.assertEqual(gitignore.read_text(), own + template)
+        self.assertEqual(self.manifest(repo)["blocks"][".gitignore"], foundation_block)
+        self.check_documents(repo)
+
     def test_sync_refuses_unknown_bundle_choices_and_bundles_that_could_not_sync(self):
         source = self.source()
         self.assertEqual(self.sync("--list-bundles", source=source).stdout, "")
@@ -481,22 +549,26 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.manifest(repo)["bundles"], {"service": {}})
 
         # A bundle that could not sync safely fails every sync and listing of its release.
-        cases = {
-            "the foundation already syncs bin/doctor": ({"bin/doctor": "# doctor\n"}, {"description": "Broken"}),
-            "the foundation already syncs README.md": ({"README.md": "# Readme\n"}, {"description": "Broken"}),
-            "bundles/broken and bundles/service both sync bin/service-address": (
-                {"bin/service-address": "# again\n"}, {"description": "Broken"}),
-            "holds only description, settings, and production": (
-                {"bin/broken": "# broken\n"}, {"description": "Broken", "productoin": ["bin/*"]}),
-            "production pattern deploy/* matches none of its files": (
-                {"bin/broken": "# broken\n"}, {"description": "Broken", "production": ["deploy/*"]}),
-            "needs a one-line description": ({"bin/broken": "# broken\n"}, {"settings": {}}),
-            "settings must map each setting to its description": (
-                {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": 8080}}),
-            "files: holds no files": ({}, {"description": "Broken"}),
-        }
-        for message, (files, details) in cases.items():
-            with self.subTest(message=message):
+        cases = [
+            ("the foundation already syncs bin/doctor", {"bin/doctor": "# doctor\n"}, {"description": "Broken"}),
+            ("the foundation already syncs README.md", {"README.md": "# Readme\n"}, {"description": "Broken"}),
+            ("bundles/broken and bundles/service both sync bin/service-address",
+             {"bin/service-address": "# again\n"}, {"description": "Broken"}),
+            ("holds only description, settings, production, and gitignore",
+             {"bin/broken": "# broken\n"}, {"description": "Broken", "productoin": ["bin/*"]}),
+            ("production pattern deploy/* matches none of its files",
+             {"bin/broken": "# broken\n"}, {"description": "Broken", "production": ["deploy/*"]}),
+            ("needs a one-line description", {"bin/broken": "# broken\n"}, {"settings": {}}),
+            ("settings must map each setting to its description",
+             {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": 8080}}),
+            ("syncs no files or .gitignore lines", {}, {"description": "Broken", "gitignore": []}),
+        ]
+        cases += [("gitignore must list one-line patterns, with no comments or Project Starter markers",
+                   {}, {"description": "Broken", "gitignore": lines})
+                  for lines in (".build/", [""], [" .build/"], [".build/\nxcuserdata/"], ["# Swift"],
+                                ["# project-starter:end"], ["project-starter:begin/"], [1])]
+        for message, files, details in cases:
+            with self.subTest(message=message, details=details):
                 self.add_bundle(source, "broken", files, details)
                 listed = self.sync("--list-bundles", "--ref", "HEAD", source=source, check=False)
                 self.assertNotEqual(listed.returncode, 0)

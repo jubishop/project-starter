@@ -3,6 +3,52 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.9.0 — 2026-12-16
+
+### Synced
+
+- A bundle can add lines to the managed `.gitignore` block, and the first
+  bundle, `ios-app`, adds `.build/`, `.swiftpm/`, and `xcuserdata/` for Swift
+  and Xcode output
+  ([issue #122](https://github.com/jubishop/project-starter/issues/122)).
+  Sync writes each enabled bundle's lines at the end of the block under a
+  comment naming it, so the block's hash covers them and `--remove-bundle`
+  removes them, and a sync that adds lines names them. The `.build/` line
+  covers SourceKit-LSP's index build at the root, which left untracked files
+  in Groceries and Screenr until each added `/.build/` by hand, and
+  `.build/xcode/`, where the bundle's commands will write Xcode's output.
+  `bin/sync --list-bundles` now lists `ios-app`. An adopter that enables no
+  bundle keeps its block, and the
+  [engineering policy](starter/docs/foundation/engineering-policy.md#project-starter-bundles)
+  tells adopters to remove their own lines that a bundle's cover.
+
+### Manual follow-up
+
+None at release: no adopter enables `ios-app` yet, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. An adopter that
+enables `ios-app`, with this release or a later one, removes its own
+`.gitignore` lines that the bundle's lines now cover, which sync names when
+it adds them: Groceries' and Screenr's `/.build/`,
+`/ios/<App>Kit/.build/`, `/ios/<App>Kit/.swiftpm/`, and `xcuserdata/`, and
+PodHaven's `.build/` and `xcuserdata/`. It keeps lines for output the bundle
+doesn't cover, such as `/ios/build/` and PodHaven's `build/` and
+`.derivedData/`, until the bundle's commands replace what writes there.
+Nothing under `starter/bin` or a bundle's `files/bin` changed, so no
+adopter's imports of managed modules or tests that run managed scripts need
+rechecking.
+
+### Verified
+
+`bin/check`, which now also runs each bundle's own tests, passed 93 tests on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1. A new sync test enables two
+sample bundles' lines beside an adopter's own and checks the block's order,
+comments, hash, and notes, a release that adds a line, and the removal of
+each bundle until the foundation's block returns. `ios-app`'s test syncs the
+bundle into a fixture adopter, where Git ignores package builds, the root
+index build, `.build/xcode/`, `.swiftpm/`, and `xcuserdata/` but lists
+source, including a folder named `build`, until `--remove-bundle`. Both
+failed on 4.8.0's sync, which rejected the `gitignore` field.
+
 ## 4.8.0 — 2026-12-16
 
 ### Synced

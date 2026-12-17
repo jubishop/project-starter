@@ -2,9 +2,9 @@
 """Usage: bin/check [-h | --help]
 
 Validate the guide, the starter's documents, the bundles as bin/sync reads them, and this repository's skills, check
-Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, on the
-current platform. Outside GitHub Actions, a change to the knowledge tools also runs bin/smoke-qmd with this machine's
-real QMD. The check has no modes: it always runs everything.
+Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, and
+each bundle's tests on the current platform. Outside GitHub Actions, a change to the knowledge tools also runs
+bin/smoke-qmd with this machine's real QMD. The check has no modes: it always runs everything.
 """
 import ast
 import os
@@ -63,13 +63,16 @@ def main():
     workflows = sorted((root / ".github/workflows").glob("*.yml"))
     workflows += sorted((root / "extras/github/.github/workflows").glob("*.yml"))
     subprocess.run(["actionlint", *map(str, workflows)], cwd=root, check=True)
-    subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root, check=True)
+    # Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name.
+    for tests in (root / "tests", *sorted(root.glob("bundles/*/tests"))):
+        subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(tests), "-v"], cwd=root,
+                       check=True)
     check_whitespace(root)
     # Only the Mac runs real QMD; hosted runners test the knowledge tools with fakes. See docs/qmd-maintenance.md.
     if os.environ.get("GITHUB_ACTIONS") != "true" and knowledge_tools_changed():
         print("The knowledge tools changed, so bin/smoke-qmd checks them with this machine's QMD.", flush=True)
         subprocess.run([str(root / "bin/smoke-qmd"), "--strict-diagnostics"], check=True)
-    print("Guide and copied-bundle checks passed on " + sys.platform + ".")
+    print("Guide, starter, and bundle checks passed on " + sys.platform + ".")
     return 0
 
 

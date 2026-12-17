@@ -1,0 +1,4 @@
+{
+  "description": "Shared tooling for iOS apps built with Xcode and Swift packages",
+  "gitignore": [".build/", ".swiftpm/", "xcuserdata/"]
+}

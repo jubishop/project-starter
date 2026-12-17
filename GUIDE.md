@@ -35,7 +35,8 @@ target.
    scanning or push protection, enable both as
    [secret scanning](docs/releases.md#secret-scanning) describes. Record
    each bundle setting it names in `.project-starter.json`, as
-   [bundle settings](docs/releases.md#bundle-settings) describes.
+   [bundle settings](docs/releases.md#bundle-settings) describes, and remove
+   the project's own `.gitignore` lines that the bundle lines it names cover.
 3. **Merge project-owned pages.** Fold starter guidance into an existing
    README and knowledge indexes, keep useful existing content, and link
    `foundation/README.md` from `docs/README.md`. The copied
@@ -98,7 +99,9 @@ target.
 On a clean checkout, run `bin/sync --dry-run /path/to/project`, then
 `bin/sync /path/to/project`, adding `--bundle <name>` or
 `--remove-bundle <name>` to enable or remove a
-[bundle](docs/releases.md#bundles) and recording any setting sync names. A conflict means a managed file has local
+[bundle](docs/releases.md#bundles), recording any setting sync names, and
+removing the project's own `.gitignore` lines that the bundle lines it names
+cover. A conflict means a managed file has local
 changes, or that a new file would replace one sync does not manage. Move the change into an extension point (`bin/check-application`,
 `bin/setup-application`, `bin/pre-push-application`, project pages, or the project section of `AGENTS.md`), record an override with
 its reason in `.project-starter.json`, or discard it with `--force`. Apply the
