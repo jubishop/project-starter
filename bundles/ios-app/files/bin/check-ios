@@ -3,11 +3,11 @@
 
 The ios-app bundle's settings in .project-starter.json name what it checks. In order, it checks the Swift files
 under lintRoots against .swift-format; runs each packageTests package's tests with swift test on the Mac; builds the
-scheme's Release variant for the Simulator; and runs the scheme's test plan on each destination: an iPhone or iPad
-Simulator it creates on the newest iOS runtime and deletes afterward, or My Mac, under the Mac-wide My Mac test lock
-with the display awake. bin/check-swift-results reads each result bundle. Xcode's output goes in .build/xcode/; each
-run's logs, result bundles, and run.json report go in a folder of .build/xcode/check/, which it names in a
-"Check evidence: " line, and it keeps the newest RETAINED_RUNS of those folders.
+scheme's Release variant for the Simulator; and runs the scheme's test plan on each destination: a Simulator of the
+newest iPhone or iPad that it creates on the newest iOS runtime and deletes afterward, or My Mac, under the Mac-wide
+My Mac test lock with the display awake. bin/check-swift-results reads each result bundle. Xcode's output goes in
+.build/xcode/; each run's logs, result bundles, and run.json report go in a folder of .build/xcode/check/, which it
+names in a "Check evidence: " line, and it keeps the newest RETAINED_RUNS of those folders.
 
 A pass on a checkout whose checked files, the checkedPaths setting and .swift-format, match HEAD is recorded in the
 clone's Git directory for those files, the CHECKED_SETTINGS that _ios_app.py names, and this Xcode, with this macOS
@@ -81,7 +81,9 @@ CHECK_FILES = ("bin/check-ios", "bin/check-swift-results", "bin/format-swift", "
                "bin/_checks.py", ".project-starter.json")
 XCTEST_RAN = re.compile(r"Executed [1-9]\d* tests?")
 SWIFT_TESTING_RAN = re.compile(r"Test run with [1-9]\d* tests?\b.* passed")
-SKIPPED = re.compile(r"\b[1-9]\d* tests? skipped\b|\bTest\b.*\bskipped\b", re.IGNORECASE)
+# XCTest's count, and a skipped test's own line, as XCTest and Swift Testing end it; a passing test whose name
+# mentions skipping, such as Test "Skipped episodes" passed, doesn't count.
+SKIPPED = re.compile(r"\b[1-9]\d* tests? skipped\b|\b(?:Test|Suite)\b.*\bskipped(?:\.$|: | \(\d)", re.IGNORECASE)
 # Descriptors of the slot and lock the check holds, which each step inherits so they stay held until it ends.
 held_descriptors = []
 
@@ -296,7 +298,8 @@ def simulator_name():
 
 
 def create_simulator(family):
-    """Create a Simulator of this product family on the newest available iOS runtime, and return its UDID."""
+    """Create a Simulator of this product family's newest model on the newest available iOS runtime, and return its
+    UDID. simctl lists a runtime's device types newest first."""
     delete_left_behind_simulators()
     listing = json.loads(capture("xcrun", "simctl", "list", "--json", "runtimes"))
     runtimes = [runtime for runtime in listing.get("runtimes", [])
@@ -311,9 +314,9 @@ def create_simulator(family):
     kinds = [kind for kind in runtime.get("supportedDeviceTypes", []) if kind.get("productFamily") == family]
     if not kinds:
         raise CheckFailure(f"{runtime['name']} supports no {family} Simulator.")
-    udid = capture("xcrun", "simctl", "create", simulator_name(), kinds[-1]["identifier"],
+    udid = capture("xcrun", "simctl", "create", simulator_name(), kinds[0]["identifier"],
                    runtime["identifier"]).strip()
-    print(f"Created {kinds[-1]['name']} Simulator {simulator_name()} ({udid}) on {runtime['name']}.", flush=True)
+    print(f"Created {kinds[0]['name']} Simulator {simulator_name()} ({udid}) on {runtime['name']}.", flush=True)
     return udid
 
 

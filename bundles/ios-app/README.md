@@ -73,8 +73,8 @@ gives the choices, such as what the bundle took from each app.
   output.
 - `bin/check-ios` runs the format check, each package's tests, a Release
   build for the Simulator, and the test plan on each destination: a
-  Simulator it creates on the newest iOS runtime and deletes, or My Mac with
-  the display awake. It fails on any warning or skipped test, and stops a
+  Simulator of the newest iPhone or iPad that it creates on the newest iOS
+  runtime and deletes, or My Mac with the display awake. It fails on any warning or skipped test, and stops a
   step past its time limit or silent for 15 minutes.
 - `bin/pre-push-ios` refuses a push whose checked files no recorded pass
   covers, at once, without running the check.

@@ -123,15 +123,22 @@ class CheckIOSTests(Fixture):
         self.assertEqual(json.loads((self.runs()[0] / "run.json").read_text())["result"], "failed")
 
     def test_fails_on_a_package_test_warning_skip_or_empty_run_before_building(self):
+        swift_testing = "Test run with 2 tests in 1 suite passed after 0.1 seconds."
         cases = {"reported 1 warning(s)": "Sources/Kit.swift:1:1: warning: unused\nExecuted 3 tests, with 0 failures",
                  "no test ran": "Executed 0 tests, with 0 failures (0 unexpected) in 0.001 seconds",
-                 "skipped tests": "Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected)"}
+                 "skipped tests": "Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected)",
+                 "Test example() skipped.": f"\u2718 Test example() skipped.\n{swift_testing}",
+                 'Test "Lists" skipped: "flaky"': f'\u2718 Test "Lists" skipped: "flaky"\n{swift_testing}'}
         for problem, output in cases.items():
             with self.subTest(problem):
                 self.clear_events()
                 self.assertIn(problem, self.check(check=1, FAKE_OUTPUT_SWIFT=output).stderr)
                 self.assertNotIn("xcodebuild build", self.steps())
-        self.check(check=0, FAKE_OUTPUT_SWIFT="\x1b[1m✔\x1b[0m Test run with 2 tests in 1 suite passed after 0.1 s.")
+        self.check(check=0, FAKE_OUTPUT_SWIFT=f"\x1b[1m✔\x1b[0m {swift_testing}")
+        # A test whose name mentions skipping passes.
+        self.check(check=0, FAKE_OUTPUT_SWIFT=f'\u2714 Test "Skipped episodes stay hidden" passed after 0.1 seconds.\n'
+                                               f'\u2714 Test "Items are skipped." passed after 0.1 seconds.\n'
+                                               f"{swift_testing}")
 
     def test_fails_on_a_format_difference_before_building(self):
         lint = "ios/App/App.swift:1:1: warning: [Indentation] replace leading whitespace with 2 spaces"

@@ -20,13 +20,15 @@ SETTINGS = {"project": "ios/App.xcodeproj", "scheme": "App", "testPlan": "App", 
             "packageTests": ["ios/AppKit"], "lintRoots": ["ios"], "checkedPaths": ["ios", ":(exclude,glob)ios/*.md"],
             "testHostConfig": "app.testHost", "testLane": "app"}
 XCODE = "Xcode 27.0\nBuild version 27A266a"
+# simctl lists a runtime's device types newest first, so iPhone 11 comes after iPhone 18 Pro.
 RUNTIMES = {"runtimes": [
     {"platform": "iOS", "isAvailable": True, "version": "26.4", "name": "iOS 26.4", "identifier": "runtime-26-4",
      "supportedDeviceTypes": [{"name": "iPhone 17", "productFamily": "iPhone", "identifier": "iphone-17"}]},
     {"platform": "iOS", "isAvailable": True, "version": "27.0", "name": "iOS 27.0", "identifier": "runtime-27-0",
-     "supportedDeviceTypes": [{"name": "iPad Pro", "productFamily": "iPad", "identifier": "ipad-pro"},
+     "supportedDeviceTypes": [{"name": "iPhone 18 Pro", "productFamily": "iPhone", "identifier": "iphone-18-pro"},
+                              {"name": "iPad Pro", "productFamily": "iPad", "identifier": "ipad-pro"},
                               {"name": "iPhone 18", "productFamily": "iPhone", "identifier": "iphone-18"},
-                              {"name": "iPhone 18 Pro", "productFamily": "iPhone", "identifier": "iphone-18-pro"}]},
+                              {"name": "iPhone 11", "productFamily": "iPhone", "identifier": "iphone-11"}]},
     {"platform": "iOS", "isAvailable": False, "version": "28.0", "name": "iOS 28.0", "identifier": "runtime-28-0",
      "supportedDeviceTypes": []}]}
 APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n", "ios/App/App.swift": "struct App {}\n",
