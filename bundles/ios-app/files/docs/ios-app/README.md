@@ -42,11 +42,11 @@ Besides recording the [settings](#settings), an adopter:
    [Sentry intake and triage](../../.agents/scripts/sentry-cli/README.md#setup)
    and [AppTelemetry](../../Packages/AppTelemetry/README.md#use) as their
    pages describe.
-5. To release, sets `ASC_KEY_PATH`, `ASC_KEY_ID`, and `ASC_ISSUER_ID` for an
-   App Store Connect API key with a role that can upload and submit builds,
-   such as App Manager, which Xcode also signs with, and signs in `sentry`,
-   `gh`, and, unless `--notes` is given, `llm`. `bin/version` needs none of
-   them.
+5. To release or manage TestFlight testers, sets `ASC_KEY_PATH`,
+   `ASC_KEY_ID`, and `ASC_ISSUER_ID` for an App Store Connect API key, which
+   Xcode also signs with, whose role can upload and submit builds, such as
+   App Manager. A release also needs `sentry` and `gh` signed in, and `llm`
+   unless `--notes` is given. `bin/version` needs none of them.
 
 ## Settings
 
