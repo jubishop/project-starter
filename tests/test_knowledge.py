@@ -1610,6 +1610,27 @@ sys.exit(1 if found else 0)
             stream.write("\n- [Example](example.md)\n")
         self.run_command("bin/check", "--documents-only")
 
+    def test_readme_pages_need_a_link_from_the_index_outside_archives(self):
+        # A README.md, such as a bundle's page, needs no frontmatter, but readers of the index must still reach it,
+        # as must a README that only an unlinked README links.
+        for relative in ("docs/service/README.md", "docs/service/details/README.md", "memory/topic/README.md"):
+            (self.repo / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / relative).write_text("# " + relative + "\n")
+        (self.repo / "docs/service/README.md").write_text("# Service\n\n- [Details](details/README.md)\n")
+        result = self.run_command("bin/check", "--documents-only", check=False)
+        for relative, index in (("docs/service/README.md", "docs/README.md"),
+                                ("docs/service/details/README.md", "docs/README.md"),
+                                ("memory/topic/README.md", "memory/README.md")):
+            self.assertIn(relative + ": active page missing from " + index + " or a linked README index", result.stderr)
+        with (self.repo / "docs/README.md").open("a") as stream:
+            stream.write("\n- [Service](service/README.md)\n")
+        with (self.repo / "memory/README.md").open("a") as stream:
+            stream.write("\n- [Topic](topic/README.md)\n")
+        # An archive's own README is no active page.
+        (self.repo / "docs/archive").mkdir()
+        (self.repo / "docs/archive/README.md").write_text("# Archive\n")
+        self.run_command("bin/check", "--documents-only")
+
     def test_archived_pages_cannot_remain_in_active_indexes(self):
         archive = self.repo / "memory/archive"
         archive.mkdir(exist_ok=True)

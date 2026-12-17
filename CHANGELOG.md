@@ -3,6 +3,57 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.19.0 — 2026-12-16
+
+### Synced
+
+- `bin/check` now requires `docs/README.md` and `memory/README.md` to reach
+  each `README.md` page beneath them outside an archive, as they already had
+  to reach every other page, so a page a bundle syncs, such as
+  `vps-service`'s `docs/vps-service/README.md`, fails the check until the
+  index links it
+  ([issue #136](https://github.com/jubishop/project-starter/issues/136)).
+  Removing the bundle leaves that link dangling, which the check already
+  names. The
+  [engineering policy](starter/docs/foundation/engineering-policy.md#project-starter-bundles)
+  tells an adopter to link a bundle's pages, a new adopter's `docs/README.md`
+  says that README pages need links too, and the
+  [design record](docs/template-design.md#bundle-pages-in-the-docs-index--2026-12-16)
+  gives the choices.
+
+### Manual follow-up
+
+In sourdough, `docs/sourdough/README.md` reaches
+`docs/sourdough/bakes/README.md` only through a link to its folder,
+`bakes/`, so link the page itself, such as by pointing that link at
+`bakes/README.md`, run `bin/check --documents-only`, and take the
+[fleet sync](docs/releases.md#sync-the-fleet) steps. Run against each
+adopter's checkout, even with its remote, on 2026-12-16, the new check found
+no other unlinked page, so every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. In the managed
+modules, only `validate` in `_checks.py` changed, which no adopter imports;
+the names health, home-infra, and podhaven import are unchanged. Disposable
+clones of health, podhaven, and trading, synced to this change, passed
+health's `tests/test_pre_push.py`, podhaven's
+`bin/tests/test_pre_push_application.py`, `bin/tests/test_setup_application.py`,
+`bin/tests/test_simulator_check.py`, `bin/tests/test_test_all.py`, and
+`bin/tests/test_worktrees.py`, and trading's `tests/test_ci_workflow.py`, and
+health's and trading's `bin/check --documents-only`.
+artisanalsoftware.com's `test/deployment.test.js` names `bin/_knowledge.py`
+only in a list of paths, and screenr's `bin/check-application` names
+`bin/_checks.py` only in a comment, so neither runs a managed script.
+
+### Verified
+
+`bin/check` passed the 102 maintainer tests, `ios-app`'s 90, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 LTS with Python 3.14.4. The
+two new tests failed on 4.17.0's check, which passed an unlinked README page
+and a `vps-service` adopter whose `docs/README.md` never linked the bundle's
+page. A disposable clone of sourdough synced to this change failed
+`bin/check --documents-only`, naming `docs/sourdough/bakes/README.md`, and
+passed once its link pointed at `bakes/README.md`.
+
 ## 4.18.2 — 2026-12-16
 
 ### Synced

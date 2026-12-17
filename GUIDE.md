@@ -39,7 +39,8 @@ commands run in the target.
    the project's own `.gitignore` lines that the bundle lines it names cover.
 3. **Merge project-owned pages.** Fold starter guidance into an existing
    README and knowledge indexes, keep useful existing content, and link
-   `foundation/README.md` from `docs/README.md`. The copied
+   `foundation/README.md` and each page an enabled bundle syncs under `docs/`
+   from `docs/README.md`. The copied
    `docs/development-workflow.md` describes a project with no application
    yet; keep that wording only when it is true, and otherwise record the
    project's actual checks, runtime minimums, and deployment. When the

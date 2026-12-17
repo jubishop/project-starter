@@ -55,7 +55,12 @@ overrides, drift, and the scans for
 [imports of managed modules](#imports-of-managed-modules) and
 [tests that run managed scripts](#tests-that-run-managed-scripts) treat them
 as they treat the foundation's, and `bin/sync --status` names each adopter's
-bundles. Sync refuses a release in which a bundle takes a path the foundation
+bundles. An adopter's `bin/check` requires its `docs/README.md` to reach each
+page a bundle syncs under `docs/`, as the
+[engineering policy](../starter/docs/foundation/engineering-policy.md#project-starter-bundles)
+tells it, so a release that adds, moves, or removes one gives each adopter
+that enables the bundle a manual follow-up to update its links.
+Sync refuses a release in which a bundle takes a path the foundation
 or another bundle syncs, or breaks these rules, and `bin/check` here runs the
 same check. A release that drops a bundle refuses to sync an adopter that
 enables it until `--remove-bundle` removes it. An adopter that enables no

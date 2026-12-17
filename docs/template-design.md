@@ -1665,6 +1665,30 @@ attachment holds evidence the event lacks. These choices shaped it:
   Which of a project's builds attach the raw diagnostic, such as Screenr's
   since its own fix, stays in that project's `docs/sentry-triage.md`.
 
+### Bundle pages in the docs index — 2026-12-16
+
+An adopter's `bin/check` requires `docs/README.md` and `memory/README.md`
+to reach every `README.md` page beneath them outside an archive, not only
+the pages with frontmatter, so a page a bundle syncs, such as
+`vps-service`'s `docs/vps-service/README.md`, can't pass the checks while
+the index hides it
+([issue #136](https://github.com/jubishop/project-starter/issues/136)).
+jubishop/zshrc#845's two adoptions with `vps-service` both passed every
+check, though only one linked the page.
+
+- The check enforces the link rather than sync writing or naming it, since
+  bundles hold no project-owned pages and `docs/README.md` is the project's
+  own, and one check covers each way a page goes unlinked: an index that
+  `--init` keeps, a bundle enabled later, a release that adds a page, and a
+  hand-written README nothing links. Removing a bundle leaves its link
+  dangling, which the local link check already names.
+- The rule covers every README, not only a bundle's, since an unlinked one
+  hides its page from readers whatever wrote it. On 2026-12-16 it flagged
+  one adopter page, sourdough's `docs/sourdough/bakes/README.md`, which only
+  a link to its folder reached.
+- A link to a folder doesn't count as one to its README, since pages link
+  files, as the docs index asks.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

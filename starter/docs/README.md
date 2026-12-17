@@ -42,10 +42,11 @@ transcripts or task checklists here.
 
 Follow the [Markdown guidance](foundation/engineering-policy.md#markdown-pages).
 Keep small projects flat, and add folders such as `research/` when needed.
-Link every active page from this index, directly or through another README
-index, and remove archived pages from active indexes. Use relative file links
-and ordinary heading anchors; ATX and setext headings, duplicate heading
-slugs, and explicit HTML `id` anchors are supported.
+Link every active page, `README.md` pages outside `archive/` included, from
+this index, directly or through another README index, and remove archived
+pages from active indexes. Use relative file links and ordinary heading
+anchors; ATX and setext headings, duplicate heading slugs, and explicit HTML
+`id` anchors are supported.
 
 Exclude generated docs through `checks.exclude` in `.config/knowledge.json`,
 and align QMD exclusions when they should not be searched. Never exempt

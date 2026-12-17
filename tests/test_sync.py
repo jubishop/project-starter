@@ -630,6 +630,33 @@ class SyncTests(unittest.TestCase):
         self.assertFalse((repo / "Packages").exists())
         self.assertNotIn("bundles", self.manifest(repo))
 
+    def test_the_adopters_check_names_a_bundles_docs_page_until_the_index_links_it(self):
+        page = "vps-service/README.md"
+        link = "- [Shared VPS deployment](" + page + "): this app's deployment.\n"
+
+        # Adopting with the bundle, or enabling it later, leaves the check failing until docs/README.md links its page.
+        fresh, later = self.target("fresh"), self.target("later")
+        self.sync("--init", "--bundle", "vps-service", "--ref", "WORKTREE", str(fresh))
+        self.sync("--init", "--ref", "WORKTREE", str(later))
+        self.commit(later, "Adopt")
+        self.sync("--bundle", "vps-service", "--ref", "WORKTREE", str(later))
+        for repo in (fresh, later):
+            with self.subTest(repo=repo.name):
+                self.assertIn("docs/" + page + ": active page missing from docs/README.md",
+                              self.check_documents(repo, check=False).stderr)
+                index = repo / "docs/README.md"
+                index.write_text(index.read_text() + link)
+                self.check_documents(repo)
+        self.commit(fresh, "Adopt with the vps-service bundle")
+
+        # Removing the bundle leaves its link dangling, which the check names until the index drops it.
+        self.sync("--remove-bundle", "vps-service", "--ref", "WORKTREE", str(fresh))
+        self.assertIn("docs/README.md: missing link destination " + page,
+                      self.check_documents(fresh, check=False).stderr)
+        index = fresh / "docs/README.md"
+        index.write_text(index.read_text().replace(link, ""))
+        self.check_documents(fresh)
+
     def test_sync_warns_when_a_public_github_adopter_lacks_secret_scanning(self):
         def repository(visibility, scanning, protection):
             return {"visibility": visibility, "security_and_analysis": {
