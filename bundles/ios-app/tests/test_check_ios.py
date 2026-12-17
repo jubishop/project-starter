@@ -60,10 +60,10 @@ class CheckIOSTests(Fixture):
         # A reuse and a verification accept the recorded pass without running anything.
         self.clear_events()
         for args in (["--reuse"], ["--verify"]):
-            self.assertIn("already passed for these checked files", self.check(*args, check=0).stdout)
+            self.assertIn("already passed for these covered files", self.check(*args, check=0).stdout)
         self.assertNotIn("xcodebuild build", self.steps())
 
-    def test_a_change_outside_the_checked_files_keeps_the_pass_and_one_inside_needs_a_new_one(self):
+    def test_a_change_outside_the_covered_files_keeps_the_pass_and_one_inside_needs_a_new_one(self):
         self.check(check=0)
         self.write("ios/README.md", "# App, documented\n")
         self.write("docs/notes.md", "Notes\n")
@@ -71,7 +71,7 @@ class CheckIOSTests(Fixture):
         self.check("--verify", check=0)
         self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
         failed = self.check("--verify", check=1)
-        self.assertIn("checked files differ from HEAD", failed.stderr)
+        self.assertIn("covered files differ from HEAD", failed.stderr)
         self.commit("Name the app")
         self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
         self.check(check=0)
@@ -79,7 +79,7 @@ class CheckIOSTests(Fixture):
         manifest = json.loads((self.repo / ".project-starter.json").read_text())
         manifest["bundles"]["ios-app"].update(sentryIntakePriority="p1", testLane="other")
         (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        self.assertIn("checked files differ from HEAD", self.check("--verify", check=1).stderr)
+        self.assertIn("covered files differ from HEAD", self.check("--verify", check=1).stderr)
         self.commit("Raise the intake priority")
         self.check("--verify", check=0)
         manifest["bundles"]["ios-app"]["destinations"] = ["iPhone", "iPad"]
@@ -146,7 +146,7 @@ class CheckIOSTests(Fixture):
         self.clear_events()
         self.assertIn("iOS checks passed", self.check("--reuse", check=0).stdout)
         self.assertIn("xcodebuild build", self.steps())
-        self.assertIn("already passed for these checked files", self.check("--reuse", check=0).stdout)
+        self.assertIn("already passed for these covered files", self.check("--reuse", check=0).stdout)
         self.assertIn("  updated: bin/check-swift-results\n  checked: bin/check-swift-results\n", synced)
         self.assertIn("bin/check --full", synced)
         # The push gate compares only the app's files, .swift-format, and the check's settings, which the sync left

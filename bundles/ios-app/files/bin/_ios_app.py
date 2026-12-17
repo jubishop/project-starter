@@ -1,7 +1,7 @@
 """The ios-app bundle's settings, toolchain, and records of passing iOS checks, which its commands share.
 
 An adopter's .project-starter.json holds the bundle's settings under bundles.ios-app, which settings() reads and
-checks. bin/check-ios records a pass for the exact checked files it tested, the files checkedPaths names at a commit
+checks. bin/check-ios records a pass for the exact covered files it tested, the files checkedPaths names at a commit
 and the bundle's own .swift-format and AppTelemetry package, with the commit's CHECKED_SETTINGS and the toolchain,
 which names the CHECK_SCRIPTS' content too, in the clone's Git directory, so every worktree shares the records,
 one for each toolchain.
@@ -29,8 +29,9 @@ FORMAT_CONFIGURATION = ".swift-format"
 # files include them whatever checkedPaths holds; the package's README doesn't build into it.
 PACKAGE_FILES = ("Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources")
 # The bundle's scripts whose rules decide whether a check passes, which bundle.json lists as checked files beside
-# .swift-format. A pass depends on their content, as on the Xcode version, so a sync that changes one makes the next
-# check run again; the push gate compares only files_key, which leaves them out, so it lets that sync's commit through.
+# .swift-format. They aren't covered files: a pass depends on their content, as on the Xcode version, so a sync that
+# changes one makes the next check run again, while the push gate compares only files_key, which leaves them out, so
+# it lets that sync's commit through.
 CHECK_SCRIPTS = ("bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py")
 MANIFEST = ".project-starter.json"
 DESTINATIONS = {
@@ -153,7 +154,7 @@ def app_pathspecs(found):
 
 
 def pathspecs(found):
-    """The files a pass covers: the app's files and the bundle's swift-format rules."""
+    """The covered files, those a pass covers: the app's files and the bundle's swift-format rules."""
     return [*app_pathspecs(found), FORMAT_CONFIGURATION]
 
 
@@ -162,7 +163,7 @@ def _bundle_file(path):
 
 
 def files_key(found, commit):
-    """Identify a commit's checked files and the settings a check reads, or None without settings or a file that
+    """Identify a commit's covered files and the settings a check reads, or None without settings or a file that
     checkedPaths names, since the bundle's own files alone hold no app to check.
 
     git ls-tree takes no pathspec magic, such as an exclude, so the commit's tree is read into a temporary index.
@@ -182,7 +183,7 @@ def files_key(found, commit):
 
 
 def working_key(found):
-    """Return HEAD's key when the checkout's checked files and settings match HEAD exactly, or None."""
+    """Return HEAD's key when the checkout's covered files and settings match HEAD exactly, or None."""
     try:
         if git("status", "--porcelain", "--untracked-files=all", "--", *pathspecs(found), MANIFEST):
             return None

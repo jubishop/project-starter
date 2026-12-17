@@ -3,6 +3,41 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.21.2 — 2026-12-17
+
+### Synced
+
+- The `ios-app` bundle's `bin/check-ios`, `bin/pre-push-ios`, and
+  `bin/_ios_app.py`, their `--help` and messages included, and its adopter
+  page call the files a `bin/check-ios` pass covers, those `checkedPaths`
+  names, `.swift-format`, and AppTelemetry's `Package.swift` and sources,
+  covered files
+  ([issue #145](https://github.com/jubishop/project-starter/issues/145)).
+  Before, they called them checked files, the name that `bin/sync`, the
+  engineering policy, and [releases](docs/releases.md#checked-files-in-bundles)
+  give the files `bundle.json` lists under `checked`, which since 4.21.1
+  include the check scripts, so the adopter page and `bin/pre-push-ios` read
+  as if the push gate stopped a sync of those scripts. The adopter page now
+  says such a sync needs no pass to push, though the next
+  `bin/check-ios --reuse` runs the check again. What the scripts do is
+  unchanged.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, whose changed
+check scripts would give it the
+[checked files](docs/releases.md#checked-files-in-bundles) steps, so every
+one takes the [sync-only](docs/releases.md#sync-only-releases) path. Of the
+synced files, only the bundle's changed, and they reach only an adopter that
+enables it, so no adopter's imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.21.1's bundle, the updated
+`ios-app` check, push gate, and second-Mac tests failed on the old wording.
+
 ## 4.21.1 — 2026-12-17
 
 ### Synced

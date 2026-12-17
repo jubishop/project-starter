@@ -214,10 +214,10 @@ class SecondMacTests(Fixture):
                       "add it there.", result.stdout)
         self.assertIn("swift-format lint", self.steps())
 
-    def test_runs_here_when_the_checked_files_differ_from_head(self):
+    def test_runs_here_when_the_covered_files_differ_from_head(self):
         self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
         result = self.check(check=0)
-        self.assertIn("Running on this Mac: the checked files or the check's own differ from HEAD", result.stdout)
+        self.assertIn("Running on this Mac: the covered files or the check's own differ from HEAD", result.stdout)
         self.assertFalse(self.ssh_events.exists())
         self.assertEqual(self.records(), [])
 

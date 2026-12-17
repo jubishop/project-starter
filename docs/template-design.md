@@ -1527,13 +1527,14 @@ and an adopter's wiring; these choices shaped them:
   three the apps test on. Beyond the issue's list, `checkedPaths` names the
   files a pass covers, which Screenr had hard-coded, and `testLane` names
   the lane, which each app's lane script had hard-coded.
-- A pass is keyed by the commit's checked files, `.swift-format`, and the
-  settings the check reads, for the selected Xcode, and the macOS version
-  when a destination is My Mac. The key leaves out the bundle's own scripts,
-  so a sync that changes only them passes the push gate. The pass itself
-  records the check scripts' content, as Screenr's records did, so a
-  stricter script runs each adopter's check again; it first left them out
-  too, with the bundle's tests standing in for rechecking each app
+- A pass is keyed by the files `checkedPaths` names at the commit,
+  `.swift-format`, and the settings the check reads, for the selected Xcode,
+  and the macOS version when a destination is My Mac. The key leaves out the
+  bundle's own scripts, so a sync that changes only them passes the push
+  gate. The pass itself records the check scripts' content, as Screenr's
+  records did, so a stricter script runs each adopter's check again; it
+  first left them out too, with the bundle's tests standing in for
+  rechecking each app
   ([issue #143](https://github.com/jubishop/project-starter/issues/143)).
 - The key, the push gate, and release notes add AppTelemetry's production
   files to `checkedPaths` themselves, since a sync that changes them is the

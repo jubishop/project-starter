@@ -97,28 +97,30 @@ pass and the gate's approval.
   Simulator of the newest iPhone or iPad that it creates on the newest iOS
   runtime and deletes, or My Mac with the display awake. It fails on any warning or skipped test, and stops a
   step past its time limit or silent for 15 minutes.
-- `bin/pre-push-ios` refuses a push whose checked files no recorded pass
-  covers, at once, without running the check.
+- `bin/pre-push-ios` refuses a push that changes the
+  [covered files](#evidence) without a recorded pass for them, at once,
+  without running the check.
 
 ### Evidence
 
 Each run keeps its logs, result bundles, and `run.json` report in a folder
-under `.build/xcode/check/`, and `bin/check-ios` keeps the newest three. A
-pass on a checkout whose checked files and `.project-starter.json` match
-`HEAD` is recorded in `ios-app-checks/` in the clone's Git directory, for 7
-days. Its key covers the commit's checked files, those `checkedPaths` names,
-`.swift-format`, and [AppTelemetry](#apptelemetry)'s production files, and
-the settings the check reads, from `project` to `checkedPaths` in the
+under `.build/xcode/check/`, and `bin/check-ios` keeps the newest three. The
+covered files, those a pass covers, are the files `checkedPaths` names,
+`.swift-format`, and [AppTelemetry](#apptelemetry)'s production files. A pass
+on a checkout whose covered files and `.project-starter.json` match `HEAD` is
+recorded in `ios-app-checks/` in the clone's Git directory, for 7 days. Its
+key covers the commit's covered files and the settings the check reads, from
+`project` to `checkedPaths` in the
 [table](files/docs/ios-app/README.md#swift-checks). The pass also records the
 selected Xcode, the macOS version too when a destination is My Mac, and the
-content of the check scripts above, so a sync that changes one makes the next
-check run again, though the push gate, which compares only the key, lets
-that sync's commit through. Each key and toolchain keeps its own record, so a
-worktree from before such a sync and one after it don't replace each other's
-passes. A change outside these, such as to docs,
-AppTelemetry's README, the Sentry settings, or the bundle's other scripts,
-keeps the pass. `--reuse` skips a recorded check, and `--verify` runs nothing
-and fails without one.
+content of the check scripts above, which are checked files but not covered
+ones, so a sync that changes one makes the next check run again, though the
+push gate, which compares only the key, lets that sync's commit through. Each
+key and toolchain keeps its own record, so a worktree from before such a sync
+and one after it don't replace each other's passes. A change outside these,
+such as to docs, AppTelemetry's README, the Sentry settings, or the bundle's
+other scripts, keeps the pass. `--reuse` skips a recorded check, and
+`--verify` runs nothing and fails without one.
 
 ### Slots and locks
 
@@ -138,7 +140,7 @@ and fails without one.
 ### Second Mac
 
 When the Git config key that `testHostConfig` names holds an SSH
-destination, a check whose checked files and check scripts match `HEAD` runs
+destination, a check whose covered files and check scripts match `HEAD` runs
 there when its lane is free, or here once a slot frees, whichever comes
 first. It pushes the commit to a mirror in
 `~/Library/Caches/ios-app-lanes/<testLane>/` on the host and runs that

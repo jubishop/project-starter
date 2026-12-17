@@ -1,4 +1,4 @@
-"""Exercise bin/pre-push-ios, the gate that refuses a push of checked files without a recorded bin/check-ios pass."""
+"""Exercise bin/pre-push-ios, the gate that refuses a push of covered files without a recorded bin/check-ios pass."""
 
 import json
 import shutil
@@ -24,18 +24,18 @@ class PrePushTests(Fixture):
     def branch(self, local, remote=ZERO, name="feature"):
         return f"refs/heads/{name} {local} refs/heads/{name} {remote}"
 
-    def test_refuses_checked_files_without_a_pass_and_accepts_them_with_one(self):
+    def test_refuses_covered_files_without_a_pass_and_accepts_them_with_one(self):
         self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
         commit = self.commit("Name the app")
         refused = self.push(self.branch(commit))
         self.assertEqual(refused.returncode, 1)
-        self.assertIn("feature changes the checked files", refused.stderr)
+        self.assertIn("feature changes the covered files", refused.stderr)
         self.assertIn("Run bin/check-ios in this checkout", refused.stderr)
         self.assertIn("Never bypass this check with git push --no-verify.", refused.stderr)
         self.check(check=0)
         accepted = self.push(self.branch(commit, self.base_commit, "main"))
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
-        self.assertIn("the checked files in main passed bin/check-ios", accepted.stderr)
+        self.assertIn("the covered files in main passed bin/check-ios", accepted.stderr)
 
     def test_advises_checking_out_the_pushed_commit_when_the_checkout_differs(self):
         self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
@@ -43,7 +43,7 @@ class PrePushTests(Fixture):
         self.write("ios/App/App.swift", "struct App {}\n")
         self.assertIn("check out the commit you are pushing", self.push(self.branch(commit)).stderr)
 
-    def test_accepts_pushes_that_change_no_checked_file_and_ref_kinds_it_skips(self):
+    def test_accepts_pushes_that_change_no_covered_file_and_ref_kinds_it_skips(self):
         self.write("ios/README.md", "# App, documented\n")
         self.write("docs/notes.md", "Notes\n")
         commit = self.commit("Document the app")
@@ -65,14 +65,14 @@ class PrePushTests(Fixture):
         commit = self.commit("Change AppTelemetry")
         refused = self.push(self.branch(commit))
         self.assertEqual(refused.returncode, 1, refused.stderr)
-        self.assertIn("feature changes the checked files", refused.stderr)
+        self.assertIn("feature changes the covered files", refused.stderr)
         self.clear_events()
         self.assertIn("iOS checks passed", self.check("--reuse", check=0).stdout)
         self.assertIn("xcodebuild build", self.steps())
         self.assertEqual(self.push(self.branch(commit)).returncode, 0)
         self.write("Packages/AppTelemetry/README.md", "# AppTelemetry, documented\n")
         commit = self.commit("Document AppTelemetry")
-        self.assertIn("already passed for these checked files", self.check("--reuse", check=0).stdout)
+        self.assertIn("already passed for these covered files", self.check("--reuse", check=0).stdout)
         self.assertEqual(self.push(self.branch(commit)).returncode, 0)
 
     def test_a_sync_only_change_to_every_bundle_file_but_its_production_and_checked_ones_passes(self):

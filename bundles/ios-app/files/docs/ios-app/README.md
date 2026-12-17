@@ -23,13 +23,15 @@ Each command's `--help` gives what it does and its options.
 Besides recording the [settings](#settings), an adopter:
 
 1. Runs `bin/check-ios --reuse` from `bin/check-application`, so
-   `bin/check --full` runs the Swift checks, skipping them when a recorded
-   pass covers the checked files, or otherwise runs `bin/check-ios` before it
-   pushes. Since `bin/check-ios` fails without Xcode, `bin/check-application`
-   runs it only where `xcodebuild` exists, as `bin/pre-push-ios` checks
-   pushes only there. Every Mac has `xcodebuild`, so one without Xcode
-   fails, while Linux, such as the CI that `.github/workflows/check.yml`
-   runs, passes. With no other application checks, that file is:
+   `bin/check --full` runs the Swift checks, skipping them when the covered
+   files, those `checkedPaths` names, `.swift-format`, and AppTelemetry's
+   `Package.swift` and sources, have a recorded pass, or otherwise runs
+   `bin/check-ios` before it pushes. Since `bin/check-ios` fails without
+   Xcode, `bin/check-application` runs it only where `xcodebuild` exists, as
+   `bin/pre-push-ios` checks pushes only there. Every Mac has `xcodebuild`,
+   so one without Xcode fails, while Linux, such as the CI that
+   `.github/workflows/check.yml` runs, passes. With no other application
+   checks, that file is:
 
    ```sh
    #!/bin/sh
@@ -39,8 +41,11 @@ Besides recording the [settings](#settings), an adopter:
    ```
 
 2. Runs `bin/pre-push-ios "$@"` from `bin/pre-push-application`, passing
-   Git's standard input on, so a push of checked files needs a pass. With no
-   other pre-push checks, that file is:
+   Git's standard input on, so a push that changes the covered files, or the
+   settings the check reads, needs a pass. A sync that changes only the
+   bundle's check scripts, which `bin/sync` lists under `checked`, needs none
+   to push, though the next `bin/check-ios --reuse` runs the check again.
+   With no other pre-push checks, that file is:
 
    ```sh
    #!/bin/sh
