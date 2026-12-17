@@ -3,6 +3,42 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.18.2 — 2026-12-16
+
+### Synced
+
+- The `vps-service` bundle's setting descriptions, which `bin/sync` prints
+  for each setting an adopter lacks, now state each form the deploy kit's
+  validation requires
+  ([issue #134](https://github.com/jubishop/project-starter/issues/134)).
+  `service` is one lowercase word of letters and digits, with no hyphen, of
+  at most 32 characters, such as `groceries`; before, "the app's lowercase
+  name" read as allowing a hyphenated repository name, which
+  `bin/install-deploy-kit` and `bin/deploy-ci` refuse at the first
+  deployment. `user` is never root, `publicUrl` has no path, `port` runs
+  from 1024 to 65535, `runtime` and `units` give their commands' form, unit
+  names, and required `web` unit, `activation` and `journal` give examples,
+  `journal` its retention units, and `backup` each of its fields.
+  `bundle.json` isn't synced, so adopters receive only the version change.
+
+### Manual follow-up
+
+None. No adopter enables `vps-service`, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Nothing under
+`starter/bin` or a bundle's `files/bin` changed, so no adopter's imports of
+managed modules or tests that run managed scripts need rechecking.
+
+### Verified
+
+`bin/check` passed the 100 maintainer tests, `ios-app`'s 93, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1.
+`bin/sync --init --bundle vps-service` into a fixture adopter printed the
+new descriptions in its missing-settings note. Settings built from the
+descriptions' examples passed the kit's validation, which refused
+`tide-api`, a 33-character `service`, a `service` that starts with a digit,
+`root`, a `publicUrl` with a trailing slash, port 80, and a `30d`
+retention.
+
 ## 4.18.1 — 2026-12-16
 
 ### Synced

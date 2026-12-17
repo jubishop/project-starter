@@ -1,17 +1,17 @@
 {
   "description": "Deploy an app to the shared VPS: a forced-command release receiver, activation with health checks and rollback, generated systemd units that hide every other hosted app, GitHub Actions deployment over Tailscale, and restic backups with restore checks and failure alerts",
   "settings": {
-    "service": "The app's lowercase name, for /opt/SERVICE, its SERVICE-UNIT.service units, and its deploy kit",
-    "user": "The unprivileged system user its units run as",
+    "service": "The app's name for /opt/SERVICE, its SERVICE-UNIT.service units, and its deploy kit: one lowercase word of letters and digits, starting with a letter and with no hyphen, at most 32 characters, such as groceries",
+    "user": "The unprivileged system user its units and release commands run as, never root, such as the service's name",
     "repository": "The GitHub OWNER/NAME that deploys it",
-    "publicUrl": "Its public https:// origin, which the deployment checks",
-    "port": "The loopback port its web unit listens on, as PORT",
+    "publicUrl": "Its public https:// origin with no path, such as https://app.example.com, which the deployment checks",
+    "port": "The loopback port number, from 1024 to 65535, that its web unit listens on, as PORT",
     "healthPath": "The path that answers 2xx when it is healthy, such as /health",
-    "runtime": "static for a static binary, or node for the host's shared Node LTS",
-    "units": "Each unit's name mapped to its command, memoryMax, cpuQuota, and optional environment; web serves the port",
-    "activation": "Release commands, such as migrations, that run in the sandbox before the switch; [] for none",
-    "journal": "Its journal namespace, retention, and maxUse",
-    "backup": "Its sqlite file or postgresql server, data files, optional verifyQuery, and warnAbove, for daily backups, restore checks, and failure alerts; false for none"
+    "runtime": "static for a static binary, whose commands each start with a program inside the release, such as bin/server, or node for the host's shared Node LTS, whose commands are node's arguments",
+    "units": "Each unit's name, one lowercase word other than deploy and backup, mapped to its command as a list of plain words, its memoryMax and cpuQuota, and an optional environment of plain values without PORT or HOST, such as {\"web\": {\"command\": [\"bin/server\", \"serve\"], \"memoryMax\": \"128M\", \"cpuQuota\": \"50%\"}}; web, which serves the port, is required",
+    "activation": "Release commands, such as migrations, that run in the sandbox before the switch, each a list of plain words like a unit's command, as in [[\"bin/server\", \"migrate\"]]; [] for none",
+    "journal": "All three of its journal namespace, retention, and maxUse, such as {\"namespace\": \"groceries\", \"retention\": \"30day\", \"maxUse\": \"64M\"}, with retention in h, day, week, or month",
+    "backup": "false for none, or for daily backups, restore checks, and failure alerts an object of: sqlite, the database file's path in /var/lib/SERVICE, or postgresql, an object of the server's database, user, role, socket, port, version, and unit, where socket is a directory and version a major version; files, optional data paths in /var/lib/SERVICE, only with sqlite; verifyQuery, an optional line of SQL that returns a positive number, such as SELECT count(*) FROM items; and warnAbove, a size such as 1G"
   },
   "production": ["ops/vps-service/*"]
 }
