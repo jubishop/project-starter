@@ -96,12 +96,14 @@ def image():
             docker("commit", container, name)
         finally:
             docker("rm", "--force", container, optional=True)
-    # Each run uses the newest image, so older ones are disposable, as is the ubuntu:latest the pull replaced. One a
+    # Each run uses the newest image, so older ones are disposable, as is the ubuntu:latest the pull replaced once no
+    # tag names it: removing an image by ID would also remove a tag such as ubuntu:26.04 that still does. One a
     # running check still uses stays until a later run.
     for old in (docker("image", "ls", REPOSITORY, "--format", "{{.Tag}}", optional=True) or "").split():
         if old != tag:
             docker("image", "rm", REPOSITORY + ":" + old, optional=True)
-    if replaced and replaced != base:
+    if replaced and replaced != base and docker("image", "inspect", "--format", "{{len .RepoTags}}", replaced,
+                                                optional=True) == "0":
         docker("image", "rm", replaced, optional=True)
     return name
 

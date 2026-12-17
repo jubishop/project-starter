@@ -31,18 +31,20 @@ elif args[0] == "pull":
         print(state["pull_error"], file=sys.stderr)
         status = 1
     else:
-        # As Docker does, a pull that moves a tag keeps the image it pointed at, untagged.
+        # As Docker does, a pull that moves a tag keeps the image it pointed at, untagged unless another tag names it.
         replaced = state["images"].get(args[-1])
-        if replaced and replaced != state["ubuntu"]:
-            state["images"]["<none>@" + replaced] = replaced
         state["images"][args[-1]] = state["ubuntu"]
+        if replaced and replaced not in state["images"].values():
+            state["images"]["<none>@" + replaced] = replaced
 elif args[:2] == ["image", "inspect"]:
     known = state["images"].get(args[-1]) or (args[-1] in state["images"].values() and args[-1])
-    if known:
-        print(known)
-    else:
+    if not known:
         print("Error: No such image: " + args[-1], file=sys.stderr)
         status = 1
+    elif args[args.index("--format") + 1] == "{{len .RepoTags}}":
+        print(sum(image == known and not name.startswith("<none>@") for name, image in state["images"].items()))
+    else:
+        print(known)
 elif args[:2] == ["image", "ls"]:
     print("\n".join(name.split(":", 1)[1] for name in state["images"] if name.startswith(args[2] + ":")))
 elif args[:2] == ["image", "rm"]:
@@ -201,7 +203,7 @@ class CheckLinuxTests(unittest.TestCase):
         self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
         self.assertIn("AssertionError: 'changed\\n' != 'published\\n'", failed.stderr)
 
-    def test_builds_again_when_ubuntu_changes_and_removes_the_images_it_replaces(self):
+    def test_builds_again_when_ubuntu_changes_and_removes_only_the_images_it_replaces(self):
         self.assertEqual(self.check_linux().returncode, 3)
         first = [name for name in self.read_state()["images"] if name.startswith("project-starter-check-linux:")]
         self.write_state(ubuntu="sha256:ubuntu-2", calls=[])
@@ -212,6 +214,13 @@ class CheckLinuxTests(unittest.TestCase):
         self.assertEqual(state["images"]["ubuntu:latest"], "sha256:ubuntu-2")
         self.assertNotIn(first[0], state["images"])
         self.assertNotIn("sha256:ubuntu-1", state["images"].values())
+        # Another tag that still names the Ubuntu image a pull replaces keeps it.
+        self.write_state(ubuntu="sha256:ubuntu-3", images=state["images"] | {"ubuntu:26.04": "sha256:ubuntu-2"},
+                         calls=[])
+        self.assertEqual(self.check_linux().returncode, 3)
+        state = self.read_state()
+        self.assertEqual(state["images"].get("ubuntu:26.04"), "sha256:ubuntu-2", state["images"])
+        self.assertEqual(len(state["images"]), 3, state["images"])
         # Without a pull, a run uses the Ubuntu image Docker has, and names why.
         self.write_state(pull_error="toomanyrequests: You have reached your pull rate limit.", calls=[])
         offline = self.check_linux()
