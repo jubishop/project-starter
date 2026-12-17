@@ -2,11 +2,12 @@
 
 The adopter is a Git repository that bin/sync set up from this checkout with the bundle enabled. The host is a
 directory standing in for the server's root: the kit's scripts find it from their own installed paths, and fakes
-stand in for systemctl, systemd-run, journalctl, useradd, and the host's python3, which runs the kit with sleeps
-skipped. On the CI side, fake ssh runs the installed receiver as the forced command, or the installer's root script
-against the host directory; fake gh answers from the adopter's Git history; and fake curl answers the public check.
-A small HTTP server stands in for the app: it answers its health path while the app's units are active and the
-current release is not marked broken.
+stand in for systemctl, systemd-run, journalctl, useradd, restic, PostgreSQL's tools, and the host's python3, which
+runs the kit with sleeps skipped and answers Resend and R2 itself. Fake systemctl runs a oneshot unit's ExecStart= as
+systemd would, and its OnFailure= units when it fails. On the CI side, fake ssh runs the installed receiver as the
+forced command, or the installer's root script against the host directory; fake gh answers from the adopter's Git
+history; and fake curl answers the public check. A small HTTP server stands in for the app: it answers its health path
+while the app's units are active and the current release is not marked broken.
 """
 import http.server
 import json
@@ -35,7 +36,7 @@ HOSTED_APPS = {
 CADDY = 'groceries.example.com {\n    reverse_proxy 127.0.0.1:{port}\n}\n'
 
 FAKE_SYSTEMCTL = r'''
-import json, os, subprocess, sys
+import json, os, shlex, subprocess, sys
 from pathlib import Path
 host = Path(__file__).resolve().parents[2]
 state_file = host.parent / 'state' / 'systemd.json'
@@ -62,13 +63,63 @@ def save():
     temporary.write_text(json.dumps(state))
     os.replace(temporary, state_file)
 
+def unit_file(name):
+    """Return an installed unit's file, or its template's, and its instance."""
+    directory = host / 'etc/systemd/system'
+    prefix, at, rest = full(name).partition('@')
+    instance, _, suffix = rest.rpartition('.')
+    path = directory / (f'{prefix}@.{suffix}' if at else full(name))
+    return (path if path.is_file() else None), instance
+
+def directives(name):
+    path, instance = unit_file(name)
+    values = {}
+    for line in (path.read_text().splitlines() if path else []):
+        key, equals, value = line.partition('=')
+        if equals and not line.startswith('#'):
+            values.setdefault(key, []).append(value.replace('%i', instance).replace('%n', full(name)))
+    return values
+
+def run(name):
+    """Start a unit: run a oneshot's ExecStart= as systemd would, then its OnFailure= units if it fails."""
+    global state
+    values = directives(name)
+    if full(name) in map(full, state.get('failing', [])):
+        return 1
+    if values.get('Type') != ['oneshot']:
+        unit(name)['active'] = True
+        save()
+        return 0
+    environment = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+    for file in values.get('EnvironmentFile', []):
+        for line in (host / file.lstrip('/')).read_text().splitlines():
+            key, equals, value = line.partition('=')
+            if equals and not key.startswith('#'):
+                environment[key.strip()] = ' '.join(shlex.split(value))
+    environment.update(value.split('=', 1) for value in values.get('Environment', []))
+    for directory in ' '.join(values.get('StateDirectory', [])).split():
+        (host / 'var/lib' / directory).mkdir(parents=True, exist_ok=True)
+    command = [str(host / word.lstrip('/')) if word.startswith('/') else word
+               for word in values['ExecStart'][0].split()]
+    (host.parent / 'state' / 'units').mkdir(exist_ok=True)
+    with (host.parent / 'state' / 'units' / (full(name) + '.log')).open('a') as log:
+        status = subprocess.run(command, env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=log).returncode
+    # The job ran systemctl itself, so read what it saved.
+    state = json.loads(state_file.read_text())
+    unit(name).update(active=False, failed=bool(status), result='exit-code' if status else 'success')
+    save()
+    if status:
+        for target in ' '.join(values.get('OnFailure', [])).split():
+            run(target)
+    return 1 if status else 0
+
 command = args[0]
 if command == 'show' and '--value' in args:
     name = args[-1]
     print('loaded' if name in state.get('loaded', []) or (host / 'etc/systemd/system' / name).exists() else 'not-found')
 elif command == 'show':
     names = [arg for arg in args[1:] if not arg.startswith('-')]
-    wanted = [arg.split('=', 1)[1] for arg in args if arg.startswith('--property=')]
+    wanted = [key for arg in args if arg.startswith('--property=') for key in arg.split('=', 1)[1].split(',')]
     for name in names:
         record = unit(name)
         # A unit of a crash-looping release restarts between any two reads, though it answers health checks.
@@ -78,7 +129,11 @@ elif command == 'show':
             record['since'] += 1
         values = {'Id': full(name), 'ActiveState': 'active' if record['active'] else 'inactive',
                   'NRestarts': record['restarts'], 'ActiveEnterTimestampMonotonic': record['since'],
-                  'MemoryCurrent': 1024, 'MemoryPeak': 2048}
+                  'MemoryCurrent': 1024, 'MemoryPeak': 2048, 'SubState': 'running' if record['active'] else 'dead',
+                  'Result': record.get('result', 'success'),
+                  'LogNamespace': (directives(name).get('LogNamespace') or [''])[0]}
+        if record.get('failed'):
+            values.update(ActiveState='failed', SubState='failed')
         print(''.join(f'{key}={values[key]}\n' for key in wanted))
     save()
 elif command == 'is-active':
@@ -90,10 +145,14 @@ elif command == 'is-active':
 elif command == 'restart':
     for name in args[1:]:
         record = unit(name)
-        record['active'], record['since'] = True, record['since'] + 1
+        record['active'], record['since'], record['failed'] = True, record['since'] + 1, False
     save()
-elif command == 'start':
-    sys.exit(1 if args[1] in state.get('failing', []) else 0)
+elif command == 'start' or command == 'enable' and '--now' in args:
+    sys.exit(max(run(name) for name in args[1:] if not name.startswith('-')))
+elif command == 'reset-failed':
+    for name in args[1:]:
+        unit(name)['failed'] = False
+    save()
 elif command == 'stop' or command == 'disable' and '--now' in args:
     for name in args[1:]:
         if not name.startswith('-'):
@@ -176,10 +235,34 @@ while True:
 cursor.write_text(str(shown))
 '''
 
-# The host's python3: the real interpreter, with sleeps skipped so health waits take no time.
+# The host's python3: the real interpreter, with sleeps skipped so health waits take no time. It answers Resend with an
+# email ID, or state/resend-status's HTTP status, and R2's bucket listing with one object of state/r2-bytes, logging
+# each request to state/http.jsonl.
 FAKE_PYTHON = r'''
-import runpy, sys, time
+import io, json, runpy, sys, time, urllib.error, urllib.request
+from pathlib import Path
+state = Path(__file__).resolve().parents[2].parent / 'state'
 time.sleep = lambda seconds: None
+
+def read(name, default=''):
+    return (state / name).read_text().strip() if (state / name).exists() else default
+
+def urlopen(request, timeout=None):
+    url = request.full_url
+    with (state / 'http.jsonl').open('a') as log:
+        log.write(json.dumps({'method': request.get_method(), 'url': url, 'headers': dict(request.header_items()),
+                              'body': json.loads(request.data) if request.data else None}) + '\n')
+    if url == 'https://api.resend.com/emails':
+        if read('resend-status'):
+            raise urllib.error.HTTPError(url, int(read('resend-status')), 'refused', {}, io.BytesIO(b''))
+        return io.BytesIO(json.dumps({'id': 'email-' + str(len(read('http.jsonl').splitlines()))}).encode())
+    if '.r2.cloudflarestorage.com/' in url and request.get_header('Authorization', '').startswith('AWS4-HMAC-SHA256 '):
+        return io.BytesIO(('<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false'
+                           '</IsTruncated><Contents><Key>data/00</Key><Size>' + read('r2-bytes', '0') +
+                           '</Size></Contents></ListBucketResult>').encode())
+    raise urllib.error.URLError('the fixture has no network')
+
+urllib.request.urlopen = urlopen
 arguments = sys.argv[1:]
 while arguments and arguments[0] == '-I':
     arguments = arguments[1:]
@@ -195,6 +278,83 @@ with (host.parent / 'state' / 'calls.jsonl').open('a') as log:
     log.write(json.dumps([Path(sys.argv[0]).name, *sys.argv[1:]]) + '\n')
 failing = host.parent / 'state' / 'failing-node'
 sys.exit(1 if failing.exists() and failing.read_text().strip() in sys.argv[1:] else 0)
+'''
+
+# restic with a repository in state/restic: backup copies its paths there as a snapshot, and dump, snapshots, check,
+# and forget read it. state/restic-failures.json maps a command to how many of its next runs fail.
+FAKE_RESTIC = r'''
+import datetime, json, os, shutil, sys
+from pathlib import Path
+host = Path(__file__).resolve().parents[3]
+state = host.parent / 'state'
+repository = state / 'restic'
+args = sys.argv[1:]
+with (state / 'calls.jsonl').open('a') as log:
+    log.write(json.dumps(['restic', *args]) + '\n')
+if not all(os.environ.get(name) for name in ('RESTIC_REPOSITORY', 'RESTIC_PASSWORD', 'AWS_ACCESS_KEY_ID',
+                                             'AWS_SECRET_ACCESS_KEY')):
+    sys.exit('Fatal: the repository settings are missing')
+failures = state / 'restic-failures.json'
+failing = json.loads(failures.read_text()) if failures.exists() else {}
+if failing.get(args[0]):
+    failing[args[0]] -= 1
+    failures.write_text(json.dumps(failing))
+    sys.exit(f'Fatal: {args[0]} failed')
+options, words, index = {}, [], 1
+while index < len(args):
+    if args[index] in ('--retry-lock', '--tag', '--keep-daily', '--keep-weekly', '--group-by', '--latest'):
+        options[args[index]] = args[index + 1]
+        index += 2
+    else:
+        words.append(args[index])
+        index += 1
+repository.mkdir(exist_ok=True)
+listing = repository / 'snapshots.json'
+snapshots = json.loads(listing.read_text()) if listing.exists() else []
+tagged = [snapshot for snapshot in snapshots if options.get('--tag') in snapshot['tags']]
+if args[0] == 'backup':
+    identifier = os.urandom(32).hex()
+    for path in words:
+        source, target = host / path.lstrip('/'), repository / identifier / path.lstrip('/')
+        if not source.exists():
+            sys.exit(f'Fatal: {path} does not exist')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        (shutil.copytree if source.is_dir() else shutil.copy)(source, target)
+    moment = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.123456789Z')
+    snapshots.append({'id': identifier, 'short_id': identifier[:8], 'time': moment, 'tags': [options['--tag']],
+                      'paths': words})
+    listing.write_text(json.dumps(snapshots))
+elif args[0] == 'snapshots':
+    print(json.dumps(tagged[-1:] if options.get('--latest') == '1' else tagged))
+elif args[0] == 'dump':
+    if not tagged or words[0] != 'latest':
+        sys.exit('Fatal: no matching snapshot')
+    sys.stdout.buffer.write((repository / tagged[-1]['id'] / words[1].lstrip('/')).read_bytes())
+elif args[0] not in ('check', 'forget'):
+    sys.exit('fake restic: unexpected ' + ' '.join(args))
+'''
+
+# PostgreSQL's tools: pg_dump writes a dump, pg_restore requires one, psql prints state/psql-output, and createdb and
+# dropdb succeed. Each logs its call to calls.jsonl and its connection to postgresql.jsonl.
+FAKE_POSTGRESQL = r'''
+import json, os, sys
+from pathlib import Path
+host = Path(__file__).resolve().parents[5]
+state = host.parent / 'state'
+program, args = Path(sys.argv[0]).name, sys.argv[1:]
+with (state / 'calls.jsonl').open('a') as log:
+    log.write(json.dumps([program, *args]) + '\n')
+with (state / 'postgresql.jsonl').open('a') as log:
+    log.write(json.dumps({name: os.environ.get(name) for name in ('PGHOST', 'PGPORT', 'PGUSER')}) + '\n')
+if program == 'pg_dump':
+    target = next(arg for arg in args if arg.startswith('--file=')).split('=', 1)[1]
+    (host / target.lstrip('/')).write_bytes(b'PGDMP fake dump of ' + args[-1].encode())
+elif program == 'pg_restore':
+    if not (host / args[-1].lstrip('/')).read_bytes().startswith(b'PGDMP'):
+        sys.exit('pg_restore: error: input file does not appear to be a valid archive')
+elif program == 'psql':
+    output = state / 'psql-output'
+    print(output.read_text().strip() if output.exists() else '3')
 '''
 
 # CI-side fakes. ssh runs the installed receiver as the forced command, or the installer's root script against the
@@ -291,6 +451,7 @@ def settings(runtime, port, service=SERVICE):
         'units': {'web': {'command': web, 'memoryMax': '128M', 'cpuQuota': '50%'}},
         'activation': [['bin/server', 'migrate'] if runtime == 'static' else 'scripts/migrate.js'.split()],
         'journal': {'namespace': service, 'retention': '30day', 'maxUse': '64M'},
+        'backup': False,
     }
 
 
@@ -304,7 +465,9 @@ class AppServer(http.server.ThreadingHTTPServer):
     def healthy(self):
         state = json.loads((self.base / 'state/systemd.json').read_text())
         installed = self.base / 'host/etc/systemd/system'
-        units = [name for name in state['units'] if name.startswith(self.service + '-') and (installed / name).exists()]
+        # The app's long-running units, not its backup jobs, their timers, or its alert template.
+        units = [name for name in state['units'] if name.startswith(self.service + '-') and name.endswith('.service')
+                 and (installed / name).exists() and 'Type=oneshot' not in (installed / name).read_text()]
         return bool(self.revision() not in (None, *state.get('broken', []))
                     and units and all(state['units'][name]['active'] for name in units))
 
@@ -474,6 +637,9 @@ class Fixture(unittest.TestCase):
                              ('journalctl', FAKE_JOURNALCTL)):
             executable(self.host / 'usr/bin' / name, source)
         executable(self.host / 'usr/bin/python3', FAKE_PYTHON, shebang=sys.executable + ' -I')
+        executable(self.host / 'usr/local/bin/restic', FAKE_RESTIC)
+        for name in ('pg_dump', 'pg_restore', 'psql', 'createdb', 'dropdb'):
+            executable(self.host / 'usr/lib/postgresql/18/bin' / name, FAKE_POSTGRESQL)
         executable(self.host / 'usr/sbin/useradd', FAKE_RECORDER.replace('{depth}', '2'))
         executable(self.host / 'opt/node/current/bin/node', FAKE_RECORDER.replace('{depth}', '4'))
         self.write_host_list(HOSTED_APPS)

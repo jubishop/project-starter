@@ -19,7 +19,8 @@ from _vps_kit import BUNDLE, CADDY_SITES, SETTINGS, check_settings, kit_digest  
 KIT = 'ops/vps-service'
 RECEIVER = 'receive-release'
 # The kit's scripts; the receiver goes to /usr/local/sbin, the rest to /usr/local/lib/SERVICE-deploy.
-SCRIPTS = (RECEIVER, 'deploy-release', 'run-release-script', 'prune-releases', 'isolation-generator', '_vps_kit.py')
+SCRIPTS = (RECEIVER, 'deploy-release', 'run-release-script', 'prune-releases', 'isolation-generator', 'host-job',
+           '_vps_kit.py')
 
 
 def git(*args, text=True):

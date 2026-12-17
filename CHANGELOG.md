@@ -3,6 +3,60 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.14.0 — 2026-12-16
+
+### Synced
+
+- The `vps-service` bundle now backs up an app's database to its private R2
+  bucket with restic, checks the backups, and alerts the owner when a unit
+  fails, generalizing Screenr's PostgreSQL backups and the SQLite backups of
+  KidsBank and News
+  ([issue #121](https://github.com/jubishop/project-starter/issues/121)). Its
+  new `backup` setting, `false` for none, names a SQLite file, with data
+  files such as photos, or a PostgreSQL server, an optional `verifyQuery`,
+  and `warnAbove`. Deployment then installs, beside the app's units and with
+  their sandbox and isolation, a daily backup that also runs before each
+  deployment replacing a release; a weekly restore check that reads every
+  backup byte and restores the newest snapshot, failing on a corrupt SQLite
+  copy; daily backup-age and six-hourly size checks; and a failure alert
+  that emails the owner through Resend once systemd stops retrying any of
+  the app's units. The new kit script `ops/vps-service/host-job` runs them.
+  `bin/install-deploy-kit` provisions `/var/lib/SERVICE-backup` and an empty
+  root-only `/etc/SERVICE/backup.env`, deployments refuse while that file
+  lacks a value, and the bundle now reserves the unit name `backup`. The
+  synced page gives backup provisioning and restores. An adopter that enables
+  no bundle syncs as before.
+
+### Manual follow-up
+
+None at release: no adopter enables `vps-service` yet, so every adopter takes
+the [sync-only](docs/releases.md#sync-only-releases) path. Groceries enables
+backups at its first deployment
+([jubishop/groceries#13](https://github.com/jubishop/groceries/issues/13)),
+following the synced page's backup provisioning, and lists
+`/var/lib/groceries-backup` among its paths in the hosted-apps list that
+[jubishop/vps-infra#67](https://github.com/jubishop/vps-infra/issues/67)
+installs. The bundle's `bin/_vps_service.py` and `bin/install-deploy-kit`
+changed, but `bin/sync --status` lists no adopter that imports or names them.
+
+### Verified
+
+`bin/check` passed the 93 maintainer tests, `ios-app`'s 56, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1; the
+`vps-service` tests also passed under Python 3.12.15, the host's minor
+version. Eight new tests deploy fixture adopters whose settings enable
+backups, then start the generated units through fake `systemctl`, which runs
+a oneshot's `ExecStart=` with its environment file and its `OnFailure=`
+alert, as systemd does, against fake `restic` and PostgreSQL tools, with the
+host's `python3` answering Resend and R2. They cover a SQLite backup with
+photos that holds rows still in the write-ahead log, restore checks for SQLite
+and PostgreSQL, a restore check and a backup that fail on a corrupted
+database, which failed with the integrity check removed, retried and failed
+backups before deployments, the age and size checks and their emails, app
+unit alerts, a deployment refused for a missing backup setting, backups
+turned on and off across releases and a rollback, and invalid settings. No
+real restic, PostgreSQL, systemd, R2, or Resend ran.
+
 ## 4.13.1 — 2026-12-16
 
 ### Synced

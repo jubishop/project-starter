@@ -41,13 +41,44 @@ deployment, so a list change reaches every app's units without deploying
 them. Units assert their drop-in exists, so a missing or unreadable list, or
 one that omits the app, stops the app instead of running it unisolated.
 
+## Backups
+
+`host-job` generalizes Screenr's PostgreSQL backup, restore check, backup
+age and size checks, and failure alerts, and KidsBank's and News's SQLite
+backups, keeping their retention, schedules, 30-hour age limit, and
+once-per-crossing size warning
+([issue #121](https://github.com/jubishop/project-starter/issues/121)):
+
+- A SQLite backup runs as the app's user, which owns the database and its
+  data files, as News's does. Each app's backup credential reaches only its
+  own bucket, so another app's compromise still reaches none of its secrets,
+  as jubishop/vps-infra's isolation rule asks. A PostgreSQL backup runs as
+  the server's user over its socket, as Screenr's does, and so backs up no
+  data files.
+- Alerts come with backups: they read `backup.env`, as Screenr's alerts and
+  KidsBank's size warning do, whose `RESEND_API_KEY` and `BACKUP_ALERT_TO`
+  jubishop/vps-infra's alert settings sync keeps current.
+- Snapshots are chosen by the service's tag and kept by tag, so a change to
+  the backed-up paths or the host's name keeps one retention series.
+- Deployments refuse while `backup.env` lacks a value, and the backup copies
+  SQLite only after an integrity check, so neither a half-provisioned app nor
+  a corrupt database quietly replaces good backups.
+- The jobs' units are generated beside the app's, so rollback, retirement,
+  and isolation treat them alike, but only the app's own units restart and
+  face health checks, and a deployment that turns backups off skips the
+  backup it is about to remove.
+
 ## Tests
 
 The tests sync the bundle into a fixture adopter, then run its tools against
 a fake host: fake `ssh` runs the installed receiver as the forced command,
 and fake `systemctl`, `systemd-run`, and `journalctl` keep unit state in a
 JSON file, run release commands, and run the isolation generators at each
-`daemon-reload`. A local HTTP server stands in for the app's web unit,
-healthy unless the test marks the active revision broken. Each deployment
-costs about a second of process starts, so scenarios that build on one
-deployed app share a test.
+`daemon-reload`. Fake `systemctl start` runs a oneshot unit's `ExecStart=`
+with its environment files and, when it fails, its `OnFailure=` units, as
+systemd does, against fake `restic`, which keeps a repository in the test's
+state, and fake PostgreSQL tools; the host's fake `python3` answers Resend
+and R2. A local HTTP server stands in for the app's web unit, healthy unless
+the test marks the active revision broken. Each deployment costs about a
+second of process starts, so scenarios that build on one deployed app share a
+test.

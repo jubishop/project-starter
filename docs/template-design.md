@@ -1547,6 +1547,25 @@ them:
   keeps them through its own `bin/check-application` or moves one here as a
   setting where it would help every app.
 
+### vps-service backups — 2026-12-16
+
+The `vps-service` bundle carries backups, restore checks, and failure alerts,
+for SQLite with data files, as Groceries chose (owner, 2026-12-16), and for
+PostgreSQL, as Screenr runs it, so neither keeps its own copy
+([issue #121](https://github.com/jubishop/project-starter/issues/121)).
+
+- Each job runs in a unit the kit generates beside the app's, with the same
+  sandbox and isolation drop-in, so the hosted-apps list protects backups as
+  it protects the app, and rollback and retirement treat the jobs alike.
+- A SQLite backup runs as the app's user, which owns its data, and a
+  PostgreSQL backup as the server's user, as Screenr's does. Each app's
+  backup credential reaches only its own bucket.
+- Alerts come with backups and read the same root-only `backup.env`, as
+  Screenr's do, so one provisioning step and jubishop/vps-infra's alert
+  settings sync serve both.
+- The bundle's [README](../bundles/vps-service/README.md#backups) records the
+  rest for its maintainers.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

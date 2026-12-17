@@ -1,5 +1,5 @@
 {
-  "description": "Deploy an app to the shared VPS: a forced-command release receiver, activation with health checks and rollback, generated systemd units that hide every other hosted app, and GitHub Actions deployment over Tailscale",
+  "description": "Deploy an app to the shared VPS: a forced-command release receiver, activation with health checks and rollback, generated systemd units that hide every other hosted app, GitHub Actions deployment over Tailscale, and restic backups with restore checks and failure alerts",
   "settings": {
     "service": "The app's lowercase name, for /opt/SERVICE, its SERVICE-UNIT.service units, and its deploy kit",
     "user": "The unprivileged system user its units run as",
@@ -10,7 +10,8 @@
     "runtime": "static for a static binary, or node for the host's shared Node LTS",
     "units": "Each unit's name mapped to its command, memoryMax, cpuQuota, and optional environment; web serves the port",
     "activation": "Release commands, such as migrations, that run in the sandbox before the switch; [] for none",
-    "journal": "Its journal namespace, retention, and maxUse"
+    "journal": "Its journal namespace, retention, and maxUse",
+    "backup": "Its sqlite file or postgresql server, data files, optional verifyQuery, and warnAbove, for daily backups, restore checks, and failure alerts; false for none"
   },
   "production": ["ops/vps-service/*"]
 }

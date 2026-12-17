@@ -15,6 +15,9 @@ binary or on the host's shared Node LTS:
   the app's systemd units, journal settings, and isolation from the
   settings, then activates the release, rolling back when it fails its health
   checks.
+- When the settings enable them, [backups](#backups) of the app's database
+  and data files to its R2 bucket, with restore checks, backup age and size
+  checks, and failure alerts.
 
 ## Settings
 
@@ -34,7 +37,13 @@ The adopter's `.project-starter.json` holds the settings under
     "web": {"command": ["bin/server", "serve"], "memoryMax": "128M", "cpuQuota": "50%"}
   },
   "activation": [["bin/server", "migrate"]],
-  "journal": {"namespace": "groceries", "retention": "30day", "maxUse": "64M"}
+  "journal": {"namespace": "groceries", "retention": "30day", "maxUse": "64M"},
+  "backup": {
+    "sqlite": "/var/lib/groceries/groceries.sqlite3",
+    "files": ["/var/lib/groceries/photos"],
+    "verifyQuery": "SELECT count(*) FROM lists",
+    "warnAbove": "1G"
+  }
 }
 ```
 
@@ -48,14 +57,29 @@ The adopter's `.project-starter.json` holds the settings under
 - `runtime` is `static`, where each command starts with a program inside the
   release, or `node`, where each command is the arguments to
   `/opt/node/current/bin/node` and `NODE_ENV=production` is set.
-- `units` maps each unit's name, one lowercase word, to its `command`,
-  `memoryMax`, `cpuQuota`, and optional `environment` of plain values; `web`
-  is required. Secrets go in
-  the host's `/etc/SERVICE/app.env`, never in the settings.
+- `units` maps each unit's name, one lowercase word other than `deploy` and
+  `backup`, to its `command`, `memoryMax`, `cpuQuota`, and optional
+  `environment` of plain values; `web` is required. Secrets go in the host's
+  `/etc/SERVICE/app.env`, never in the settings.
 - `activation` lists release commands, such as migrations, that run in the
   new release before the switch.
 - `journal` sets the app's journal namespace, how long it keeps lines, and
   its size limit.
+- `backup` is `false`, or names the database to back up as
+  [backups](#backups) describe:
+  - `sqlite`, the database file's path in `/var/lib/SERVICE`, the app's
+    state directory, and optionally `files`, the paths of data files or
+    directories there to back up beside it, such as photos;
+  - or `postgresql`, a PostgreSQL server the app runs: its `database`, the
+    `user` that owns the server and connects over its Unix `socket` and
+    `port`, the `role` that owns the app's tables, its major `version`, and
+    its `unit`. Backups run as that user, which can't read the app's files,
+    so `files` needs `sqlite`.
+  - `verifyQuery`, optional, is SQL whose one value must be a positive
+    number in a restored copy, such as a count of rows that every real
+    backup holds.
+  - `warnAbove` is the bucket size, such as `1G`, above which the owner gets
+    one email; `G` counts 1,000,000,000 bytes, as R2 bills.
 
 `bin/install-deploy-kit` and `bin/deploy-ci` refuse invalid settings, naming
 each problem, before contacting the host.
@@ -80,7 +104,9 @@ leaves out because adopters can be public.
 3. Add the app's paths and units to jubishop/vps-infra's hosted-apps list and
    install it, as [isolation](#isolation) describes. Its units refuse to
    start until the list names the app.
-4. Put the app's secrets in `/etc/SERVICE/app.env`.
+4. Put the app's secrets in `/etc/SERVICE/app.env`, and when the settings
+   enable backups, set them up as [backup provisioning](#backup-provisioning)
+   describes; deployments refuse until they are.
 5. For a Node app, add its units to jubishop/vps-infra's Node updater
    services, so a Node update restarts and checks them.
 6. Create the GitHub Actions environment `production`, allowing only the
@@ -140,10 +166,12 @@ bin/install-deploy-kit root@YOUR_SSH_HOST REVISION
 ```
 
 It sends the kit from `git archive`, never the working tree. Under the deploy
-lock, the host provisions what is missing, replaces the kit, removes anything
-else in its directory, and reports the digest, which must match. Then retry
-the deployment with **Re-run all jobs**. A later deployment of an older
-revision fails until its kit is installed again.
+lock, the host provisions what is missing, including, when the settings
+enable backups, `/var/lib/SERVICE-backup` and an empty root-only
+`/etc/SERVICE/backup.env`, replaces the kit, removes anything else in its
+directory, and reports the digest, which must match. Then retry the
+deployment with **Re-run all jobs**. A later deployment of an older revision
+fails until its kit is installed again.
 
 The receiver accepts only these commands from the deploy key, refusing
 shells, `scp`, and SFTP:
@@ -231,22 +259,25 @@ production hasn't moved on. On the host, `deploy-release`, under the deploy
 lock:
 
 1. Rechecks the kit and archive, refuses when the hosted-apps list doesn't
-   name the app, and runs `SERVICE-backup.service` first when the app has
-   one and a release is active.
+   name the app or `/etc/SERVICE/backup.env` lacks a value that enabled
+   backups read, and runs `SERVICE-backup.service` first when the app has
+   one and a release is active, stopping when it fails.
 2. Checks that `/etc/caddy/Caddyfile` has `ops/Caddyfile`'s sites, stopping
    with `HOST CONFIGURATION DRIFT` before changing anything when it doesn't.
 3. Extracts the release and runs the `activation` commands in it, sandboxed
    as the app's user, each stopped after 15 minutes. A failure here leaves
    the active release and its units untouched.
-4. Installs the units and journal settings, removing units the settings no
-   longer name, links the [isolation](#isolation) generator, reloads
-   systemd, switches `/opt/SERVICE/current` to the release, and restarts the
+4. Installs the units, the backup jobs and their timers, and journal
+   settings, removing units and timers the settings no longer name, links the
+   [isolation](#isolation) generator, reloads systemd, starts new timers,
+   switches `/opt/SERVICE/current` to the release, and restarts the app's
    units.
 5. Requires the health path on the loopback port to answer 2xx with every
    unit active, then 15 seconds without any unit restarting. Otherwise it
-   switches back, restores the previous units and journal settings, restarts,
-   and verifies the previous release. Activation commands such as migrations
-   are never reversed, so keep them compatible with the previous release.
+   switches back, restores the previous units, timers, and journal settings,
+   restarts, and verifies the previous release. Activation commands such as
+   migrations are never reversed, so keep them compatible with the previous
+   release.
 6. Fails when another hosted app's or a shared unit's state changed during
    the deployment, writing their states to the root-only
    `/var/lib/SERVICE-deploy/other-units.txt`.
@@ -292,10 +323,15 @@ which jubishop/vps-infra installs from its hosted-apps inventory
 {
   "shared": {"paths": ["/var/lib/caddy"], "units": ["caddy.service"]},
   "apps": {
-    "groceries": {"paths": ["/opt/groceries", "/etc/groceries", "/var/lib/groceries"], "units": ["groceries-web.service"]}
+    "groceries": {"paths": ["/opt/groceries", "/etc/groceries", "/var/lib/groceries", "/var/lib/groceries-backup"], "units": ["groceries-web.service"]}
   }
 }
 ```
+
+An app that backs up lists `/var/lib/SERVICE-backup`, where its backups
+keep their cache and, while they run, a plaintext database snapshot. List
+only long-running units: a deployment fails when another app's listed unit
+changes state, as a backup job does each time it runs.
 
 The list lives on the host, not in each app's repository, so adding an app
 there protects every other app without a release of each one; copies in each
@@ -311,7 +347,103 @@ and the units refuse to start; deployments and release commands refuse too.
 A unit's namespace is set when it starts, so after the list changes, reload
 systemd and restart the running units whose drop-ins changed. When adding an
 app, install the list after the app's first `bin/install-deploy-kit` creates
-its paths, since a unit hides only paths that existed when it started.
+its paths, since a unit hides only paths that existed when it started. The
+backup jobs and the alert template get the same sandbox and drop-ins as the
+app's units.
+
+## Backups
+
+When `backup` names the app's database, deployment installs these units.
+Each runs `ops/vps-service/host-job` once, in the app's sandbox and
+isolation, logging to its journal namespace, as the backup user: the app's
+user for SQLite, or PostgreSQL's `user`. Each reads its settings from the
+root-only `/etc/SERVICE/backup.env`, which systemd loads for it.
+
+| Unit | When, in UTC, plus up to 10 minutes | What it does |
+| --- | --- | --- |
+| `SERVICE-backup` | Daily at 12:00, and before each deployment that replaces an active release | Copies the database to a consistent snapshot in `/var/lib/SERVICE-backup`, SQLite's through its online backup API after an integrity check and PostgreSQL's with `pg_dump`, backs it up with the data files to the app's R2 bucket with restic, tagged with the service, then keeps seven daily and four weekly snapshots and deletes the copy. |
+| `SERVICE-restore-check` | Saturdays at 14:00 | Runs the age check, reads every byte of the repository with `restic check --read-data`, and restores the newest database snapshot: a SQLite copy must pass `PRAGMA integrity_check`, and a PostgreSQL dump must restore with `pg_restore --exit-on-error` into a scratch database, which it then drops. Either must then pass any `verifyQuery`. |
+| `SERVICE-backup-age` | Daily at 19:00 | Fails when the newest backup is more than 30 hours old, so one missed backup alerts. |
+| `SERVICE-backup-size` | Every six hours at :30 | Measures the bucket and emails the owner once when it grows past `warnAbove`, as [backup storage](#backup-storage) describes. |
+
+A storage step that fails runs again after a minute, so a brief outage, such
+as R2 answering 502, sends no alert. A failed or stuck backup fails the
+deployment that started it, before anything changes, and the deployment's
+log says how to read the backup's.
+
+Every unit of the app, the backup jobs included, starts
+`SERVICE-alert@UNIT.service` when it fails. Once systemd stops retrying the
+unit, the alert emails `BACKUP_ALERT_TO` through Resend with what failed, how
+to read its journal, and how to rerun it; a unit that systemd will restart
+sends nothing.
+
+### Backup provisioning
+
+Set up backups once, before the first deployment whose settings enable them,
+with the owner's SSH access:
+
+1. Create the app's private R2 bucket, `SERVICE-backups`, and an object
+   credential limited to it, as jubishop/vps-infra's Cloudflare page
+   describes for each app's backups.
+2. Install the kit, which creates `/etc/SERVICE/backup.env`, and fill it
+   in without printing it, keeping a recovery copy of it, and of the restic
+   password above all, off the server:
+
+   ```sh
+   RESTIC_REPOSITORY=s3:https://ACCOUNT_ID.r2.cloudflarestorage.com/SERVICE-backups
+   AWS_ACCESS_KEY_ID=
+   AWS_SECRET_ACCESS_KEY=
+   RESTIC_PASSWORD=
+   EMAIL_FROM="App <app@example.com>"
+   RESEND_API_KEY=
+   BACKUP_ALERT_TO=
+   ```
+
+   Use a sending-only Resend key. Add the file to jubishop/vps-infra's alert
+   settings sync, which keeps `RESEND_API_KEY` and `BACKUP_ALERT_TO` current.
+3. Initialize the repository once, for a new bucket only, as root:
+
+   ```sh
+   set -a; . /etc/SERVICE/backup.env; set +a; restic init
+   ```
+
+4. Add `/var/lib/SERVICE-backup` to the app's paths in the hosted-apps
+   list, as [isolation](#isolation) describes.
+5. After the first deployment, run `systemctl start SERVICE-backup` and then
+   `systemctl start SERVICE-restore-check`, and read their journals.
+
+### Backup storage
+
+The size check keeps its last measurement and any pending warning in
+`/var/lib/SERVICE-backup/size.json`. It sends the warning with a stable
+Resend idempotency key, retrying at later runs, and sends no other until
+storage falls below `warnAbove` and grows past it again; equality neither
+starts nor clears one. When delivery stays uncertain for 23 hours, it fails
+and asks to reconcile: check Resend for the warning, then, as root, set the
+warning's `sent_at` in `size.json` when Resend has it, or `attempted_at` to
+`null` when it doesn't, and rerun it. Never delete the file to force another
+email. It measures only the app's bucket, not incomplete uploads or other
+buckets, and caps no spending.
+
+### Restoring data
+
+Restoring discards changes newer than the chosen snapshot, so choose it
+deliberately. As root, with `set -a; . /etc/SERVICE/backup.env; set +a`:
+
+1. List snapshots with `restic snapshots --tag SERVICE` and choose one.
+2. Restore it into a private directory, which then holds the snapshot's
+   paths: `umask 077; directory=$(mktemp -d); restic restore SNAPSHOT --target "$directory"`.
+3. For SQLite, check the copy of
+   `/var/lib/SERVICE-backup/database.sqlite3` with `PRAGMA integrity_check`.
+   For PostgreSQL, restore `database.dump` with `pg_restore` as the
+   database's user, following the app's own recovery steps.
+4. Stop the app's units and the backup timers, and wait for any running
+   backup job. Move the live database aside with any `-wal`, `-shm`, or
+   `-journal` files beside it, then install the restored database at the
+   `sqlite` path and the data files at their paths, owned by the app's
+   user.
+5. Start the units and check the app, then start the timers, a backup, and a
+   restore check.
 
 ## Recovery
 
@@ -334,6 +466,10 @@ its paths, since a unit hides only paths that existed when it started.
 - **Another app's state changed:** compare the states in
   `/var/lib/SERVICE-deploy/other-units.txt` on the host, and retry once that
   app is steady.
+- **Backup failed before a deployment:** read
+  `journalctl --namespace=+NAMESPACE -u SERVICE-backup`, fix the cause, such
+  as a missing data file or an expired credential, run
+  `systemctl start SERVICE-backup`, then **Re-run all jobs**.
 - **No active release with releases present:** point `/opt/SERVICE/current`
   back at the release that was active, as a relative link such as
   `releases/REVISION`, or on a new host whose first extraction was
