@@ -3,7 +3,7 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
-## 4.14.0 — 2026-12-16
+## 4.15.0 — 2026-12-16
 
 ### Synced
 
@@ -25,9 +25,10 @@ managed module or script.
 
 ### Verified
 
-`bin/check` passed 168 tests on macOS 27.0.1 with Python 3.15.3 and Git
-2.56.1, and `bundles/ios-app/tests/test-swift` passed the package's 11 tests,
-12 runs, on an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3. Both new
+`bin/check` passed the 93 maintainer tests, `ios-app`'s 59, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
+`bundles/ios-app/tests/test-swift` passed the package's 11 tests, 12 runs, on
+an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3. Both new
 tests failed first: with the hook declared but not yet run, an error event
 and a feedback report each carried a breadcrumb's member path, its title,
 and a breadcrumb the hook drops; and before Telemetry cleared
