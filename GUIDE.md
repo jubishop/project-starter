@@ -8,9 +8,9 @@ request; do not install it as a skill or load it automatically.
 Links in this guide resolve from this repository. Sync copies each page under
 `starter/` to the same path in the target without that prefix, so
 `starter/docs/git-remotes.md` becomes `docs/git-remotes.md`; read the
-target's copy when working there. The changelog, `bin/sync`, and
-`bin/smoke-qmd` exist only here, and the other `bin/` commands run in the
-target.
+target's copy when working there. The changelog, `bin/sync`,
+`bin/smoke-qmd`, and `bin/check-linux` exist only here, and the other `bin/`
+commands run in the target.
 
 ## Adopt a repository
 

@@ -262,7 +262,10 @@ the adopter current closes the issue.
    [imports of managed modules](#imports-of-managed-modules) and
    [tests that run managed scripts](#tests-that-run-managed-scripts) call
    for, and the verified QMD and platform versions.
-3. Run `bin/check`, push `main`, and wait for the
+3. Run `bin/check` and, since a commit pushed to `main` gets its first
+   hosted run only after it lands,
+   [`bin/check-linux`](validation.md#current-automated-checks), which runs it
+   on Linux as the Ubuntu leg does. Push `main`, and wait for the
    [starter checks](../.github/workflows/check.yml) to pass on Ubuntu and
    macOS.
 4. Tag the commit `vX.Y.Z` and run `git push origin vX.Y.Z`.

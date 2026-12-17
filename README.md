@@ -37,7 +37,9 @@ setup installs them all.
 and behavior tests against copies of the starter and of each bundle.
 [CI](.github/workflows/check.yml) runs it on Ubuntu and macOS. Outside CI,
 it also runs `bin/smoke-qmd`, a smoke test with the Mac's real QMD, when a
-change touches the knowledge tools. See [releases](docs/releases.md) for
-cutting a version and syncing adopters.
+change touches the knowledge tools. `bin/check-linux` runs it, or one suite,
+for a commit in a Docker container as CI's Ubuntu leg does, for commits that
+land without a pull request. See [releases](docs/releases.md) for cutting a
+version and syncing adopters.
 
 Released under the [MIT license](LICENSE).

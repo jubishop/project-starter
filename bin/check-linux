@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Run bin/check, or one of the test suites it runs, for a commit on Linux, as the Ubuntu leg of the starter checks
+runs it, and exit with its status.
+
+The commit runs in a Docker container of the newest Ubuntu LTS, as a user named runner, with Ubuntu's Python, Git, and
+ShellCheck, the newest actionlint, and GITHUB_ACTIONS=true, so bin/check skips the Mac's real-QMD and Simulator checks.
+The container gets the commit and origin's branches and the tags, never uncommitted files, on its standard input
+rather than through a mount, so the checkout can be anywhere Docker's virtual machine can't see.
+"""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "starter/bin"))
+from _knowledge import git
+
+# Docker's ubuntu:latest takes each new LTS at its release; GitHub's ubuntu-latest follows some months later.
+BASE = "ubuntu:latest"
+REPOSITORY = "project-starter-check-linux"
+# What the workflow's Ubuntu leg has: Ubuntu's Python and Git, the ShellCheck it installs from Ubuntu, the newest
+# actionlint, and a user named runner.
+SETUP = r"""set -e
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ca-certificates curl git python3 shellcheck
+rm -rf /var/lib/apt/lists/*
+release=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/rhysd/actionlint/releases/latest)
+version=${release##*/v}
+curl -fsSL -o /tmp/actionlint.tar.gz \
+  "https://github.com/rhysd/actionlint/releases/download/v$version/actionlint_${version}_linux_$(dpkg --print-architecture).tar.gz"
+tar -xzf /tmp/actionlint.tar.gz -C /usr/local/bin actionlint
+rm /tmp/actionlint.tar.gz
+useradd --create-home runner
+"""
+# Clone the commit from the bundle on standard input where the hosted runner checks this repository out, say what
+# runs it, and run the command.
+RUN = r"""set -e
+commit=$1
+shift
+cd
+mkdir -p work/project-starter/project-starter
+cd work/project-starter/project-starter
+cat > ../checkout.bundle
+git -c init.defaultBranch=main init --quiet
+git fetch --quiet ../checkout.bundle '+refs/remotes/*:refs/remotes/*' '+refs/tags/*:refs/tags/*' HEAD
+git checkout --quiet --detach "$commit"
+rm ../checkout.bundle
+echo "Running $* for $commit on $(. /etc/os-release && echo "$PRETTY_NAME") with $(python3 --version), \
+$(git --version), ShellCheck $(shellcheck --version | sed -n 's/^version: //p'), and actionlint \
+$(actionlint -version | head -n 1)." >&2
+exec "$@"
+"""
+
+
+def docker(*args, optional=False):
+    """Run a Docker command and return its output, or None when it fails and is optional."""
+    result = subprocess.run(["docker", *args], text=True, capture_output=True)
+    if result.returncode == 0:
+        return result.stdout.strip()
+    if optional:
+        return None
+    raise RuntimeError("docker " + " ".join(args[:2]) + " failed: " + (result.stderr or result.stdout).strip())
+
+
+def image():
+    """Return the check image of the newest ubuntu:latest, building it when missing, and remove those it replaces."""
+    replaced = docker("image", "inspect", "--format", "{{.Id}}", BASE, optional=True)
+    pulled = subprocess.run(["docker", "pull", "--quiet", BASE], text=True, capture_output=True)
+    base = docker("image", "inspect", "--format", "{{.Id}}", BASE, optional=True)
+    if not base:
+        raise RuntimeError("Could not pull " + BASE + ": " + pulled.stderr.strip())
+    if pulled.returncode:
+        print("Could not pull " + BASE + ", so this run uses the one Docker has: " + pulled.stderr.strip(),
+              file=sys.stderr, flush=True)
+    tag = hashlib.sha256((base + "\n" + SETUP).encode()).hexdigest()[:12]
+    name = REPOSITORY + ":" + tag
+    if not docker("image", "inspect", "--format", "{{.Id}}", name, optional=True):
+        print("Building " + name + " from " + BASE + ".", file=sys.stderr, flush=True)
+        container = REPOSITORY + "-build-" + str(os.getpid())
+        try:
+            built = subprocess.run(["docker", "run", "--name", container, BASE, "sh", "-c", SETUP], text=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if built.returncode:
+                raise RuntimeError(built.stdout + "Building " + name + " failed.")
+            docker("commit", container, name)
+        finally:
+            docker("rm", "--force", container, optional=True)
+    # Each run uses the newest image, so older ones are disposable, as is the ubuntu:latest the pull replaced. One a
+    # running check still uses stays until a later run.
+    for old in (docker("image", "ls", REPOSITORY, "--format", "{{.Tag}}", optional=True) or "").split():
+        if old != tag:
+            docker("image", "rm", REPOSITORY + ":" + old, optional=True)
+    if replaced and replaced != base:
+        docker("image", "rm", replaced, optional=True)
+    return name
+
+
+def bundle(commit, folder):
+    """Return a Git bundle of the commit as HEAD, with origin's branches and the tags, as the hosted runner fetches
+    them, so bin/check's whitespace check reads the commits since origin's default branch."""
+    repo = folder / "repo.git"
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", root=root)
+    git("init", "--quiet", "--bare", "--template=", str(repo), root=folder)
+    git("fetch", "--quiet", "--no-tags", common, "+refs/remotes/origin/*:refs/remotes/origin/*",
+        "+refs/tags/*:refs/tags/*", commit, root=repo)
+    git("update-ref", "--no-deref", "HEAD", commit, root=repo)
+    git("bundle", "create", "--quiet", str(folder / "checkout.bundle"), "HEAD", "--remotes", "--tags", root=repo)
+    return (folder / "checkout.bundle").read_bytes()
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="bin/check-linux", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("revision", nargs="?", default="HEAD", help="the commit to check (default: HEAD)")
+    parser.add_argument("--suite", help="run only this suite, such as tests or bundles/ios-app/tests")
+    options = parser.parse_args()
+    commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", options.revision + "^{commit}", root=root,
+                 optional=True)
+    if not commit:
+        parser.error(options.revision + " names no commit in " + str(root))
+    command = ["bin/check"]
+    if options.suite:
+        folders = git("ls-tree", "-r", "-d", "--name-only", commit, root=root).splitlines()
+        suites = [folder for folder in folders if re.fullmatch(r"tests|bundles/[^/]+/tests", folder)]
+        if options.suite not in suites:
+            parser.error(options.suite + " is not a suite of " + options.revision + "; choose one of "
+                         + ", ".join(suites))
+        command = ["python3", "-B", "-m", "unittest", "discover", "-s", options.suite, "-v"]
+    if not shutil.which("docker"):
+        print("bin/check-linux needs Docker, which is not on the PATH.", file=sys.stderr)
+        return 1
+    server = subprocess.run(["docker", "version", "--format", "{{.Server.Version}}"], text=True, capture_output=True)
+    if server.returncode:
+        print("No Docker daemon is reachable, so bin/check-linux can't run: " + server.stderr.strip(),
+              file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory(prefix="project-starter-check-linux-") as temporary:
+        checkout = bundle(commit, Path(temporary))
+    # --init reaps the processes the tests orphan, as the runner's init does.
+    return subprocess.run(["docker", "run", "--rm", "--interactive", "--init", "--user", "runner",
+                           "--env", "GITHUB_ACTIONS=true", "--env", "CI=true", "--env", "LANG=C.UTF-8",
+                           image(), "sh", "-c", RUN, "sh", commit, *command], input=checkout).returncode
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
