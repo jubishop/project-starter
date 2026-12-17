@@ -794,7 +794,12 @@ decide-issues on 2026-11-19:
 - **Any change under `starter/bin/`:** a test that runs a managed script can
   depend on any of its behavior, so the release doesn't judge which changes
   matter, and `git diff --quiet` decides. The cost is a handful of test
-  files in three adopters.
+  files in three adopters. [Bundles](#opt-in-bundles--2026-12-16) add
+  modules in `bin/`, which the scan already names, and scripts outside it:
+  4.17.0 and 4.18.0 changed an `ios-app` Sentry helper the trigger missed.
+  So the trigger also covers anything but a Markdown page under a bundle's
+  `files/`, and the run covers only the adopters a change reaches
+  ([issue #141](https://github.com/jubishop/project-starter/issues/141)).
 
 ### Fleet sync skill — 2026-10-24
 
