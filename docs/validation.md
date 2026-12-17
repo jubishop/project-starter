@@ -159,8 +159,10 @@ own, named for its checkout and process ID, and deletes it afterward, so
 concurrent checkouts never share one, and first deletes those of ended runs,
 such as killed ones. That adds at most a few seconds to a run of about 25 on
 a warm build, where a Mac-wide lock on one shared Simulator would make a
-concurrent run wait out the other; `test_test_swift.py` beside it checks
-this against fake Simulator tools. The command keeps its build and last
+concurrent run wait out the other. A run also deletes the Simulator earlier
+versions shared, named exactly "Project Starter Swift tests", once it is shut
+down. `test_test_swift.py` beside the command checks all of this against
+fake Simulator tools. The command keeps its build and last
 results in `.cache/swift` and removes the resolved packages after each run,
 since sentry-cocoa's binary artifacts take over 3 GB. Outside GitHub Actions,
 `bin/check` runs it when a change touches the bundle's Swift files or that

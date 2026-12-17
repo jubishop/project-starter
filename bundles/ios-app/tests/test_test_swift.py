@@ -20,6 +20,8 @@ TEST_SWIFT = Path(__file__).resolve().parent / "test-swift"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 # A Simulator that no run of test-swift made, which every run must leave alone.
 FOREIGN = {"name": "iPhone 18 Pro", "udid": "FOREIGN-UDID", "state": "Shutdown"}
+# The Simulator every run shared before each had its own, which a run deletes unless a run of that version is using it.
+SHARED = {"name": "Project Starter Swift tests", "udid": "SHARED-UDID", "state": "Shutdown"}
 
 XCRUN = r'''
 import fcntl, json, os, sys, uuid
@@ -192,6 +194,21 @@ class TestSwiftTests(unittest.TestCase):
         status, output = self.finish(running)
         self.assertNotEqual(status, 0, output)
         self.assertEqual([device["udid"] for device in self.state()["devices"]], [FOREIGN["udid"]])
+
+    def test_a_run_deletes_the_shared_simulator_of_earlier_versions_but_no_other(self):
+        similar = dict(FOREIGN, name="Project Starter Swift tests 2", udid="SIMILAR-UDID")
+        self.simulators.write_text(json.dumps({"devices": [FOREIGN, SHARED, similar], "tested": []}))
+        status, output = self.finish(self.start("checkout"))
+        self.assertEqual(status, 0, output)
+        self.assertIn("Deleted Simulator Project Starter Swift tests, which an earlier run left behind.", output)
+        self.assertEqual(self.state()["devices"], [FOREIGN, similar])
+
+    def test_a_run_leaves_the_shared_simulator_while_a_run_of_an_earlier_version_tests_on_it(self):
+        booted = dict(SHARED, state="Booted")
+        self.simulators.write_text(json.dumps({"devices": [FOREIGN, booted], "tested": []}))
+        status, output = self.finish(self.start("checkout"))
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.state()["devices"], [FOREIGN, booted])
 
 
 if __name__ == "__main__":

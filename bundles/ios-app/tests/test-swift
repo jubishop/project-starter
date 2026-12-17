@@ -4,9 +4,9 @@
 Run the tests of each Swift package the ios-app bundle syncs, for iOS in the Simulator. Each test package beside this
 script, named for its folder, depends on the package it tests by path. Each run tests on a Simulator of its own, of the
 newest iPhone on the newest iOS runtime, named for its checkout and process ID, and deletes it afterward, so concurrent
-checkouts never share one; it first deletes the Simulators of earlier runs that have ended, such as killed ones. The
-build and the last run's results stay in .cache/swift in this checkout, and the resolved packages are removed after
-each run. Needs Xcode with an iOS Simulator runtime.
+checkouts never share one; it first deletes the Simulators of earlier runs that have ended, such as killed ones, and
+the one earlier versions shared. The build and the last run's results stay in .cache/swift in this checkout, and the
+resolved packages are removed after each run. Needs Xcode with an iOS Simulator runtime.
 """
 import json
 import os
@@ -22,6 +22,8 @@ ROOT = HERE.parents[2]
 CACHE = ROOT / ".cache/swift"
 # A run names its Simulator for its checkout and process ID, so a later run can tell whether the run that made it ended.
 SIMULATOR = re.compile(r"Project Starter Swift tests in .+, process (?P<pid>\d+)")
+# Every run shared this Simulator before each had its own, and nothing creates it now.
+SHARED = "Project Starter Swift tests"
 # Simulator tools can hang under heavy load, so each call gets this long.
 TOOL_SECONDS = 300
 
@@ -59,12 +61,17 @@ def delete(udid):
 
 
 def delete_left_behind():
-    """Delete the Simulators of earlier runs whose processes have ended. One whose process ID is in use may be another
-    checkout's run, so it stays; Simulators no run named are never touched."""
+    """Delete the Simulators of earlier runs whose processes have ended, and the shared one of earlier versions once
+    it is shut down. One whose process ID is in use may be another checkout's run, and a shared one not shut down may
+    be an earlier version's, so they stay; Simulators no run named are never touched."""
     for devices in json.loads(simctl("list", "-j", "devices"))["devices"].values():
         for device in devices:
             match = SIMULATOR.fullmatch(device["name"])
-            if match and ended(int(match["pid"])) and delete(device["udid"]):
+            if match:
+                left = ended(int(match["pid"]))
+            else:
+                left = device["name"] == SHARED and device["state"] == "Shutdown"
+            if left and delete(device["udid"]):
                 print("Deleted Simulator " + device["name"] + ", which an earlier run left behind.", flush=True)
 
 
