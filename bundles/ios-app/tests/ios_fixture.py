@@ -97,6 +97,7 @@ if tool == "xcodebuild":
             (bundle / "output.txt").write_text(setting("TEST_OUTPUT", "The test host started\n"))
         finish(action, "Command line invocation:\n** " + action.upper() + " SUCCEEDED **")
 elif tool == "xcrun" and args[0] == "swift-format":
+    hold("LINT")
     finish("LINT", "")
 elif tool == "xcrun" and args[0] == "xcresulttool":
     bundle = Path(option("--path"))

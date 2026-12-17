@@ -151,12 +151,21 @@ class CheckIOSTests(Fixture):
         self.assertIn("Release build failed with status 65", result.stderr)
         self.assertNotIn("xcodebuild test", self.steps())
 
-    def test_stops_a_step_that_prints_nothing_for_its_quiet_limit_and_deletes_its_simulator(self):
-        result = self.check(check=1, FAKE_HOLD_test=str(self.base / "never"), IOS_APP_CHECK_QUIET_MINUTES="0.02")
-        self.assertIn("Tests on iPhone: stopped after 0.02 minutes without output", result.stderr)
-        pid = int((self.base / "never.started").read_text())
+    def test_stops_a_step_past_its_time_or_quiet_limit_or_when_terminated_and_deletes_its_simulator(self):
+        # Each limit is shortened only where no step before the held one runs under it, so a slow earlier step on a
+        # loaded Mac can't trip it: --test-timeout limits only the tests, and the format check is the first step.
+        result = self.check("--test-timeout", "0.02", check=1, FAKE_HOLD_test=str(self.base / "never-tests"))
+        self.assertIn("Tests on iPhone: stopped after 0.02 minutes without finishing", result.stderr)
+        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        result = self.check(check=1, FAKE_HOLD_LINT=str(self.base / "never-lint"), IOS_APP_CHECK_QUIET_MINUTES="0.02")
+        self.assertIn("Swift format check: stopped after 0.02 minutes without output", result.stderr)
+        # Every stop ends the step's processes the same way; a terminated check shows it once the step has started.
+        process, output = self.start(FAKE_HOLD_test=str(self.base / "terminated"))
+        self.wait_for(self.base / "terminated.started", "the tests", process)
+        process.terminate()
+        self.assertEqual(process.wait(timeout=60), 130, output.read_text())
         with self.assertRaises(ProcessLookupError):
-            os.kill(pid, 0)
+            os.kill(int((self.base / "terminated.started").read_text()), 0)
         self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
 
     def test_deletes_the_simulators_of_checks_that_ended_and_keeps_those_of_running_ones(self):
