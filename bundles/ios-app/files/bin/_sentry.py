@@ -4,7 +4,7 @@ Its settings live under bundles.ios-app in .project-starter.json:
 
 - sentryOrg: the Sentry organization's slug.
 - sentryProjects: the slugs of the Sentry projects the app and its services report to, the app's first; an empty
-  list until the project has one, which leaves the intake nothing to do.
+  list until the project has one, which leaves the intake nothing to do and the triage commands nothing to list.
 - sentryLabels: for each of those projects, the labels its intake issues get beyond sentry-issue or
   sentry-feedback and the priority, such as {"app-ios": ["area: ios"]}; {} gives none.
 - sentryIntakePriority: the priority label every intake issue starts at, such as p2.
@@ -379,6 +379,8 @@ COLORS = {"cyan": "\033[1;36m", "magenta": "\033[35m", "dim": "\033[90m", "norma
 
 def unresolved(config, kind):
     """Return every unresolved item of a kind in the configured projects, newest first, refusing a partial list."""
+    if not config.projects:  # An org/ target would list every project in the organization.
+        return []
     response = sentry_json("issue", "list", config.org + "/" + ",".join(config.projects), "--query", QUERIES[kind],
                            "--period", LOOKBACK, "--limit", "1000", "--sort", "new", "--fresh", "--json",
                            "--fields", FIELDS[kind])

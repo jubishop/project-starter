@@ -31,7 +31,8 @@ Each command's and helper's `--help` gives its contract.
    "sentryIntakePriority": "p2"
    ```
 
-   With `sentryProjects` empty, the intake has nothing to do.
+   With `sentryProjects` empty, the intake has nothing to do, and the triage
+   commands have nothing to list.
 2. Create the labels `sentry-issue`, `sentry-feedback`, the priority, and
    every label in `sentryLabels`, since `gh issue create` refuses a missing
    label.

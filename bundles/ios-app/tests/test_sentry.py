@@ -159,7 +159,13 @@ class InstallTests(AdopterTests):
         manifest["bundles"]["ios-app"] = dict(SETTINGS, sentryProjects=[], sentryLabels={})
         manifest_path.write_text(json.dumps(manifest))
         self.assertIn("nothing to track", self.run_command("bin/sentry-intake").stdout)
-        self.assertEqual(self.calls(self.gh_state), [])
+        # Without projects, the triage commands list nothing rather than the whole organization's items.
+        self.write_sentry({"lists": {"issue": [{"id": "1001", "project": {"slug": "elsewhere"}}],
+                                     "feedback": [{"id": "2002", "project": {"slug": "elsewhere"}}]}})
+        self.assertEqual(self.run_command("bin/snissue", "--list").stdout, "No unresolved Sentry error issues.\n")
+        self.assertEqual(self.run_command("bin/snfeedback", "--list").stdout,
+                         "No unresolved Sentry feedback items.\n")
+        self.assertEqual((self.calls(self.sentry_state), self.calls(self.gh_state)), ([], []))
 
 
 class IntakeTests(AdopterTests):
@@ -168,14 +174,14 @@ class IntakeTests(AdopterTests):
     def setUp(self):
         super().setUp()
         self.puts = {}
-        self.fail = set()
+        self.failing = set()
         self.api = fakes.SentryApi(self.respond)
         self.addCleanup(self.api.close)
         self.env.update(SENTRY_API_URL=self.api.url + "/api/0", SENTRY_AUTH_TOKEN="token", GH_REPO=REPO)
 
     def respond(self, method, path, params, body):
         full, path = path, path.removeprefix(f"/api/0/organizations/{ORG}/")
-        if path in self.fail:
+        if path in self.failing:
             return 500, {"detail": "a person's text"}, None
         if method == "PUT":
             self.puts[path] = body
@@ -279,12 +285,12 @@ class IntakeTests(AdopterTests):
         self.assertTrue(summary.read_text().startswith("## Sentry intake\n\nFound 2 unresolved feedback item(s)"))
 
     def test_a_failed_read_acts_on_nothing_and_a_failed_restore_fails_the_run(self):
-        self.fail.add("issues/")
+        self.failing.add("issues/")
         failed = self.run_command("bin/sentry-intake", code=1).stderr
         self.assertIn("Sentry returned HTTP 500 for GET /api/0/organizations/example-org/issues/", failed)
         self.assertNotIn("a person's text", failed)
         self.assertEqual(self.calls(self.gh_state), [])
-        self.fail = {"issues/1006/"}
+        self.failing = {"issues/1006/"}
         output = self.run_command("bin/sentry-intake", code=1)
         self.assertIn("could not restore APP-IOS-6's resolution", output.stderr)
         self.assertIn("1 probe-only regression(s) stay unresolved", output.stdout)

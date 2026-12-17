@@ -58,7 +58,9 @@ if args[:2] == ["issue", "events"]:
 if args[:2] == ["issue", "list"]:
     kind = "feedback" if option("--query").startswith("issue.category:feedback") else "issue"
     projects = args[2].partition("/")[2].split(",")
-    rows = [row for row in state.get("lists", {}).get(kind, []) if row["project"]["slug"] in projects]
+    # An org/ target, with no project after the slash, lists every project's issues.
+    rows = [row for row in state.get("lists", {}).get(kind, [])
+            if row["project"]["slug"] in projects or projects == [""]]
     print(json.dumps({"data": rows, "hasMore": state.get("hasMore", False), "hasPrev": False}))
     sys.exit(0)
 if args[0] == "issue" and args[1] in ("resolve", "unresolve", "archive"):
