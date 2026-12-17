@@ -215,7 +215,15 @@ every check job passed, succeeds:
 ```
 
 The workflow must be `.github/workflows/check.yml`, and its `check` job must
-need every other job, `release` included. `bin/deploy-ci` deploys only a push to `main` or a manual
+need every other job, `release` included. Its workflow `concurrency` must
+cancel only pull request runs, with
+`cancel-in-progress: ${{ github.event_name == 'pull_request' }}`, because
+cancelling a run on `main` mid-deployment skips its public check and cleanup
+while the host's deployment runs on under the deploy lock, refusing the next
+run's upload. A newer push's run still replaces one waiting in the group, and
+it deploys every commit since the last deployment.
+
+`bin/deploy-ci` deploys only a push to `main` or a manual
 run in the settings' repository, and only a revision that `main` contains.
 It requires the host's kit to match, downloads and deletes the artifact,
 uploads it, and checks again that `main` contains the revision and that

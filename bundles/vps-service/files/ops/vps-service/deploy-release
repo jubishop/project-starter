@@ -128,8 +128,11 @@ class Deployment:
     def snapshot(self):
         """Record the unit and journal files that configure_host may replace, so restore() can put them back."""
         directory = self.host.path(kit.UNIT_DIRECTORY)
-        units = kit.generated_units(self.host)
-        paths = [directory / name for name in sorted(set(units) | set(kit.render_units(self.settings)))]
+        names = sorted(set(kit.generated_units(self.host)) | set(kit.render_units(self.settings)))
+        paths = [directory / name for name in names]
+        # The previous release runs every one of these units that exists, including any installed by hand before the
+        # app adopted the bundle, which configure_host replaces.
+        units = [name for name in names if os.path.lexists(directory / name)]
         paths.append(self.host.path(f'{kit.JOURNALD_DIRECTORY}/{kit.journald_name(self.settings)}'))
         # A link, such as a masked unit, was set up by hand, and neither configure_host nor restore() changes it.
         files = {path: path.read_bytes() if path.is_file() else None for path in paths if not path.is_symlink()}
@@ -416,7 +419,7 @@ class Deployment:
 
 
 class Snapshot:
-    """The unit and journal files before configure_host, each None when absent, and the units generated then."""
+    """The unit and journal files before configure_host, each None when absent, and the app's units then."""
 
     def __init__(self, files, units):
         self.files, self.units = files, units
