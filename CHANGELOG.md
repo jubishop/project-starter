@@ -3,6 +3,38 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.19.3 — 2026-12-17
+
+### Synced
+
+- The `ios-app` adopter page's first step now has `bin/check-application`
+  run `bin/check-ios --reuse` only where `xcodebuild` exists, with a short
+  example, as `bin/pre-push-ios` gates pushes and Groceries' and Screenr's
+  own scripts run their Xcode steps
+  ([issue #140](https://github.com/jubishop/project-starter/issues/140)).
+  Before, it had the script run the check unconditionally, and
+  `bin/check-ios` fails without Xcode, so an adopter that followed it turned
+  its Linux CI, which runs `bin/check --full`, red. `bin/check-ios` still
+  fails without Xcode, and every Mac has `xcodebuild`, so a Mac that lost
+  Xcode fails the check rather than passing it. An adopter that doesn't
+  enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Only a
+Markdown page under a bundle's `files/` changed, so no adopter's imports of
+managed modules or tests that run managed scripts need rechecking.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1. In a fixture adopter that
+synced the bundle, the page's example `bin/check-application` passed
+ShellCheck, and `bin/check --full` passed without running the check on a
+host without `xcodebuild`, ran `bin/check-ios` and passed with Xcode's
+fakes, and failed where `xcodebuild` couldn't read an Xcode.
+
 ## 4.19.2 — 2026-12-17
 
 ### Synced

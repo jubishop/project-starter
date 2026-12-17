@@ -25,7 +25,19 @@ Besides recording the [settings](#settings), an adopter:
 1. Runs `bin/check-ios --reuse` from `bin/check-application`, so
    `bin/check --full` runs the Swift checks, skipping them when a recorded
    pass covers the checked files, or otherwise runs `bin/check-ios` before it
-   pushes.
+   pushes. Since `bin/check-ios` fails without Xcode, `bin/check-application`
+   runs it only where `xcodebuild` exists, as `bin/pre-push-ios` checks
+   pushes only there. Every Mac has `xcodebuild`, so one without Xcode
+   fails, while Linux, such as the CI that `.github/workflows/check.yml`
+   runs, passes. With no other application checks, that file is:
+
+   ```sh
+   #!/bin/sh
+   if command -v xcodebuild >/dev/null; then
+     exec bin/check-ios --reuse
+   fi
+   ```
+
 2. Runs `bin/pre-push-ios "$@"` from `bin/pre-push-application`, passing
    Git's standard input on, so a push of checked files needs a pass. With no
    other pre-push checks, that file is:

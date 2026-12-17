@@ -1724,6 +1724,14 @@ agent found them only by reading this repository
   its `--help`, the Sentry setup in the helpers' README, and AppTelemetry's
   use in its own, which the page links. The maintainer README keeps the
   bundle's choices and tests.
+- The page's `bin/check-application` runs `bin/check-ios` only where
+  `xcodebuild` exists, as `bin/pre-push-ios` gates pushes, so an adopter's
+  Linux CI, which runs `bin/check --full`, passes, as Groceries' and Screenr's
+  own scripts already did
+  ([issue #140](https://github.com/jubishop/project-starter/issues/140)).
+  `bin/check-ios` itself still fails without Xcode, and every Mac has
+  `xcodebuild`, so a Mac that lost Xcode fails the check rather than passing
+  it.
 
 ### Unchanged choices — 2026-10-09
 
