@@ -20,7 +20,8 @@ follow-up it cannot apply. See [releases](docs/releases.md).
   again, while `bin/pre-push-ios`, which compares only the app's files,
   `.swift-format`, and the check's settings, lets that sync's commit
   through. No pass recorded before this release counts, so an adopter's
-  first check after it runs in full. The
+  first check after it runs in full, and a worktree on the earlier scripts
+  keeps its own pass rather than replacing the synced checkout's. The
   [engineering policy](starter/docs/foundation/engineering-policy.md#project-starter-bundles)
   and [releases](docs/releases.md#checked-files-in-bundles) now define
   checked files as those whose change makes the checks run again, and the

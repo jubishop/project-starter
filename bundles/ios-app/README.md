@@ -113,7 +113,9 @@ the settings the check reads, from `project` to `checkedPaths` in the
 selected Xcode, the macOS version too when a destination is My Mac, and the
 content of the check scripts above, so a sync that changes one makes the next
 check run again, though the push gate, which compares only the key, lets
-that sync's commit through. A change outside these, such as to docs,
+that sync's commit through. Each key and toolchain keeps its own record, so a
+worktree from before such a sync and one after it don't replace each other's
+passes. A change outside these, such as to docs,
 AppTelemetry's README, the Sentry settings, or the bundle's other scripts,
 keeps the pass. `--reuse` skips a recorded check, and `--verify` runs nothing
 and fails without one.

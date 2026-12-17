@@ -3,7 +3,8 @@
 An adopter's .project-starter.json holds the bundle's settings under bundles.ios-app, which settings() reads and
 checks. bin/check-ios records a pass for the exact checked files it tested, the files checkedPaths names at a commit
 and the bundle's own .swift-format and AppTelemetry package, with the commit's CHECKED_SETTINGS and the toolchain,
-which names the CHECK_SCRIPTS' content too, in the clone's Git directory, so every worktree shares the records.
+which names the CHECK_SCRIPTS' content too, in the clone's Git directory, so every worktree shares the records,
+one for each toolchain.
 bin/check-ios --reuse and --verify and the pre-push gate read them.
 """
 
@@ -194,12 +195,18 @@ def store():
     return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()) / STORE
 
 
+def record_name(key, tools):
+    """Name the record of a pass for these files and this toolchain, which a pass with another toolchain leaves alone,
+    so worktrees on different check scripts, such as one from before a sync, keep their own passes."""
+    return f"{key}-{hashlib.sha256(tools.encode()).hexdigest()[:16]}.json"
+
+
 def passed(key, tools, now=None):
     """Return the recorded pass for these files and this toolchain within LIFETIME, or None."""
     if not key or not tools:
         return None
     try:
-        found = json.loads((store() / f"{key}.json").read_text())
+        found = json.loads((store() / record_name(key, tools)).read_text())
         age = (now or datetime.now(timezone.utc)) - datetime.fromisoformat(found["passedAt"])
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
         return None
@@ -225,7 +232,7 @@ def record(key, tools, evidence, host=None, now=None):
     with tempfile.NamedTemporaryFile("w", dir=directory, suffix=".tmp", delete=False) as stream:
         json.dump(entry, stream)
         stream.write("\n")
-    os.replace(stream.name, directory / f"{key}.json")
+    os.replace(stream.name, directory / record_name(key, tools))
 
 
 def warning_lines(text):

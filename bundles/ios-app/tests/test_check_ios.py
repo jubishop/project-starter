@@ -120,6 +120,17 @@ class CheckIOSTests(Fixture):
                 self.git("reset", "--quiet", "--hard", "HEAD^")
                 self.check("--verify", check=0)
 
+    def test_checkouts_on_different_check_scripts_keep_their_own_passes(self):
+        # A worktree from before a sync has the same app files as one after it but earlier scripts, so neither's pass
+        # may replace the other's, which would make each run its check again.
+        self.check(check=0)
+        script = self.repo / "bin/check-swift-results"
+        script.write_text(script.read_text() + "# Stricter\n")
+        self.commit("Sync a stricter bin/check-swift-results")
+        self.check(check=0)
+        self.git("reset", "--quiet", "--hard", "HEAD^")
+        self.check("--verify", check=0)
+
     def test_a_sync_that_changes_a_check_script_runs_the_check_again_past_the_push_gate(self):
         # The adopter stands in for one on an earlier release, whose bin/check-swift-results let more through, so its
         # pass says nothing of whether the app meets the stricter script a sync brings.
