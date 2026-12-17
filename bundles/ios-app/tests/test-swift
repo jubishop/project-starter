@@ -2,41 +2,87 @@
 """Usage: bundles/ios-app/tests/test-swift [-h | --help]
 
 Run the tests of each Swift package the ios-app bundle syncs, for iOS in the Simulator. Each test package beside this
-script, named for its folder, depends on the package it tests by path. The tests run on a Simulator of their own, named
-"Project Starter Swift tests" on the newest iOS runtime, created when missing. The build and the last run's results
-stay in .cache/swift in this checkout, and the resolved packages are removed after each run. Needs Xcode with an iOS
-Simulator runtime.
+script, named for its folder, depends on the package it tests by path. Each run tests on a Simulator of its own, of the
+newest iPhone on the newest iOS runtime, named for its checkout and process ID, and deletes it afterward, so concurrent
+checkouts never share one; it first deletes the Simulators of earlier runs that have ended, such as killed ones. The
+build and the last run's results stay in .cache/swift in this checkout, and the resolved packages are removed after
+each run. Needs Xcode with an iOS Simulator runtime.
 """
 import json
+import os
 from pathlib import Path
+import re
 import shutil
+import signal
 import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE.parents[2] / ".cache/swift"
-SIMULATOR = "Project Starter Swift tests"
+ROOT = HERE.parents[2]
+CACHE = ROOT / ".cache/swift"
+# A run names its Simulator for its checkout and process ID, so a later run can tell whether the run that made it ended.
+SIMULATOR = re.compile(r"Project Starter Swift tests in .+, process (?P<pid>\d+)")
+# Simulator tools can hang under heavy load, so each call gets this long.
+TOOL_SECONDS = 300
 
 
 def simctl(*args):
-    return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True,
+                          timeout=TOOL_SECONDS).stdout
 
 
-def simulator():
-    """Return the UDID of this script's Simulator on the newest iOS runtime, creating it when missing."""
+def ended(pid):
+    """Report whether no process has this ID; one another user's process holds doesn't count as ended."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OverflowError):
+        pass
+    return False
+
+
+def delete(udid):
+    """Delete a Simulator, booted or not, and return whether it is gone, saying why when it isn't; never raise, since it
+    runs after the tests."""
+    try:
+        simctl("delete", udid)
+    except subprocess.SubprocessError as error:
+        detail = (getattr(error, "stderr", None) or str(error)).strip()
+        # Another run deleted it first.
+        if "Invalid device" in detail:
+            return True
+        print(detail + "\nSimulator " + udid + " was not deleted. Delete it with: xcrun simctl delete " + udid,
+              file=sys.stderr, flush=True)
+        return False
+    return True
+
+
+def delete_left_behind():
+    """Delete the Simulators of earlier runs whose processes have ended. One whose process ID is in use may be another
+    checkout's run, so it stays; Simulators no run named are never touched."""
+    for devices in json.loads(simctl("list", "-j", "devices"))["devices"].values():
+        for device in devices:
+            match = SIMULATOR.fullmatch(device["name"])
+            if match and ended(int(match["pid"])) and delete(device["udid"]):
+                print("Deleted Simulator " + device["name"] + ", which an earlier run left behind.", flush=True)
+
+
+def create_simulator():
+    """Create this run's Simulator of the newest iPhone on the newest iOS runtime, and return its UDID. simctl lists a
+    runtime's device types newest first."""
     runtimes = [runtime for runtime in json.loads(simctl("list", "-j", "runtimes", "available"))["runtimes"]
                 if runtime["platform"] == "iOS"]
     if not runtimes:
         raise RuntimeError("Install an iOS Simulator runtime, such as with xcodebuild -downloadPlatform iOS.")
     runtime = max(runtimes, key=lambda runtime: [int(part) for part in runtime["version"].split(".")])
-    devices = json.loads(simctl("list", "-j", "devices", "available"))["devices"].get(runtime["identifier"], [])
-    for device in devices:
-        if device["name"] == SIMULATOR:
-            return device["udid"]
     iphones = [kind["identifier"] for kind in runtime["supportedDeviceTypes"] if kind["productFamily"] == "iPhone"]
     if not iphones:
         raise RuntimeError(runtime["name"] + " supports no iPhone.")
-    return simctl("create", SIMULATOR, iphones[0], runtime["identifier"]).strip()
+    name = "Project Starter Swift tests in " + ROOT.name + ", process " + str(os.getpid())
+    udid = simctl("create", name, iphones[0], runtime["identifier"]).strip()
+    print("Created Simulator " + name + " (" + udid + ") on " + runtime["name"] + ".", flush=True)
+    return udid
 
 
 def main():
@@ -46,7 +92,9 @@ def main():
     if sys.argv[1:]:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    destination = "platform=iOS Simulator,id=" + simulator()
+    delete_left_behind()
+    udid = create_simulator()
+    destination = "platform=iOS Simulator,id=" + udid
     packages = sorted(path.parent for path in HERE.glob("*/Package.swift"))
     try:
         for package in packages:
@@ -60,15 +108,25 @@ def main():
                             "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
                             "-resultBundlePath", str(results)], cwd=package, check=True)
     finally:
+        delete(udid)
         # sentry-cocoa's binary artifacts take over 3 GB once resolved; SwiftPM's own cache restores them next run.
         shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
     print("Swift package tests passed for iOS in the Simulator: " + ", ".join(p.name for p in packages) + ".")
     return 0
 
 
+def stop(signum, frame):
+    raise KeyboardInterrupt
+
+
 if __name__ == "__main__":
+    # A terminated run stops its tests and deletes its Simulator, as Control-C does.
+    signal.signal(signal.SIGTERM, stop)
     try:
         sys.exit(main())
+    except KeyboardInterrupt:
+        print("test-swift stopped before it finished.", file=sys.stderr)
+        sys.exit(130)
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         print(getattr(error, "stderr", None) or error, file=sys.stderr)
         sys.exit(1)
