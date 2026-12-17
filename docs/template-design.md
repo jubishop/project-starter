@@ -1598,8 +1598,8 @@ gives the commands and settings; these choices shaped them:
   Screenr's notes no longer read its server API commits: a server change
   reaches testers when it deploys, not with a build.
 - Settings beyond the issue's list: `appBinary`, which the archive check uses
-  and [issue #124](https://github.com/jubishop/project-starter/issues/124)
-  will reuse; `tagPrefix`, since PodHaven
+  and the [MetricKit summarizer](#ios-app-metrickit-summarizer--2026-12-16)
+  reuses; `tagPrefix`, since PodHaven
   tags `v` and Screenr `ios-v` and their build numbers keep counting; and
   `versionTrailers`, for Screenr's `Screenr-Deploy` trailers. Whether the
   TestFlight group is external or internal comes from App Store Connect
@@ -1616,6 +1616,37 @@ gives the commands and settings; these choices shaped them:
   out a moment's 429 or 5xx in long waits; changes are never repeated.
 - The commands release only from `main`, the default branch every app
   uses, and the release gate runs once per commit in a run.
+
+### ios-app MetricKit summarizer — 2026-12-16
+
+The `ios-app` bundle's Sentry helpers also carry Screenr's
+`summarize_metrickit_diagnostic.py`, which the
+[intake and triage](#ios-app-sentry-intake-and-triage--2026-12-16) left out
+because it named Screenr's binary and Sentry project
+([issue #124](https://github.com/jubishop/project-starter/issues/124)).
+AppTelemetry has sentry-cocoa attach iOS's raw diagnostic to every MetricKit
+event, and Sentry keeps only 250 frames of a hang's call tree, so the
+attachment holds evidence the event lacks. These choices shaped it:
+
+- It reads the app's binary from `appBinary`, which the release commands'
+  archive check already uses, and the app's Sentry project from the first of
+  `sentryProjects`, where those commands upload its debug files, so it adds
+  no setting. Without a project, it shows offsets.
+- It reads Sentry through `bin/_sentry.py`, as the other helpers do, in place
+  of Screenr's `lib.sh` and `api_payload.py`, so a failed lookup names its
+  request as theirs do, and an untrusted name loses its control characters as
+  in their output.
+- It keeps Screenr's privacy rules: it prints counts, binary names, offsets,
+  and function names, never the diagnostic's device metadata or the UUID of a
+  binary it can't name, such as the kernel's, which identifies the device's
+  OS build.
+- The `analyze-sentry-issue` skill runs it for the hang, CPU exception, and
+  disk write exception events that AppTelemetry's sentry-cocoa sends. Crash
+  diagnostics root their call stacks at the innermost frame, which the
+  summary doesn't yet handle
+  ([issue #132](https://github.com/jubishop/project-starter/issues/132)).
+  Which of a project's builds attach the raw diagnostic, such as Screenr's
+  since its own fix, stays in that project's `docs/sentry-triage.md`.
 
 ### Unchanged choices — 2026-10-09
 

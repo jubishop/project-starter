@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[3]
 ORG, REPO = "example-org", "owner/app"
 SETTINGS = {"sentryOrg": ORG, "sentryProjects": ["app-ios", "app-server"],
             "sentryLabels": {"app-ios": ["area: ios", "investigation"], "app-server": ["area: server"]},
-            "sentryIntakePriority": "p2"}
+            "sentryIntakePriority": "p2", "appBinary": "App"}
 SHA = "0123456789abcdef0123456789abcdef01234567"
 GIT = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "Test",
        "GIT_AUTHOR_EMAIL": "test@example.invalid", "GIT_COMMITTER_NAME": "Test",
@@ -141,7 +141,7 @@ class InstallTests(AdopterTests):
         self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
         helpers = sorted(path.relative_to(self.adopter).as_posix()
                          for path in (self.adopter / ".agents/scripts/sentry-cli").glob("*.py"))
-        self.assertEqual(len(helpers), 6)
+        self.assertEqual(len(helpers), 7)
         for command in ("bin/sentry-intake", "bin/snissue", "bin/snfeedback", *helpers):
             self.assertIn("sage", self.run_command(command, "--help").stdout)
 

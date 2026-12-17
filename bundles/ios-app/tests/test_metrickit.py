@@ -1,0 +1,379 @@
+"""Run the ios-app bundle's MetricKit diagnostic summarizer in a fixture adopter.
+
+Each test runs the adopter's copy on synthetic diagnostics in both formats sentry-cocoa attaches, against the fake
+sentry command, which holds the app's debug files in its first Sentry project, and a fake atos. Never copy a real
+diagnostic into these fixtures: it holds a person's device metadata.
+"""
+
+import base64
+import json
+from pathlib import Path
+import sys
+import unittest
+import uuid
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fakes  # noqa: E402
+from test_sentry import ORG, AdopterTests, make_fake  # noqa: E402
+
+HELPER = ".agents/scripts/sentry-cli/summarize_metrickit_diagnostic.py"
+APP_UUID = "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D"
+APP_ID = APP_UUID.lower()
+KERNEL = "libsystem_kernel.dylib"
+ENDPOINT = f"projects/{ORG}/app-ios/files/dsyms/"
+DSYM = b"\xcf\xfa\xed\xfe synthetic dSYM"
+DEBUG_FILES = [{"id": "exe-1", "objectName": "App", "data": {"type": "exe", "features": ["symtab", "unwind"]}},
+               {"id": "../escape", "objectName": "App", "data": {"type": "dbg", "features": ["debug"]}},
+               {"id": "dsym-1", "objectName": "App",
+                "data": {"type": "dbg", "features": ["unwind", "symtab", "debug"]}}]
+FUNCTIONS = {"0x2000": "main (in App) (AppMain.swift:0)",
+             "0x4000": "FeedView.body.getter (in App) (FeedView.swift:42)"}
+# Device metadata that the summary must never print.
+DEVICE = {"appVersion": "9.9", "appBuildVersion": "99", "deviceType": "iPhone99,9",
+          "osVersion": "iPhone OS 99.0 (99A999)", "regionFormat": "ZZ", "platformArchitecture": "arm64e"}
+
+
+def binary_uuid(binary):
+    """A synthetic binary's UUID, in MetricKit's uppercase form."""
+    return APP_UUID if binary == "App" else str(uuid.uuid5(uuid.NAMESPACE_URL, binary)).upper()
+
+
+def frame(binary, offset, samples, *callees):
+    """One frame of a synthetic call stack tree, in the format Apple documents for MXCallStackTree."""
+    found = {"binaryUUID": binary_uuid(binary), "offsetIntoBinaryTextSegment": offset, "binaryName": binary,
+             "address": 0x1_0000_0000 + offset}
+    if samples is not None:
+        found["sampleCount"] = samples
+    if callees:
+        found["subFrames"] = list(callees)
+    return found
+
+
+def unnamed(stack, *binaries):
+    """A copy of a call stack whose frames in the binaries given name only their UUID, as MetricKit sometimes
+    sends an app's frames, and the kernel's."""
+    def copy(original):
+        kept = {key: value for key, value in original.items()
+                if key != "subFrames" and not (key == "binaryName" and value in binaries)}
+        if "subFrames" in original:
+            kept["subFrames"] = [copy(callee) for callee in original["subFrames"]]
+        return kept
+
+    attributed, roots = stack
+    return attributed, [copy(root) for root in roots]
+
+
+def payload_diagnostic(*stacks, per_thread=True, **metadata):
+    """One diagnostic's jsonRepresentation(), as sentry-cocoa attaches it before iOS 27."""
+    return {"diagnosticMetaData": {**DEVICE, **metadata},
+            "callStackTree": {"callStackPerThread": per_thread,
+                              "callStacks": [{"threadAttributed": attributed, "callStackRootFrames": roots}
+                                             for attributed, roots in stacks]}}
+
+
+def report(result, *stacks, per_thread=True, **measurements):
+    """One DiagnosticReport as sentry-cocoa attaches it on iOS 27: MetricKit's Codable form, with the result under
+    a key such as hangDiagnostic, frames without names, and binaryInfo naming them."""
+    names = {}
+
+    def convert(legacy):
+        names[legacy["binaryUUID"]] = legacy["binaryName"]
+        kept = {key: value for key, value in legacy.items() if key not in ("binaryName", "subFrames")}
+        return {**kept, "subFrames": [convert(callee) for callee in legacy.get("subFrames", [])]}
+
+    threads = [{"threadAttributed": attributed, "rootFrames": [convert(root) for root in roots]}
+               for attributed, roots in stacks]
+    environment = {"applicationVersion": DEVICE["appVersion"], "applicationBuildVersion": DEVICE["appBuildVersion"],
+                   "deviceType": DEVICE["deviceType"], "regionFormat": DEVICE["regionFormat"],
+                   "osVersion": {"platform": "iOS", "number": "99.0", "buildNumber": "99A999"},
+                   "platformArchitecture": "arm64e", "bundleIdentifier": "com.example.private"}
+    return {"version": "2.0.0", "timeRange": {"begin": 786_000_000, "end": 786_000_060}, "environment": environment,
+            result: {**measurements, "callStackTree": {
+                "callStackPerThread": per_thread, "callStackThreads": threads,
+                "binaryInfo": [{"uuid": identifier, "name": name} for identifier, name in names.items()]}}}
+
+
+# A hang's main thread: the app's main calls UIKit, which spends 70 samples in an app view, whose rendering calls
+# back into it for 10, and 30 waiting in the run loop.
+MAIN_THREAD = (True, [frame("dyld", 0x1000, 100, frame("App", 0x2000, 100, frame(
+    "UIKitCore", 0x3000, 100,
+    frame("App", 0x4000, 70, frame("SwiftUI", 0x5000, 70, frame("App", 0x6000, 60), frame("App", 0x4000, 10))),
+    frame("CoreFoundation", 0x7000, 30, frame(KERNEL, 0x8000, 25)))))])
+WAITING_THREAD = (False, [frame("libsystem_pthread.dylib", 0x100, 40, frame(KERNEL, 0x200, 40))])
+MAIN_SUMMARY = (
+    "  Thread 0, attributed: 100 samples, 9 frames\n"
+    "    Samples by binary, in its own frames and anywhere on the stack:\n"
+    "      App  70 own, 100 on the stack\n"
+    "      libsystem_kernel.dylib  25 own, 25 on the stack\n"
+    "      CoreFoundation  5 own, 30 on the stack\n"
+    "      UIKitCore  0 own, 100 on the stack\n"
+    "      dyld  0 own, 100 on the stack\n"
+    "      SwiftUI  0 own, 70 on the stack\n"
+    "    Heaviest path, outermost first, 6 frames:\n"
+    "        0  dyld  0x1000  100\n"
+    "        1  App  0x2000  100{main}\n"
+    "        2  UIKitCore  0x3000  100\n"
+    "        3  App  0x4000  70{body}\n"
+    "        4  SwiftUI  0x5000  70\n"
+    "        5  App  0x6000  60\n"
+    "    App frames, 3 offsets, most samples on the stack first:\n"
+    "      0x2000  100 on the stack, 0 own{main}\n"
+    "      0x4000  70 on the stack, 10 own{body}\n"
+    "      0x6000  60 on the stack, 60 own\n")
+SYMBOLS = {"main": "  main (AppMain.swift:0)", "body": "  FeedView.body.getter (FeedView.swift:42)"}
+OFFSETS_ONLY = {"main": "", "body": ""}
+WAITING_SUMMARY = (
+    ": 40 samples, 2 frames\n"
+    "    Samples by binary, in its own frames and anywhere on the stack:\n"
+    "      libsystem_kernel.dylib  40 own, 40 on the stack\n"
+    "      libsystem_pthread.dylib  0 own, 40 on the stack\n"
+    "    Heaviest path, outermost first, 2 frames:\n"
+    "        0  libsystem_pthread.dylib  0x100  40\n"
+    "        1  libsystem_kernel.dylib  0x200  40\n"
+    "    App frames: none\n")
+SYMBOLIZED = f"Symbols for App {APP_ID}: Sentry's debug file dsym-1, a dSYM; atos placed 2 of 3 offsets\n"
+
+
+class MetricKitTests(AdopterTests):
+    def setUp(self):
+        super().setUp()
+        make_fake(self.work / "bin", "atos", fakes.ATOS)
+        self.atos_state = self.work / "atos.json"
+        self.write_atos()
+        self.env["FAKE_ATOS"] = str(self.atos_state)
+
+    def write_atos(self, functions=FUNCTIONS):
+        self.atos_state.write_text(json.dumps({"binary": DSYM.hex(), "functions": functions}))
+
+    def lookup(self, files=DEBUG_FILES, api=None, raw=DSYM, **state):
+        """Have the app's Sentry project hold files for the app's UUID, each of which downloads as raw."""
+        self.write_sentry({"api": {f"{ENDPOINT}?debug_id={APP_ID}": files, **(api or {})},
+                           "raw": {f"{ENDPOINT}?id={record['id']}": base64.b64encode(raw).decode()
+                                   for record in files}, **state})
+
+    def reset(self):
+        for state in (self.sentry_state, self.atos_state):
+            state.with_name(state.name + ".calls").unlink(missing_ok=True)
+
+    def summarize(self, document, *args, name="MXDiagnosticPayload.json", env=None, code=0):
+        path = self.work / name
+        path.write_bytes(document if isinstance(document, bytes) else json.dumps(document).encode())
+        return self.run_command(HELPER, *args, str(path), env=env, code=code)
+
+    def edit_settings(self, **settings):
+        """Change the adopter's ios-app settings for this test, removing each given as None."""
+        path = self.adopter / ".project-starter.json"
+        original = path.read_text()
+        self.addCleanup(path.write_text, original)
+        manifest = json.loads(original)
+        manifest["bundles"]["ios-app"].update(settings)
+        manifest["bundles"]["ios-app"] = {key: value for key, value in manifest["bundles"]["ios-app"].items()
+                                          if value is not None}
+        path.write_text(json.dumps(manifest))
+
+    def test_both_formats_summarize_with_the_apps_symbols_or_offline(self):
+        for name, document in (
+                ("MXDiagnosticPayload.json", payload_diagnostic(MAIN_THREAD, WAITING_THREAD, hangDuration="9.9 sec")),
+                ("DiagnosticReport.json", report("hangDiagnostic", MAIN_THREAD, WAITING_THREAD,
+                                                 hangDuration={"value": 9.9, "unit": "s"}))):
+            with self.subTest(name):
+                self.reset()
+                self.lookup()
+                result = self.summarize(document, name=name)
+                body = "Diagnostic 1 of 1, hang: 2 call stacks, one per thread\n{}  Thread 1" + WAITING_SUMMARY
+                self.assertEqual(result.stdout, f"{name}: 1 diagnostic\n" + SYMBOLIZED
+                                 + body.format(MAIN_SUMMARY.format(**SYMBOLS)))
+                self.assertEqual(self.calls(self.sentry_state), [["api", f"{ENDPOINT}?debug_id={APP_ID}", "--json"],
+                                                                 ["api", f"{ENDPOINT}?id=dsym-1"]])
+                [atos] = self.calls(self.atos_state)
+                self.assertEqual((atos["args"][0], Path(atos["args"][1]).name, atos["args"][2:], atos["offsets"]),
+                                 ("-o", "App", ["-offset"], ["0x2000", "0x4000", "0x6000"]))
+                self.assertFalse(Path(atos["args"][1]).exists(), "the downloaded debug file outlived the run")
+                for value in (*DEVICE.values(), "9.9 sec", "99A999", "com.example.private"):
+                    self.assertNotIn(value, result.stdout)
+
+                self.reset()
+                offline = self.summarize(document, "--offline", name=name).stdout
+                self.assertEqual(offline, f"{name}: 1 diagnostic\nSymbols for App {APP_ID}: unavailable, not looked "
+                                 "up with --offline; showing offsets only\n"
+                                 + body.format(MAIN_SUMMARY.format(**OFFSETS_ONLY)))
+                self.assertEqual((self.calls(self.sentry_state), self.calls(self.atos_state)), ([], []))
+
+    def test_an_executable_symbolicates_and_an_address_from_atos_stays_unplaced(self):
+        # atos answers an offset that no named function covers with its address: alone, or, from an executable that
+        # marks where a nameless function starts, with its distance from that start.
+        for answer, files, source in (
+                ("0x0000000100006000 (in App)", DEBUG_FILES, "dsym-1, a dSYM"),
+                ("0x0000000100006000 (in App) + 24", [{"id": 7, "data": {"type": "exe", "features": ["symtab"]}}],
+                 "7, an executable with only its symbol table")):
+            with self.subTest(answer):
+                self.lookup(files)
+                self.write_atos({**FUNCTIONS, "0x6000": answer})
+                result = self.summarize(payload_diagnostic(MAIN_THREAD)).stdout
+                self.assertIn(f"Sentry's debug file {source}; atos placed 2 of 3 offsets\n", result)
+                self.assertIn(MAIN_SUMMARY.format(**SYMBOLS), result)
+                self.assertNotIn("0x0000000100006000", result)
+
+    def test_absent_symbols_show_offsets_and_say_why(self):
+        no_atos = self.work / "no-atos"
+        no_atos.mkdir()
+        for name in ("python3", "sentry"):
+            (no_atos / name).symlink_to(self.work / "bin" / name)
+        listing, download = f"{ENDPOINT}?debug_id={APP_ID}", f"{ENDPOINT}?id=dsym-1"
+        cases = (
+            ("Sentry holds no debug file for it", {"files": []}, None, 1),
+            ("Sentry holds no debug file for it", {"files": DEBUG_FILES[1:2]}, None, 1),
+            (f"{listing}: Sentry API returned HTTP 403", {"api_status": {listing: 403}}, None, 1),
+            (f"sentry api {listing} failed: synthetic failure for {listing}", {"api_fail": [listing]}, None, 1),
+            (f"sentry api {download} failed: synthetic failure for {download}", {"api_fail": [download]}, None, 2),
+            ("Sentry's debug file dsym-1 is not a Mach-O file", {"raw": b'{"'}, None, 2),
+            ("atos is not on PATH; it comes with Xcode", {}, {"PATH": str(no_atos)}, 0),
+        )
+        for reason, state, env, lookups in cases:
+            with self.subTest(reason):
+                self.reset()
+                self.lookup(**state)
+                result = self.summarize(payload_diagnostic(MAIN_THREAD), env=env).stdout
+                self.assertIn(f"Symbols for App {APP_ID}: unavailable, {reason}; showing offsets only\n", result)
+                self.assertIn(MAIN_SUMMARY.format(**OFFSETS_ONLY), result)
+                self.assertEqual((len(self.calls(self.sentry_state)), self.calls(self.atos_state)), (lookups, []))
+
+    def test_frames_that_name_only_a_uuid_are_the_apps_when_its_debug_files_say_so(self):
+        kernel = binary_uuid(KERNEL).lower()
+        modern = report("hangDiagnostic", MAIN_THREAD)
+        info = modern["hangDiagnostic"]["callStackTree"]["binaryInfo"]
+        info[:] = [entry for entry in info if entry["name"] not in ("App", KERNEL)]
+        for name, document, kind in (
+                ("MXDiagnosticPayload.json", payload_diagnostic(unnamed(MAIN_THREAD, "App", KERNEL)), "unknown kind"),
+                ("DiagnosticReport.json", modern, "hang")):
+            with self.subTest(name):
+                self.reset()
+                self.lookup(api={f"{ENDPOINT}?debug_id={kernel}": []})
+                result = self.summarize(document, name=name).stdout
+                self.assertEqual(result, (
+                    f"{name}: 1 diagnostic\n"
+                    f"Symbols for App {APP_ID}, named by Sentry's debug files since MetricKit named no binary: "
+                    "Sentry's debug file dsym-1, a dSYM; atos placed 2 of 3 offsets\n"
+                    "Frames that name only a binary UUID: 1, in binaries Sentry holds no App debug file for\n"
+                    f"Diagnostic 1 of 1, {kind}: 1 call stack, one per thread\n"
+                    + MAIN_SUMMARY.format(**SYMBOLS).replace(KERNEL, "(no binary)")))
+                self.assertCountEqual(self.calls(self.sentry_state), [
+                    ["api", f"{ENDPOINT}?debug_id={kernel}", "--json"],
+                    ["api", f"{ENDPOINT}?debug_id={APP_ID}", "--json"], ["api", f"{ENDPOINT}?id=dsym-1"]])
+                self.assertNotIn(kernel, result.lower())
+
+        # Debug files that name another binary leave the UUID unnamed.
+        self.reset()
+        self.lookup([{"id": "share-1", "objectName": "AppShare", "data": {"type": "dbg", "features": ["debug"]}}])
+        result = self.summarize(payload_diagnostic(unnamed(MAIN_THREAD, "App"))).stdout
+        self.assertIn("Symbols: no App frame has both a binary UUID and an offset.\n"
+                      "Frames that name only a binary UUID: 4, in binaries Sentry holds no App debug file for\n",
+                      result)
+        self.assertIn("      (no binary)  70 own, 100 on the stack\n", result)
+        self.assertEqual((len(self.calls(self.sentry_state)), self.calls(self.atos_state)), (1, []))
+
+        # A failed lookup, even one whose error repeats the request, counts the frames without naming their UUIDs.
+        for args, reason, lookups in (
+                (("--offline",), "not looked up with --offline", 0),
+                ((), f"sentry api {ENDPOINT}?debug_id=UUID failed: synthetic failure for {ENDPOINT}?debug_id=UUID", 2)):
+            with self.subTest(reason):
+                self.reset()
+                self.lookup(api_fail=["?debug_id="])
+                result = self.summarize(payload_diagnostic(unnamed(MAIN_THREAD, "App", KERNEL)), *args).stdout
+                self.assertIn("Symbols: no App frame has both a binary UUID and an offset.\n"
+                              f"Frames that name only a binary UUID: 5, unmatched, {reason}; "
+                              "App's frames may be among them\n", result)
+                self.assertIn("      (no binary)  95 own, 100 on the stack\n", result)
+                self.assertTrue(result.endswith("    App frames: none\n"), result)
+                self.assertEqual(len(self.calls(self.sentry_state)), lookups)
+                for binary in ("App", KERNEL):
+                    self.assertNotIn(binary_uuid(binary).lower(), result.lower())
+
+    def test_a_whole_payload_shows_each_diagnostic_and_names_a_frame_from_another(self):
+        self.lookup()
+        document = {"timeStampBegin": "2026-11-09 23:00:00", "timeStampEnd": "2026-11-10 23:00:00",
+                    "cpuExceptionDiagnostics": [payload_diagnostic(WAITING_THREAD, per_thread=False,
+                                                                   totalCPUTime="9 min")],
+                    "hangDiagnostics": [payload_diagnostic(MAIN_THREAD, hangDuration="9.9 sec"),
+                                        payload_diagnostic(unnamed(MAIN_THREAD, "App", KERNEL))]}
+        result = self.summarize(document).stdout
+        main = MAIN_SUMMARY.format(**SYMBOLS)
+        self.assertEqual(result, "MXDiagnosticPayload.json: 3 diagnostics\n" + SYMBOLIZED
+                         + "Diagnostic 1 of 3, hang: 1 call stack, one per thread\n" + main
+                         + "Diagnostic 2 of 3, hang: 1 call stack, one per thread\n" + main
+                         + "Diagnostic 3 of 3, CPU exception: 1 call stack, all threads together\n"
+                         + "  Call stack 0" + WAITING_SUMMARY)
+        self.assertEqual((len(self.calls(self.sentry_state)), len(self.calls(self.atos_state))), (2, 1))
+
+    def test_malformed_frames_are_counted_and_untrusted_names_neutralized(self):
+        document = payload_diagnostic((True, [frame("dyld", 0x1, 5, frame("Hostile\x1b[2J", 0x10, 5),
+                                                    frame("App", 0x20, None), "not a frame",
+                                                    {**frame("App", 0x30, 1), "subFrames": "bad"})]),
+                                      (False, []), WAITING_THREAD)
+        document["callStackTree"]["callStacks"][1] = "not a call stack"
+        result = self.summarize(document, "--offline").stdout
+        self.assertIn("Diagnostic 1 of 1, unknown kind: 3 call stacks, one per thread\n"
+                      "  Counted as 0 samples, frames without a sample count: 1\n"
+                      "  Skipped unreadable call stacks: 1\n"
+                      "  Skipped unreadable frames and their callees: 2\n"
+                      "  Thread 0, attributed: 5 samples, 3 frames\n", result)
+        self.assertIn("      Hostile [2J  5 own, 5 on the stack\n", result)
+        self.assertIn("      0x20  0 on the stack, 0 own\n", result)
+        self.assertIn("  Thread 2: 40 samples, 2 frames\n", result)
+        self.assertNotIn("0x30", result)
+
+        # iOS 27's report names its kind from its result, and its binaries in binaryInfo, which may lack one.
+        modern = report("memoryExceptionDiagnostic", (True, [frame("Hostile\x1b[2J", 0x10, 5)]),
+                        (False, [frame("Lost", 0x20, 3)]), per_thread=False)
+        info = modern["memoryExceptionDiagnostic"]["callStackTree"]["binaryInfo"]
+        info[:] = [entry for entry in info if entry["name"] != "Lost"] + ["not an entry", {"uuid": "bad", "name": "X"}]
+        result = self.summarize(modern, "--offline", name="DiagnosticReport.json").stdout
+        self.assertIn("Frames that name only a binary UUID: 1, unmatched, not looked up with --offline; "
+                      "App's frames may be among them\n"
+                      "Diagnostic 1 of 1, memoryException: 2 call stacks, all threads together\n", result)
+        self.assertIn("      Hostile [2J  5 own, 5 on the stack\n", result)
+        self.assertIn("      (no binary)  3 own, 3 on the stack\n", result)
+        self.assertEqual(self.calls(self.sentry_state), [])
+
+    def test_unreadable_files_and_settings_stop_clearly_before_any_lookup(self):
+        self.lookup()
+        for document, message in (
+                (b"not json", "is not readable JSON"),
+                (b"\x80\x81 not UTF-8", "is not readable JSON"),
+                (b"[" * 100_000, "is not readable JSON"),
+                ([], "holds no MetricKit diagnostic"),
+                ({"timeStampBegin": "2026-11-09 23:00:00"}, "holds no MetricKit diagnostic"),
+                ({"hangDiagnostics": "bad"}, "has a hangDiagnostics that is not a list"),
+                ({"hangDiagnostics": ["bad"]}, "has a diagnostic without a readable callStackTree"),
+                ({"callStackTree": {"callStacks": "bad"}}, "has a diagnostic without a readable callStackTree"),
+                ({"hangDiagnostic": {"callStackTree": {"callStackThreads": "bad"}}},
+                 "has a diagnostic without a readable callStackTree")):
+            with self.subTest(repr(document)[:40]):
+                result = self.summarize(document, code=1)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("no such diagnostic", self.run_command(HELPER, str(self.work / "missing.json"), code=2).stderr)
+        self.assertEqual((self.calls(self.sentry_state), self.calls(self.atos_state)), ([], []))
+
+        help_text = self.run_command(HELPER, "--help").stdout
+        for term in ("DiagnosticReport.json", "MXDiagnosticPayload.json", "appBinary", "sentryProjects",
+                     "<deduplicated_symbol>", "exits 1"):
+            self.assertIn(term, help_text)
+
+        # Without a Sentry project, the app's frames show their offsets.
+        self.edit_settings(sentryProjects=[], sentryLabels={})
+        self.assertIn(f"Symbols for App {APP_ID}: unavailable, sentryProjects lists no Sentry project; showing "
+                      "offsets only\n", self.summarize(payload_diagnostic(MAIN_THREAD)).stdout)
+        self.edit_settings(appBinary="ios/App")
+        self.assertIn("appBinary must be the app's executable name",
+                      self.summarize(payload_diagnostic(MAIN_THREAD), code=1).stderr)
+        self.edit_settings(appBinary=None)
+        self.assertIn("lacks the ios-app bundle's setting appBinary",
+                      self.summarize(payload_diagnostic(MAIN_THREAD), code=1).stderr)
+        self.assertEqual(self.calls(self.sentry_state), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

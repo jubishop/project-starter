@@ -3,6 +3,52 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.17.0 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle's Sentry helpers now include Screenr's MetricKit
+  diagnostic summarizer, `summarize_metrickit_diagnostic.py`, which reads the
+  app's binary from `appBinary` and its Sentry project from the first of
+  `sentryProjects`, so it adds no setting
+  ([issue #124](https://github.com/jubishop/project-starter/issues/124)).
+  Given the raw diagnostic a MetricKit event attaches, `DiagnosticReport.json`
+  or `MXDiagnosticPayload.json`, it prints each thread's samples by binary,
+  its heaviest path, and the app's frames, with the functions the app's dSYM
+  in Sentry names. `analyze-sentry-issue` now runs it for MetricKit hang,
+  CPU exception, and disk write exception events, and the
+  [design record](docs/template-design.md#ios-app-metrickit-summarizer--2026-12-16)
+  gives its choices. An adopter that doesn't enable `ios-app` receives only
+  the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The release
+changes no module in `bin/`, so no adopter's imports or script tests can
+change.
+
+When Screenr enables `ios-app`, as jubishop/screenr#897 plans, it deletes
+its own `.agents/scripts/sentry-cli/summarize_metrickit_diagnostic.py` and
+that helper's tests before syncing, rather than keeping them as 4.10.0's
+follow-up said, since sync refuses a new managed file where an unmanaged one
+sits. What it moves from `metrickit-diagnostics.md` into
+`docs/sentry-triage.md` keeps only Screenr's own knowledge, such as which of
+its builds attach the raw diagnostic, and leaves running the helper to the
+bundled skill.
+
+### Verified
+
+`bin/check` passed the 94 maintainer tests, `ios-app`'s 90, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1. The
+summarizer's tests sync the bundle into a fixture adopter and run its copy on
+synthetic `DiagnosticReport.json` and `MXDiagnosticPayload.json` diagnostics,
+offline and against a fake `sentry` that holds the app's debug files and a
+fake `atos`. Live, a fixture adopter's copy set to PodHaven's binary and
+Sentry project summarized a MetricKit crash diagnostic that PodHaven attached,
+found its dSYM in Sentry, and placed all 37 of its app frames' offsets with
+the real `atos`.
+
 ## 4.16.0 — 2026-12-16
 
 ### Synced

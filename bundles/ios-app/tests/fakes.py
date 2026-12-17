@@ -1,4 +1,4 @@
-"""Fake sentry, gh, and claude commands and a fake Sentry API for the ios-app bundle's Sentry tests.
+"""Fake sentry, gh, claude, and atos commands and a fake Sentry API for the ios-app bundle's Sentry tests.
 
 The commands keep their state in JSON files that the tests write and read, and append each call to a .calls file.
 Nothing here reaches the network.
@@ -40,6 +40,9 @@ if args[:2] == ["auth", "status"]:
     sys.exit(0 if state.get("auth", True) else 1)
 if args[0] == "api":
     endpoint = args[1]
+    # api_fail lists parts of endpoints whose requests fail, as the CLI does, naming the request.
+    if any(part in endpoint for part in state.get("api_fail", [])):
+        sys.exit("synthetic failure for " + endpoint)
     if "--json" not in args:
         sys.stdout.buffer.write(base64.b64decode(state["raw"][endpoint]))
         sys.exit(0)
@@ -157,6 +160,22 @@ CLAUDE = r'''
 import json, os, sys
 with open(os.environ["FAKE_CLAUDE"], "w") as stream:
     json.dump({"args": sys.argv[1:], "cwd": os.getcwd()}, stream)
+'''
+
+# Answers each offset on standard input with its function in the state's functions, or repeats it, as atos does with
+# one outside the binary, once -o names a file holding the state's binary.
+ATOS = r'''
+import json, os, sys
+state_path = os.environ["FAKE_ATOS"]
+state = json.load(open(state_path))
+offsets = sys.stdin.read().split()
+with open(state_path + ".calls", "a") as calls:
+    calls.write(json.dumps({"args": sys.argv[1:], "offsets": offsets}) + "\n")
+with open(sys.argv[sys.argv.index("-o") + 1], "rb") as stream:
+    if stream.read() != bytes.fromhex(state["binary"]):
+        sys.exit("atos: not the downloaded debug file")
+for offset in offsets:
+    print(state["functions"].get(offset, offset))
 '''
 
 

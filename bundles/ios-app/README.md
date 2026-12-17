@@ -40,12 +40,17 @@ and checks which output and source files Git then lists as untracked.
 
 The bundle syncs the daily Sentry intake workflow, `bin/snissue`,
 `bin/snfeedback`, the `analyze-sentry-issue` and `analyze-sentry-feedback`
-skills, and their helpers, which its `sentry*` settings configure. The
+skills, and their helpers, which its `sentry*` settings configure, with
+`appBinary` for the MetricKit diagnostic summarizer. The
 [helpers' README](files/.agents/scripts/sentry-cli/README.md) gives an
-adopter's setup, and the
-[design record](../../docs/template-design.md#ios-app-sentry-intake-and-triage--2026-12-16)
-gives its choices. [Its tests](tests/test_sentry.py) run an adopter's copies
-against fake `sentry`, `gh`, and `claude` commands and a fake Sentry API.
+adopter's setup, and the design records for the
+[intake and triage](../../docs/template-design.md#ios-app-sentry-intake-and-triage--2026-12-16)
+and the
+[summarizer](../../docs/template-design.md#ios-app-metrickit-summarizer--2026-12-16)
+give their choices. [Its tests](tests/test_sentry.py) run an adopter's copies
+against fake `sentry`, `gh`, and `claude` commands and a fake Sentry API, and
+[the summarizer's](tests/test_metrickit.py) add a fake `atos` and synthetic
+diagnostics in both formats sentry-cocoa attaches.
 
 ## AppTelemetry
 

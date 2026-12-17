@@ -101,6 +101,17 @@ imply that the full trace was analyzed. List an event's attachments with
 `download_event_attachments.py` before downloading any, and download only
 those that can affect the diagnosis.
 
+A MetricKit event, with the mechanism `mx_hang_diagnostic`,
+`mx_cpu_exception`, or `mx_disk_write_exception`, attaches iOS's raw
+diagnostic, `DiagnosticReport.json` or `MXDiagnosticPayload.json`, which
+keeps the whole call tree that Sentry cuts to 250 frames. Download it and
+summarize it with `summarize_metrickit_diagnostic.py`, which symbolicates the
+app's frames from its dSYM in Sentry. For a hang, read the main thread first,
+the one whose heaviest path starts in `dyld`, whichever thread MetricKit
+attributes. When the summary shows offsets alone, record the reason it gives,
+and never guess a function from an offset; when the event has no raw
+diagnostic, record that.
+
 Follow the failure into the project's other evidence, such as its logs,
 attachments, or a server's journal, as `docs/sentry-triage.md` describes.
 
