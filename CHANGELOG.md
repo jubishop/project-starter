@@ -25,7 +25,7 @@ managed module or script.
 
 ### Verified
 
-`bin/check` passed the 93 maintainer tests, `ios-app`'s 59, and
+`bin/check` passed the 93 maintainer tests, `ios-app`'s 61, and
 `vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
 `bundles/ios-app/tests/test-swift` passed the package's 11 tests, 12 runs, on
 an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3. Both new
