@@ -4,7 +4,8 @@
 Validate the guide, the starter's documents, the bundles as bin/sync reads them, and this repository's skills, check
 Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, and
 each bundle's tests, on the current platform. Outside GitHub Actions, a change to the knowledge tools also runs
-bin/smoke-qmd with this machine's real QMD. The check has no modes: it always runs everything.
+bin/smoke-qmd with this machine's real QMD, and a change to the ios-app bundle's Swift packages runs their tests in the
+iOS Simulator. The check has no modes: it always runs everything.
 """
 import ast
 import os
@@ -22,13 +23,16 @@ from _knowledge import git
 # The knowledge module, the commands and hooks that load it, its collections, and the smoke check that runs them.
 KNOWLEDGE_TOOLS = ("bin/smoke-qmd", "starter/.config/knowledge.json", "starter/bin",
                    ":(exclude)starter/bin/check", ":(exclude)starter/bin/_checks.py")
+# The ios-app bundle's Swift packages, their tests, and the command that runs those tests in the Simulator.
+SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
+SWIFT_PACKAGES = (SWIFT_TESTS, ":(glob)bundles/ios-app/**/*.swift", ":(glob)bundles/ios-app/**/Package.resolved")
 
 
-def knowledge_tools_changed():
-    """Return whether this checkout's own changes, committed or not, touch the knowledge tools."""
+def changed(paths):
+    """Return whether this checkout's own changes, committed or not, touch the paths."""
     base = change_base(root)
     since = [base] if base else []
-    return any(git(*command, "--", *KNOWLEDGE_TOOLS, root=root) for command in (
+    return any(git(*command, "--", *paths, root=root) for command in (
         ("diff", "--name-only", *since), ("diff", "--cached", "--name-only", *since),
         ("ls-files", "--others", "--exclude-standard")))
 
@@ -71,9 +75,14 @@ def main():
                        check=True)
     check_whitespace(root)
     # Only the Mac runs real QMD; hosted runners test the knowledge tools with fakes. See docs/qmd-maintenance.md.
-    if os.environ.get("GITHUB_ACTIONS") != "true" and knowledge_tools_changed():
+    if os.environ.get("GITHUB_ACTIONS") != "true" and changed(KNOWLEDGE_TOOLS):
         print("The knowledge tools changed, so bin/smoke-qmd checks them with this machine's QMD.", flush=True)
         subprocess.run([str(root / "bin/smoke-qmd"), "--strict-diagnostics"], check=True)
+    # Only the Mac has Xcode's iOS Simulator; hosted runners skip the Swift package tests. See docs/releases.md#bundles.
+    if os.environ.get("GITHUB_ACTIONS") != "true" and changed(SWIFT_PACKAGES):
+        print("The ios-app bundle's Swift packages changed, so " + SWIFT_TESTS + " tests them in the Simulator.",
+              flush=True)
+        subprocess.run([str(root / SWIFT_TESTS)], check=True)
     print("Guide, starter, and bundle checks passed on " + sys.platform + ".")
     return 0
 

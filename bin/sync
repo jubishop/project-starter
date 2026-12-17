@@ -90,11 +90,14 @@ def release(ref):
         files[relative] = (data, executable)
 
     if ref == WORKTREE:
-        paths = sorted((ROOT / "starter").rglob("*")) + [ROOT / source for source in EXTRAS.values()]
-        paths += sorted((ROOT / BUNDLES).rglob("*")) if (ROOT / BUNDLES).is_dir() else []
-        for path in paths:
-            if path.is_file() and not {"__pycache__", ".cache"} & set(path.parts) and path.name != ".DS_Store":
-                add(path.relative_to(ROOT).as_posix(), path.read_bytes(), os.access(path, os.X_OK))
+        # What committing this checkout would release: tracked files, and untracked ones no ignore rule covers, which
+        # leaves out caches and build output, such as Xcode's in a bundle's Swift package.
+        listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "starter", BUNDLES,
+                     *EXTRAS.values()).stdout.decode().split("\0")
+        for source in sorted(set(listed) - {""}):
+            path = ROOT / source
+            if path.is_file():
+                add(source, path.read_bytes(), os.access(path, os.X_OK))
         return "worktree", files, checked_bundles(raw, files)
     sources = ["starter", *EXTRAS.values()]
     sources += [BUNDLES] if git("cat-file", "-e", ref + ":" + BUNDLES, check=False).returncode == 0 else []

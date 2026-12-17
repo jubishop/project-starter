@@ -3,6 +3,44 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.11.0 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle now carries `AppTelemetry`, a Swift package that
+  starts and configures Sentry for an iOS app, at `Packages/AppTelemetry`
+  ([issue #119](https://github.com/jubishop/project-starter/issues/119)). It
+  starts Sentry only in release builds; names the release
+  `bundleID@version+build`, with the build as its dist and the commit as the
+  `git-commit-hash` tag; enables MetricKit; sends user feedback; scrubs
+  personal data and URL queries from what Sentry sends; by default drops the
+  App Hang tracker's events for hangs the app recovered from; and takes the
+  app's attachments, event processing, and other options through hooks. It
+  pins `sentry-cocoa` exactly at 9.37.0. Its README records how it
+  reconciles PodHaven's and Screenr's Sentry setups. Its `Package.swift` and
+  sources are production files, and its tests stay here, where
+  `bundles/ios-app/tests/test-swift` runs them for iOS in the Simulator. An
+  adopter that enables no bundle syncs as before.
+
+### Manual follow-up
+
+None. No adopter enables `ios-app` yet, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Groceries adopts the
+package in [groceries#15](https://github.com/jubishop/groceries/issues/15).
+The release changes no managed module or script.
+
+### Verified
+
+`bin/check` passed 94 tests on macOS 27.0.1 with Python 3.15.3 and Git
+2.56.1, and `bundles/ios-app/tests/test-swift` passed the package's 8 tests,
+9 runs, on an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3, in
+about 40 seconds on a warm build. Without the package's `beforeSend` and its
+environment stamp on logs, five of those runs failed. A new sync test syncs the real
+bundle into a fixture adopter. For this repository's own checks,
+`bin/sync --ref WORKTREE` now reads the files Git would commit, leaving out
+ignored build output such as Xcode's, and `bin/check` runs the Swift package
+tests outside GitHub Actions when a change touches them.
+
 ## 4.10.0 — 2026-12-16
 
 ### Synced

@@ -1,7 +1,7 @@
 # ios-app bundle
 
-Shared tooling for iOS apps built with Xcode and Swift packages. An adopter
-enables it with `bin/sync --bundle ios-app`, as
+Shared tooling and Swift code for iOS apps built with Xcode and Swift
+packages. An adopter enables it with `bin/sync --bundle ios-app`, as
 [bundles](../../docs/releases.md#bundles) describes. This page records the
 bundle's choices for its maintainers; sync doesn't install it.
 
@@ -39,3 +39,12 @@ adopter's setup, and the
 [design record](../../docs/template-design.md#ios-app-sentry-intake-and-triage--2026-12-16)
 gives its choices. [Its tests](tests/test_sentry.py) run an adopter's copies
 against fake `sentry`, `gh`, and `claude` commands and a fake Sentry API.
+
+## AppTelemetry
+
+`files/Packages/AppTelemetry` syncs to `Packages/AppTelemetry`, and its
+[README](files/Packages/AppTelemetry/README.md), which syncs with it, records
+its choices. `bundle.json` marks its `Package.swift` and sources as production
+files. [`tests/test-swift`](tests/test-swift) runs its tests, in
+`tests/AppTelemetryTests`, for iOS in the Simulator, as
+[validation](../../docs/validation.md#swift-package-tests) describes.

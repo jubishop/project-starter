@@ -1,0 +1,270 @@
+import AppTelemetry
+import Foundation
+import Sentry
+import Testing
+
+// Telemetry starts the global Sentry SDK, so these run one at a time, each closing it as it ends.
+@MainActor @Suite(.serialized)
+struct TelemetryTests {
+  private struct Failure: Error {}
+
+  private let capture = SentryEnvelopeCapture()
+
+  private func start(
+    _ environment: TelemetryEnvironment = .release("production"),
+    userID: String? = nil,
+    hangReporting: HangReporting = .fatalOnly,
+    attachments: @escaping @Sendable () -> [Sentry.Attachment] = { [] },
+    processEvent: @escaping @Sendable (Event) -> Event? = { $0 },
+    configureOptions: @escaping @Sendable (Options) -> Void = { _ in }
+  ) -> Telemetry {
+    let capture = capture
+    return Telemetry.start(
+      TelemetryConfiguration(
+        dsn: capture.dsn,
+        bundleID: "com.example.App",
+        version: "1.2",
+        build: "34",
+        gitCommit: "0123abc",
+        environment: environment,
+        userID: userID,
+        hangReporting: hangReporting
+      ),
+      hooks: TelemetryHooks(
+        attachments: attachments,
+        processEvent: processEvent,
+        configureOptions: { options in
+          capture.configure(options)
+          configureOptions(options)
+        }
+      )
+    )
+  }
+
+  // An event of the App Hang tracker's, as it captures one.
+  private static func hangEvent(_ type: String) -> Event {
+    let exception = Exception(value: "App hanging for at least 2000 ms.", type: type)
+    exception.mechanism = Mechanism(type: "AppHang")
+    let event = Event(level: .error)
+    event.exceptions = [exception]
+    return event
+  }
+
+  private static func tags(_ json: [String: Any]) -> [String: String] {
+    json["tags"] as? [String: String] ?? [:]
+  }
+
+  @Test func developmentBuildsLeaveSentryStoppedAndSendNothing() throws {
+    defer { capture.close() }
+    let telemetry = start(.development, userID: "user-7f3a")
+
+    telemetry.setUser(id: "user-8b1c")
+    telemetry.setEnvironment("testflight")
+    SentrySDK.capture(error: Failure())
+
+    #expect(!telemetry.isReporting)
+    #expect(!SentrySDK.isEnabled)
+    #expect(telemetry.sendFeedback("It froze") == .unavailable)
+    #expect(try capture.items().isEmpty)
+  }
+
+  @Test func releaseBuildsNameTheBuildAndItsCommitAndEnableMetricKit() async throws {
+    defer { capture.close() }
+    let telemetry = start(.release("testflight"))
+
+    SentrySDK.capture(error: Failure())
+
+    #expect(telemetry.isReporting)
+    let json = try #require(try await capture.items(ofType: "event").only).json
+    #expect(json["release"] as? String == "com.example.App@1.2+34")
+    #expect(json["dist"] as? String == "34")
+    #expect(json["environment"] as? String == "testflight")
+    #expect(Self.tags(json)["git-commit-hash"] == "0123abc")
+    #expect(json["user"] == nil)
+    let integrations = (json["sdk"] as? [String: Any])?["integrations"] as? [String] ?? []
+    #expect(integrations.contains("MetricKit"), "Integrations: \(integrations)")
+  }
+
+  @Test func sendsOnlyTheOpaqueUserIDAndNoPersonalData() async throws {
+    defer { capture.close() }
+    let telemetry = start(userID: "user-7f3a")
+    // Data that must never leave the device, planted where Sentry would otherwise send it.
+    SentrySDK.configureScope { scope in
+      let user = User(userId: "user-7f3a")
+      user.email = "alice@example.com"
+      user.username = "alice"
+      user.name = "Alice Smith"
+      user.ipAddress = "203.0.113.7"
+      scope.setUser(user)
+      scope.setContext(value: ["name": "Alice's iPhone", "model": "iPhone18,1"], key: "device")
+    }
+    let crumb = Breadcrumb(level: .info, category: "http")
+    crumb.setData(value: "https://api.example.com/search?q=dune#top", key: "url")
+    crumb.setData(value: "q=dune", key: "http.query")
+    crumb.message = "Loaded https://api.example.com/feed?token=s3cret"
+    SentrySDK.addBreadcrumb(crumb)
+    let event = Event(level: .error)
+    event.message = SentryMessage(formatted: "Feed failed")
+    event.serverName = "alices-mac"
+    let request = SentryRequest()
+    request.url = "https://alice:pa55word@api.example.com/feeds/7?token=s3cret#part"
+    request.method = "GET"
+    request.headers = ["Authorization": "Bearer s3cret"]
+    request.cookies = "session=s3cret"
+    request.queryString = "token=s3cret"
+    event.request = request
+    let exception = Exception(
+      value: "Could not load https://api.example.com/feeds/7?token=s3cret",
+      type: "FeedError"
+    )
+    event.exceptions = [exception]
+    SentrySDK.capture(event: event)
+
+    let json = try #require(try await capture.items(ofType: "event").only).json
+    #expect(json["user"] as? [String: String] == ["id": "user-7f3a"])
+    let sentRequest = json["request"] as? [String: Any]
+    #expect(sentRequest?["url"] as? String == "https://api.example.com/feeds/7")
+    #expect(sentRequest?["method"] as? String == "GET")
+    let crumbs = json["breadcrumbs"] as? [[String: Any]] ?? []
+    let urls = crumbs.compactMap { ($0["data"] as? [String: Any])?["url"] as? String }
+    #expect(urls.contains("https://api.example.com/search"))
+    #expect(crumbs.contains { $0["message"] as? String == "Loaded https://api.example.com/feed" })
+    let text = String(decoding: try JSONSerialization.data(withJSONObject: json), as: UTF8.self)
+    for leak in [
+      "alice@example.com", "Alice", "203.0.113.7", "ip_address", "alices-mac", "s3cret", "pa55word",
+      "dune", "#top", "#part",
+    ] {
+      #expect(!text.contains(leak), "The event contains \(leak).")
+    }
+
+    telemetry.setUser(id: nil)
+    SentrySDK.capture(error: Failure())
+    let events = try await capture.items(ofType: "event", count: 2).map { try $0.json }
+    #expect(events.last?["user"] == nil)
+  }
+
+  @Test func environmentChangesReachEventsAndLogs() async throws {
+    defer { capture.close() }
+    let telemetry = start(.release("deployed"))
+
+    telemetry.setEnvironment("testflight")
+    SentrySDK.capture(error: Failure())
+    SentrySDK.logger.warn("Refresh failed", attributes: ["user.email": "alice@example.com"])
+
+    let event = try #require(try await capture.items(ofType: "event").only).json
+    #expect(event["environment"] as? String == "testflight")
+    let log = try #require(try await capture.items(ofType: "log").only)
+    let entries = try #require(try log.json["items"] as? [[String: Any]])
+    let attributes = try #require(entries.only?["attributes"] as? [String: [String: Any]])
+    #expect(attributes["sentry.environment"]?["value"] as? String == "testflight")
+    #expect(!log.text.contains("alice@example.com"))
+  }
+
+  @Test(arguments: [HangReporting.fatalOnly, .all])
+  func hangReportingDecidesWhichTrackerEventsGoOut(_ policy: HangReporting) async throws {
+    defer { capture.close() }
+    _ = start(hangReporting: policy)
+
+    SentrySDK.capture(event: Self.hangEvent("App Hang Fully Blocked"))
+    SentrySDK.capture(event: Self.hangEvent("App Hang Non Fully Blocked"))
+    SentrySDK.capture(event: Self.hangEvent("Fatal App Hang Fully Blocked"))
+
+    let expected =
+      policy == .all
+      ? ["App Hang Fully Blocked", "App Hang Non Fully Blocked", "Fatal App Hang Fully Blocked"]
+      : ["Fatal App Hang Fully Blocked"]
+    let events = try await capture.items(ofType: "event", count: expected.count)
+    let types = try events.compactMap {
+      ((try $0.json["exception"] as? [String: Any])?["values"] as? [[String: Any]])?.first?["type"]
+        as? String
+    }
+    #expect(types.sorted() == expected)
+  }
+
+  @Test func hooksAttachFilesToEachEventAndProcessItBeforeTheScrub() async throws {
+    defer { capture.close() }
+    _ = start(
+      attachments: {
+        [Sentry.Attachment(data: Data("{\"line\":1}\n".utf8), filename: "recent-log.ndjson")]
+      },
+      processEvent: { event in
+        guard event.message?.formatted != "Drop me" else { return nil }
+        event.tags = (event.tags ?? [:]).merging(["processed": "yes"]) { $1 }
+        let user = User(userId: "user-7f3a")
+        user.email = "alice@example.com"
+        event.user = user
+        return event
+      }
+    )
+
+    let dropped = Event(level: .error)
+    dropped.message = SentryMessage(formatted: "Drop me")
+    SentrySDK.capture(event: dropped)
+    SentrySDK.capture(error: Failure())
+
+    let items = try await capture.items { $0.contains { $0.type == "event" } }
+    let event = try #require(items.filter { $0.type == "event" }.only)
+    let json = try event.json
+    #expect(Self.tags(json)["processed"] == "yes")
+    #expect(json["user"] as? [String: String] == ["id": "user-7f3a"])
+    #expect(!event.text.contains("Drop me"))
+    #expect(items.filter { $0.type == "attachment" }.map(\.filename) == ["recent-log.ndjson"])
+  }
+
+  @Test func feedbackGoesOutWithItsAttachments() async throws {
+    defer { capture.close() }
+    let telemetry = start(userID: "user-7f3a")
+
+    let result = telemetry.sendFeedback(
+      "The list froze",
+      email: "alice@example.com",
+      attachments: [
+        Sentry.Attachment(
+          data: Data([0xFF, 0xD8]),
+          filename: "screenshot.jpg",
+          contentType: "image/jpeg"
+        )
+      ]
+    )
+
+    #expect(result == .queued)
+    let items = try await capture.items { $0.contains { $0.type == "feedback" } }
+    let feedback = try #require(items.filter { $0.type == "feedback" }.only).json
+    let contexts = feedback["contexts"] as? [String: Any]
+    let form = contexts?["feedback"] as? [String: Any]
+    #expect(form?["message"] as? String == "The list froze")
+    #expect(form?["contact_email"] as? String == "alice@example.com")
+    #expect(items.filter { $0.type == "attachment" }.map(\.filename) == ["screenshot.jpg"])
+  }
+
+  @Test func appOptionsSetTracingWhileSpansKeepNoQueries() async throws {
+    defer { capture.close() }
+    _ = start(configureOptions: { options in
+      options.tracesSampleRate = 1
+      options.sendDefaultPii = true
+    })
+
+    let transaction = SentrySDK.startTransaction(name: "Load feed", operation: "ui.load")
+    let span = transaction.startChild(
+      operation: "http.client",
+      description: "GET https://api.example.com/feeds?token=s3cret"
+    )
+    span.setData(value: "https://api.example.com/feeds?token=s3cret", key: "url")
+    span.setData(value: "token=s3cret", key: "http.query")
+    span.finish()
+    transaction.finish()
+    SentrySDK.capture(error: Failure())
+
+    let sent = try #require(try await capture.items(ofType: "transaction").only)
+    let spans = try #require(try sent.json["spans"] as? [[String: Any]])
+    #expect(spans.first?["description"] as? String == "GET https://api.example.com/feeds")
+    #expect(!sent.text.contains("s3cret"))
+    let event = try #require(try await capture.items(ofType: "event").only).json
+    #expect((event["user"] as? [String: Any])?["ip_address"] == nil)
+  }
+}
+
+extension Collection {
+  // The only element, or nil when there are none or several.
+  fileprivate var only: Element? { count == 1 ? first : nil }
+}

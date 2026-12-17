@@ -150,6 +150,27 @@ actionlint validates both maintained and copyable workflows; it is a
 maintainer dependency. QMD and direnv are simulated in automated tests, which
 do not establish real-QMD compatibility on a CI runner.
 
+## Swift package tests
+
+The `ios-app` bundle's Swift packages keep their tests in
+`bundles/ios-app/tests`, which never syncs. `bundles/ios-app/tests/test-swift`
+runs them for iOS in the Simulator, on a Simulator of its own named
+"Project Starter Swift tests". It keeps its build and last results in
+`.cache/swift` and removes the resolved packages after each run, since
+sentry-cocoa's binary artifacts take over 3 GB. Outside
+GitHub Actions, `bin/check` runs it when a change touches the bundle's Swift
+files or that command; hosted runners skip it, since their Xcode and iOS
+runtime can lag the Mac's.
+
+The AppTelemetry tests start the global Sentry SDK through the package and
+read the envelopes it would send from a local `URLSession`. They cover a
+development build that starts nothing, the release, dist, environment, and
+commit tag, MetricKit, the user and URL scrub, environment changes in events
+and logs, both hang policies, the hooks, feedback, and tracing set through
+the options hook. In the sync suite, the real bundle syncs the package into a
+fixture adopter, its manifest and sources as production code, and removing
+the bundle removes it.
+
 ## Current real-QMD commands
 
 The [QMD maintenance guide](qmd-maintenance.md) records the current runtime,

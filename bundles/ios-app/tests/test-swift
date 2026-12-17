@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Usage: bundles/ios-app/tests/test-swift [-h | --help]
+
+Run the tests of each Swift package the ios-app bundle syncs, for iOS in the Simulator. Each test package beside this
+script, named for its folder, depends on the package it tests by path. The tests run on a Simulator of their own, named
+"Project Starter Swift tests" on the newest iOS runtime, created when missing. The build and the last run's results
+stay in .cache/swift in this checkout, and the resolved packages are removed after each run. Needs Xcode with an iOS
+Simulator runtime.
+"""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+CACHE = HERE.parents[2] / ".cache/swift"
+SIMULATOR = "Project Starter Swift tests"
+
+
+def simctl(*args):
+    return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True).stdout
+
+
+def simulator():
+    """Return the UDID of this script's Simulator on the newest iOS runtime, creating it when missing."""
+    runtimes = [runtime for runtime in json.loads(simctl("list", "-j", "runtimes", "available"))["runtimes"]
+                if runtime["platform"] == "iOS"]
+    if not runtimes:
+        raise RuntimeError("Install an iOS Simulator runtime, such as with xcodebuild -downloadPlatform iOS.")
+    runtime = max(runtimes, key=lambda runtime: [int(part) for part in runtime["version"].split(".")])
+    devices = json.loads(simctl("list", "-j", "devices", "available"))["devices"].get(runtime["identifier"], [])
+    for device in devices:
+        if device["name"] == SIMULATOR:
+            return device["udid"]
+    iphones = [kind["identifier"] for kind in runtime["supportedDeviceTypes"] if kind["productFamily"] == "iPhone"]
+    if not iphones:
+        raise RuntimeError(runtime["name"] + " supports no iPhone.")
+    return simctl("create", SIMULATOR, iphones[0], runtime["identifier"]).strip()
+
+
+def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if sys.argv[1:]:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    destination = "platform=iOS Simulator,id=" + simulator()
+    packages = sorted(path.parent for path in HERE.glob("*/Package.swift"))
+    try:
+        for package in packages:
+            results = CACHE / "results" / (package.name + ".xcresult")
+            # Each run's logs and results replace the last run's, so the cache holds one build.
+            shutil.rmtree(CACHE / "DerivedData/Logs", ignore_errors=True)
+            shutil.rmtree(results, ignore_errors=True)
+            print("Testing " + package.name + " for iOS in the Simulator.", flush=True)
+            subprocess.run(["xcodebuild", "test", "-quiet", "-scheme", package.name + "-Package",
+                            "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
+                            "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
+                            "-resultBundlePath", str(results)], cwd=package, check=True)
+    finally:
+        # sentry-cocoa's binary artifacts take over 3 GB once resolved; SwiftPM's own cache restores them next run.
+        shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
+    print("Swift package tests passed for iOS in the Simulator: " + ", ".join(p.name for p in packages) + ".")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        print(getattr(error, "stderr", None) or error, file=sys.stderr)
+        sys.exit(1)

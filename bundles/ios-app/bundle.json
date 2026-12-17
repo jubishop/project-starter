@@ -1,10 +1,11 @@
 {
-  "description": "Shared tooling for iOS apps built with Xcode and Swift packages: build output ignores and Sentry intake and triage",
+  "description": "Shared tooling and Swift code for iOS apps built with Xcode and Swift packages: build output ignores, Sentry intake and triage, and the AppTelemetry package",
   "settings": {
     "sentryOrg": "The Sentry organization's slug",
     "sentryProjects": "The slugs of the Sentry projects the app and its services report to, the app's first; [] until there is one",
     "sentryLabels": "Each Sentry project's labels for its intake issues beyond the kind and priority, such as {\"app-ios\": [\"area: ios\"]}; {} for none",
     "sentryIntakePriority": "The priority label each Sentry intake issue starts at, such as p2"
   },
+  "production": ["Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources/*"],
   "gitignore": [".build/", ".swiftpm/", "xcuserdata/"]
 }

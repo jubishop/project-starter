@@ -89,7 +89,8 @@ class SyncTests(unittest.TestCase):
         """Copy this checkout, without its bundles, which sample bundles replace, into a disposable source repository
         that can be tagged."""
         source = self.base / "starter source"
-        shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".cache", "__pycache__", "bundles"))
+        skipped = shutil.ignore_patterns(".git", ".cache", "__pycache__", ".build", ".swiftpm", "bundles")
+        shutil.copytree(ROOT, source, ignore=skipped)
         self.run_command("git", "init", "-b", "main", cwd=source)
         self.commit(source, "Release")
         self.run_command("git", "tag", "v2.0.0", cwd=source)
@@ -597,6 +598,36 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(snapshot(repo), before)
         removed = self.sync("--remove-bundle", "service", str(repo), source=source).stdout
         self.assertIn("  removed: bin/service-address, ops/service.conf\n  production: ops/service.conf\n", removed)
+        self.assertNotIn("bundles", self.manifest(repo))
+
+    def test_the_ios_app_bundle_syncs_its_telemetry_package_as_production_code(self):
+        package = ROOT / "bundles/ios-app/files/Packages/AppTelemetry"
+        # The package's files as sync reads this checkout: tracked, or untracked and not ignored.
+        files = self.run_command("git", "ls-files", "--cached", "--others", "--exclude-standard",
+                                 cwd=package).stdout.splitlines()
+        self.assertIn("Package.swift", files)
+        self.assertRegex((package / "Package.swift").read_text(),
+                         r'\.package\(url: "https://github\.com/getsentry/sentry-cocoa\.git", exact: "\d+\.\d+\.\d+"\)')
+        repo = self.target()
+
+        adopted = self.sync("--init", "--bundle", "ios-app", "--ref", "WORKTREE", str(repo)).stdout
+        manifest = self.manifest(repo)
+        self.assertIn("ios-app", manifest["bundles"])
+        for relative in files:
+            synced = repo / "Packages/AppTelemetry" / relative
+            self.assertEqual(synced.read_bytes(), (package / relative).read_bytes(), relative)
+            self.assertEqual(manifest["managed"]["Packages/AppTelemetry/" + relative], digest(synced), relative)
+        # What builds into the app is production code; the package's README is not.
+        built = {"Packages/AppTelemetry/" + relative for relative in files
+                 if relative == "Package.swift" or relative.startswith("Sources/")}
+        self.assertEqual({path for path in manifest["production"] if path.startswith("Packages/AppTelemetry/")}, built)
+        self.assertIn("production: Packages/AppTelemetry/Package.swift", adopted)
+        self.check_documents(repo)
+        self.commit(repo, "Adopt with the ios-app bundle")
+
+        removed = self.sync("--remove-bundle", "ios-app", "--ref", "WORKTREE", str(repo)).stdout
+        self.assertIn("production: Packages/AppTelemetry/Package.swift", removed)
+        self.assertFalse((repo / "Packages").exists())
         self.assertNotIn("bundles", self.manifest(repo))
 
     def test_sync_warns_when_a_public_github_adopter_lacks_secret_scanning(self):
