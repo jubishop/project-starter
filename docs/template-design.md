@@ -1503,6 +1503,50 @@ and later apps share one deployment instead of copying Screenr's
 - The bundle's [README](../bundles/vps-service/README.md) records the rest
   for its maintainers.
 
+### ios-app Swift checks and second-Mac lane — 2026-12-16
+
+The `ios-app` bundle also carries the Swift format and build checks and the
+second-Mac test lane that PodHaven's `bin/test-all` and Screenr's
+`bin/check-ios` each built in their own way
+([issue #118](https://github.com/jubishop/project-starter/issues/118)). Its
+[README](../bundles/ios-app/README.md#swift-checks-and-the-second-mac-lane)
+gives the commands, settings, and an adopter's wiring; these choices shaped
+them:
+
+- Settings are named for the whole bundle, so the release commands share
+  `project` and `scheme`. `testPlan` is required, so Screenr adds a test
+  plan, and `destinations` takes only `iPhone`, `iPad`, and `My Mac`, the
+  three the apps test on. Beyond the issue's list, `checkedPaths` names the
+  files a pass covers, which Screenr had hard-coded, and `testLane` names
+  the lane, which each app's lane script had hard-coded.
+- A pass is keyed by the commit's checked files, `.swift-format`, and the
+  settings the check reads, for the selected Xcode, and the macOS version
+  when a destination is My Mac. Unlike Screenr's records, the key leaves out
+  the bundle's own scripts, so a sync that changes only them keeps every
+  adopter's pass; the bundle's tests stand in for rechecking each app.
+- Every phase of a check fails on any warning or skipped test, with no list
+  of approved warnings, so PodHaven's approved Sentry deprecations end with
+  its migration. Package tests must run at least one test.
+- Validation slots and the My Mac test lock are Mac-wide, shared by every
+  `ios-app` adopter in `~/.cache/ios-app/`, since adopters share the Mac's
+  cores and its one My Mac. The slots keep PodHaven's fair ticket queue and
+  default of two; the checkout lock and step supervisor are Screenr's.
+- The lane keeps both apps' design: home-infra's lane lock helper on the
+  second Mac, a probe for its desktop session, Xcode, and macOS, a pushed
+  mirror, a heartbeat, streamed output, and evidence copied back. A check
+  waits for whichever of the lane and a slot here frees first, as both did.
+  The mirror moves to `~/Library/Caches/ios-app-lanes/`, and a new lane
+  needs home-infra's helper to list it, as its own measurements decide.
+- Each app's phases that only it needs, such as PodHaven's timing phases,
+  macro pin check, Sentry probe builds, argument coverage, and signing
+  renewal, and Screenr's settled Simulator templates, parallel clones,
+  reruns of failures from outside the tests, Simulator relay, and shared
+  package cache, stay in that app. Its migration,
+  [jubishop/podhaven#1264](https://github.com/jubishop/podhaven/issues/1264)
+  or [jubishop/screenr#897](https://github.com/jubishop/screenr/issues/897),
+  keeps them through its own `bin/check-application` or moves one here as a
+  setting where it would help every app.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

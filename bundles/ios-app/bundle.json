@@ -1,10 +1,19 @@
 {
-  "description": "Shared tooling and Swift code for iOS apps built with Xcode and Swift packages: build output ignores, Sentry intake and triage, and the AppTelemetry package",
+  "description": "Shared tooling and Swift code for iOS apps built with Xcode and Swift packages: build output ignores, Swift checks with a second-Mac test lane, Sentry intake and triage, and the AppTelemetry package",
   "settings": {
     "sentryOrg": "The Sentry organization's slug",
     "sentryProjects": "The slugs of the Sentry projects the app and its services report to, the app's first; [] until there is one",
     "sentryLabels": "Each Sentry project's labels for its intake issues beyond the kind and priority, such as {\"app-ios\": [\"area: ios\"]}; {} for none",
-    "sentryIntakePriority": "The priority label each Sentry intake issue starts at, such as p2"
+    "sentryIntakePriority": "The priority label each Sentry intake issue starts at, such as p2",
+    "project": "The Xcode project's path from the repository root, such as ios/App.xcodeproj",
+    "scheme": "The app's shared Xcode scheme, such as App",
+    "testPlan": "The scheme's test plan that bin/check-ios runs, such as App",
+    "destinations": "Where bin/check-ios runs the test plan: a list of iPhone, iPad, or My Mac, such as [\"iPhone\"]",
+    "packageTests": "Swift package folders whose tests bin/check-ios runs with swift test on the Mac, such as [\"ios/AppKit\"], or []",
+    "lintRoots": "Folders whose Swift files bin/format-swift formats and checks, such as [\"ios\"]",
+    "checkedPaths": "Git pathspecs of the files a bin/check-ios pass covers and bin/pre-push-ios gates, such as [\"ios\", \":(exclude,glob)ios/*.md\"]",
+    "testHostConfig": "The Git config key that names a second Mac's SSH destination for bin/check-ios, such as app.testHost; the value stays out of the repository",
+    "testLane": "This repository's lane in home-infra's lane lock helper on the second Mac, such as app"
   },
   "production": ["Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources/*"],
   "gitignore": [".build/", ".swiftpm/", "xcuserdata/", "/Packages/AppTelemetry/Package.resolved"]

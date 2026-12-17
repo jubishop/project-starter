@@ -3,6 +3,72 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.13.0 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle now also carries the Swift checks and second-Mac
+  test lane that PodHaven and Screenr each built
+  ([issue #118](https://github.com/jubishop/project-starter/issues/118)):
+  `.swift-format`; `bin/format-swift`; `bin/check-swift-results`, which
+  fails a result bundle on any warning, skipped test, or runtime
+  diagnostic; `bin/check-ios`, which checks format, package tests, a Release
+  build, and the test plan on each destination and records a pass for the
+  checked files; `bin/pre-push-ios`, the push gate on those records; and
+  their modules, `bin/_ios_app.py`, `bin/_ios_slots.py`, `bin/_ios_step.py`,
+  `bin/_ios_lane.py`, and `bin/_ios_lane_host.py`. New settings, `project`,
+  `scheme`, `testPlan`, `destinations`, `packageTests`, `lintRoots`,
+  `checkedPaths`, `testHostConfig`, and `testLane`, configure them, and the
+  bundle's [README](bundles/ios-app/README.md#swift-checks-and-the-second-mac-lane)
+  gives an adopter's wiring. Xcode's output goes under `.build/xcode/`, and
+  the [design record](docs/template-design.md#ios-app-swift-checks-and-second-mac-lane--2026-12-16)
+  gives what the bundle took from each app. An adopter that doesn't enable
+  `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The managed
+modules the foundation installs are unchanged, and the new `bin/` files
+reach only an adopter that enables the bundle, so no adopter's imports or
+script tests can change.
+
+An adopter that enables `ios-app` for its checks, as jubishop/podhaven#1264,
+jubishop/screenr#897, and jubishop/groceries#15 plan:
+
+- Records the settings, adding a test plan to its scheme if it has none, as
+  Screenr must.
+- Deletes its own copies of the bundle's paths before syncing, since sync
+  refuses a new managed file where an unmanaged one sits: PodHaven's
+  `.swift-format` and `bin/check-swift-results`; Screenr's `bin/check-ios`,
+  `bin/format-swift`, `bin/_ios_lane.py`, `bin/_ios_lane_host.py`, and
+  `bin/_ios_step.py`; and Groceries' `bin/format-swift`. Screenr and
+  Groceries also delete `ios/.swift-format`, which would otherwise override
+  the bundle's rules in their editors, and each app deletes what the bundle
+  replaces, such as PodHaven's `bin/test-all` and `bin/lint-swift-format`,
+  keeping in its own `bin/check-application` the phases only it needs, which
+  the design record lists.
+- Runs `bin/pre-push-ios` from `bin/pre-push-application` and
+  `bin/check-ios --reuse` from `bin/check-application`, and runs
+  `bin/check --full`, since its tests may run the scripts it replaces.
+- Uses the second Mac only once home-infra's lane lock helper lists its
+  `testLane`; until then its checks run here, saying so. After its first
+  check there, it deletes its old lane mirror on the second Mac, which
+  moves to `~/Library/Caches/ios-app-lanes/<testLane>/`.
+
+### Verified
+
+`bin/check` passed the 93 maintainer tests and the bundle's 56 on macOS
+27.0.1 with Python 3.15.3 and Git 2.56.1, and the bundle's tests passed on
+Linux under Python 3.12. Its new tests sync it into a fixture adopter
+and run each command against fake `xcodebuild`, `xcrun`, `swift`,
+`sw_vers`, and `caffeinate`, and, for the lane, a fake `ssh`, lane lock
+helper, `sudo`, and `launchctl` that run the host's side, which also parses
+under Python 3.9's grammar: a full check, its records, reuse and
+verification, each kind of warning, skip, and runtime diagnostic, a stuck
+step, Simulator cleanup, the slots and locks, the push gate, and the lane's
+pass, failure, refusals, busy and unknown lanes, and lost connection.
+
 ## 4.12.0 — 2026-12-16
 
 ### Synced

@@ -1,0 +1,280 @@
+"""Exercise bin/check-ios and bin/check-swift-results in a fixture adopter with fake Xcode, Swift, and Simulator
+tools."""
+
+import json
+import os
+import unittest
+
+from ios_fixture import RUNTIMES, Fixture
+
+CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus",
+               "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
+
+
+class CheckIOSTests(Fixture):
+    def test_checks_format_packages_a_release_build_and_tests_on_its_own_simulator_then_records_the_pass(self):
+        result = self.check(check=0)
+        self.assertIn("iOS checks passed with no warnings", result.stdout)
+        steps = self.steps()
+        self.assertEqual(steps[:7], CHECK_STEPS)
+        self.assertEqual([step for step in steps if step.startswith(("simctl", "xcodebuild test"))],
+                         ["simctl list", "simctl list", "simctl list", "simctl create", "simctl bootstatus",
+                          "simctl spawn", "xcodebuild test", "simctl list", "simctl shutdown", "simctl delete"])
+        (run,) = self.runs()
+        lint = self.events("xcrun")[0]
+        self.assertEqual(lint[1:7], ["swift-format", "lint", "--strict", "--parallel", "--configuration",
+                                     ".swift-format"])
+        self.assertEqual(lint[7:], ["ios/App/App.swift", "ios/AppKit/Package.swift",
+                                    "ios/AppKit/Sources/AppKit/Kit.swift"])
+        (swift,) = self.events("swift")
+        self.assertEqual(swift[1:], ["test", "--package-path", "ios/AppKit", "--scratch-path",
+                                     str(self.repo / ".build/xcode/packages/ios-AppKit")])
+        build, test = (event for event in self.events("xcodebuild") if event[-1] in ("build", "test"))
+        derived = ["-derivedDataPath", str(self.repo / ".build/xcode/DerivedData")]
+        self.assertEqual(build[1:], ["-hideShellScriptEnvironment", "-project", "ios/App.xcodeproj", "-scheme", "App",
+                                     *derived, "-skipMacroValidation", "-configuration", "Release", "-destination",
+                                     "generic/platform=iOS Simulator", "-resultBundlePath",
+                                     str(run / "Release.xcresult"), "build"])
+        (created,) = [event for event in self.events("xcrun") if event[1:3] == ["simctl", "create"]]
+        self.assertRegex(created[3], r"ios-app-check-app-\d+$")
+        self.assertEqual(created[4:], ["iphone-18-pro", "runtime-27-0"])
+        udid = next(event for event in self.events("xcrun") if event[1:3] == ["simctl", "bootstatus"])[3]
+        self.assertEqual(test[test.index("-testPlan"):], ["-testPlan", "App", "-destination",
+                                                          f"platform=iOS Simulator,id={udid}",
+                                                          "-collect-test-diagnostics", "never", "-resultBundlePath",
+                                                          str(run / "Tests-iPhone.xcresult"), "test"])
+        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        report = json.loads((run / "run.json").read_text())
+        self.assertEqual(report["result"], "passed")
+        self.assertEqual(report["revision"], self.git("rev-parse", "HEAD"))
+        self.assertEqual(list(report["phases"]), ["swift format", "package tests ios/AppKit", "release build",
+                                                  "tests on iPhone"])
+        self.assertTrue((run / "Tests-iPhone.validation/problems.json").is_file())
+        (record,) = self.records()
+        self.assertEqual((record["toolchain"], record["commit"], record["evidence"], record["host"]),
+                         ("Xcode 27.0 Build version 27A266a", self.git("rev-parse", "HEAD"), str(run), None))
+        self.assertIn(f"Check evidence: {run}\n", result.stdout)
+
+        # A reuse, a verification, and a release's --revision accept the recorded pass without running anything.
+        self.clear_events()
+        for args in (["--reuse"], ["--verify"], ["--verify", "--revision", "HEAD"], ["--reuse", "--revision", "HEAD"]):
+            self.assertIn("already passed for these checked files", self.check(*args, check=0).stdout)
+        self.assertNotIn("xcodebuild build", self.steps())
+
+    def test_a_change_outside_the_checked_files_keeps_the_pass_and_one_inside_needs_a_new_one(self):
+        self.check(check=0)
+        self.write("ios/README.md", "# App, documented\n")
+        self.write("docs/notes.md", "Notes\n")
+        self.commit("Document the app")
+        self.check("--verify", check=0)
+        self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
+        failed = self.check("--verify", check=1)
+        self.assertIn("checked files differ from HEAD", failed.stderr)
+        self.commit("Name the app")
+        self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
+        self.check(check=0)
+        # Settings the check doesn't read, such as the Sentry ones and the lane's, keep the pass once committed.
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"].update(sentryIntakePriority="p1", testLane="other")
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        self.assertIn("checked files differ from HEAD", self.check("--verify", check=1).stderr)
+        self.commit("Raise the intake priority")
+        self.check("--verify", check=0)
+        manifest["bundles"]["ios-app"]["destinations"] = ["iPhone", "iPad"]
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        self.commit("Test on the iPad too")
+        self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
+
+    def test_an_uncommitted_change_runs_the_check_but_records_no_pass(self):
+        self.write("ios/App/New.swift", "struct New {}\n")
+        result = self.check(check=0)
+        self.assertIn("This pass is not recorded", result.stdout)
+        self.assertEqual(self.records(), [])
+        self.assertIn("ios/App/New.swift", self.events("xcrun")[0])
+
+    def test_a_revision_must_be_the_checkout_head(self):
+        first = self.git("rev-parse", "HEAD")
+        self.write("README.md", "# Fixture, renamed\n")
+        self.commit("Rename the fixture")
+        self.assertIn("The checkout is not at", self.check("--verify", "--revision", first, check=1).stderr)
+        self.assertIn("names no commit", self.check("--verify", "--revision", "nowhere", check=1).stderr)
+        self.assertIn("--revision needs --reuse or --verify", self.check("--revision", first, check=2).stderr)
+
+    def test_output_that_is_not_utf_8_passes_into_the_log(self):
+        self.check(check=0, FAKE_OUTPUT_test="Command line invocation:\nApp log: caf\udce9\n** TEST SUCCEEDED **")
+        self.assertIn("App log: caf\ufffd", (self.runs()[0] / "tests-iPhone.log").read_text())
+
+    def test_keeps_the_newest_three_runs(self):
+        runs = self.repo / ".build/xcode/check"
+        for name in ("20261214-090000-a", "20261215-090000-b", "20261216-090000-c"):
+            (runs / name).mkdir(parents=True)
+        (runs / "notes").mkdir()
+        self.check(check=0)
+        names = [path.name for path in self.runs()]
+        self.assertEqual(len(names), 4)
+        self.assertLessEqual({"20261215-090000-b", "20261216-090000-c", "notes"}, set(names))
+
+    def test_fails_on_a_build_log_warning_and_still_deletes_its_simulator(self):
+        warning = "/tmp/App.swift:3:7: warning: initialization of 'x' was never used"
+        result = self.check(check=1, FAKE_OUTPUT_test=f"Command line invocation:\n{warning}\n** TEST SUCCEEDED **")
+        self.assertIn(f"build log: {warning}", result.stderr)
+        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        self.assertEqual(self.records(), [])
+        self.assertEqual(json.loads((self.runs()[0] / "run.json").read_text())["result"], "failed")
+
+    def test_fails_on_a_package_test_warning_skip_or_empty_run_before_building(self):
+        cases = {"reported 1 warning(s)": "Sources/Kit.swift:1:1: warning: unused\nExecuted 3 tests, with 0 failures",
+                 "no test ran": "Executed 0 tests, with 0 failures (0 unexpected) in 0.001 seconds",
+                 "skipped tests": "Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected)"}
+        for problem, output in cases.items():
+            with self.subTest(problem):
+                self.clear_events()
+                self.assertIn(problem, self.check(check=1, FAKE_OUTPUT_SWIFT=output).stderr)
+                self.assertNotIn("xcodebuild build", self.steps())
+        self.check(check=0, FAKE_OUTPUT_SWIFT="\x1b[1m✔\x1b[0m Test run with 2 tests in 1 suite passed after 0.1 s.")
+
+    def test_fails_on_a_format_difference_before_building(self):
+        lint = "ios/App/App.swift:1:1: warning: [Indentation] replace leading whitespace with 2 spaces"
+        result = self.check(check=1, FAKE_OUTPUT_LINT=f"{lint}\n{lint}", FAKE_STATUS_LINT="1")
+        self.assertIn("1 difference(s) from .swift-format", result.stderr)
+        self.assertNotIn("swift", self.steps())
+
+    def test_a_failed_release_build_stops_before_the_tests(self):
+        result = self.check(check=1, FAKE_STATUS_build="65", FAKE_OUTPUT_build="error: no such module 'Kit'")
+        self.assertIn("Release build failed with status 65", result.stderr)
+        self.assertNotIn("xcodebuild test", self.steps())
+
+    def test_stops_a_step_that_prints_nothing_for_its_quiet_limit_and_deletes_its_simulator(self):
+        result = self.check(check=1, FAKE_HOLD_test=str(self.base / "never"), IOS_APP_CHECK_QUIET_MINUTES="0.02")
+        self.assertIn("Tests on iPhone: stopped after 0.02 minutes without output", result.stderr)
+        pid = int((self.base / "never.started").read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+
+    def test_deletes_the_simulators_of_checks_that_ended_and_keeps_those_of_running_ones(self):
+        ended, running = "ios-app-check-other-999999", f"ios-app-check-other-{os.getpid()}"
+        (self.base / "simulators.json").write_text(json.dumps({
+            "default": {"runtime-27-0": [{"name": ended, "udid": "ENDED", "state": "Booted"},
+                                         {"name": running, "udid": "RUNNING", "state": "Booted"},
+                                         {"name": "Someone's iPhone", "udid": "OTHER", "state": "Shutdown"}]},
+            "testing": {"runtime-27-0": [{"name": f"Clone 1 of {ended}", "udid": "CLONE", "state": "Booted"}]}}))
+        result = self.check(check=0)
+        self.assertIn(f"Deleted Simulator {ended} (ENDED)", result.stdout)
+        self.assertIn(f"Deleted Simulator Clone 1 of {ended} (CLONE)", result.stdout)
+        self.assertEqual([device["udid"] for device in self.simulators()["default"]["runtime-27-0"]],
+                         ["RUNNING", "OTHER"])
+
+    def test_fails_without_an_ios_runtime(self):
+        runtimes = {"runtimes": [runtime for runtime in RUNTIMES["runtimes"] if not runtime["isAvailable"]]}
+        self.assertIn("No iOS Simulator runtime", self.check(check=1, FAKE_RUNTIMES=json.dumps(runtimes)).stderr)
+
+    def test_stops_while_xcode_first_launch_is_pending(self):
+        result = self.check(check=1, FAKE_FIRST_LAUNCH_STATUS="1")
+        self.assertIn("sudo xcodebuild -runFirstLaunch", result.stderr)
+        self.assertNotIn("swift-format lint", self.steps())
+
+    def test_names_each_missing_or_wrong_setting(self):
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        settings = manifest["bundles"]["ios-app"]
+        del settings["testPlan"]
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest))
+        self.assertIn("lacks the ios-app bundle's setting testPlan", self.check(check=1).stderr)
+        settings.update(testPlan="App", destinations=["iPhone", "Apple TV"], testLane="App Lane")
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest))
+        stderr = self.check(check=1).stderr
+        self.assertIn("destinations must be a list of iPhone, iPad, My Mac", stderr)
+        self.assertIn("testLane must be a lane name", stderr)
+
+
+class CheckSwiftResultsTests(Fixture):
+    """bin/check-swift-results on its own, reading a result bundle that the fake xcresulttool serves."""
+
+    def results(self, *options, build=None, summary=None, tests=None, output="The test host started\n",
+                log="** TEST SUCCEEDED **\n"):
+        bundle, build_log = self.base / "Tests.xcresult", self.base / "tests.log"
+        bundle.mkdir(exist_ok=True)
+        build_log.write_text(log)
+        (bundle / "build.json").write_text(json.dumps(build or {"errorCount": 0, "warningCount": 0,
+                                                                "analyzerWarningCount": 0}))
+        (bundle / "summary.json").write_text(json.dumps(summary or {"result": "Passed", "passedTests": 5,
+                                                                    "failedTests": 0, "skippedTests": 0}))
+        (bundle / "tests.json").write_text(json.dumps(tests or {"testNodes": []}))
+        (bundle / "output.txt").write_text(output)
+        return self.run_command(str(self.repo / "bin/check-swift-results"), str(bundle), "--build-log",
+                                str(build_log), *options, check=False)
+
+    def test_passes_a_clean_test_run_and_keeps_what_it_read_beside_the_bundle(self):
+        result = self.results()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Tests.xcresult: 5 tests passed with no warnings, skips, or runtime diagnostics", result.stdout)
+        validation = self.base / "Tests.validation"
+        self.assertEqual(sorted(path.name for path in validation.iterdir()),
+                         ["build.json", "diagnostics", "problems.json", "summary.json", "tests.json"])
+        self.assertEqual(json.loads((validation / "problems.json").read_text()), [])
+
+    def test_fails_on_warnings_errors_failures_skips_and_runtime_diagnostics(self):
+        runtime_warning = {"testNodes": [{"nodeType": "Test Case", "nodeIdentifier": "AppTests/testList()",
+                                          "children": [{"nodeType": "Runtime Warning",
+                                                        "name": "Publishing changes from background threads"}]}]}
+        cases = {
+            "the result bundle counts warningCount 2": {
+                "build": {"errorCount": 0, "warningCount": 2, "analyzerWarningCount": 0}},
+            "the result bundle counts analyzerWarningCount missing": {"build": {"errorCount": 0, "warningCount": 0}},
+            "1 test(s) were skipped": {
+                "summary": {"result": "Passed", "passedTests": 4, "failedTests": 0, "skippedTests": 1}},
+            "the test result is Failed with 1 failed test(s)": {
+                "summary": {"result": "Failed", "passedTests": 4, "failedTests": 1, "skippedTests": 0}},
+            "no test passed": {"summary": {"result": "Passed", "passedTests": 0, "failedTests": 0, "skippedTests": 0}},
+            "Main Thread Checker: UI API called on a background thread": {
+                "output": "Main Thread Checker: UI API called on a background thread\n"},
+            "runtime warning in AppTests/testList(): Publishing changes from background threads": {
+                "tests": runtime_warning},
+            "build log: App.swift:3:7: warning: variable 'x' was never used": {
+                "log": "App.swift:3:7: warning: variable 'x' was never used\n"},
+            "the build log is missing or empty": {"log": ""},
+        }
+        for problem, values in cases.items():
+            with self.subTest(problem):
+                result = self.results(**values)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(problem, result.stderr)
+                self.assertIn(problem, json.loads((self.base / "Tests.validation/problems.json").read_text())[0])
+
+    def test_a_build_only_bundle_needs_only_a_clean_build_and_the_app_intents_notice_is_no_warning(self):
+        notice = ("2026-10-13 16:01:06.345 appintentsmetadataprocessor[47552:59012224] warning: Metadata extraction "
+                  "skipped, no AppIntents.framework dependency found")
+        result = self.results("--build-only", summary={"result": "Failed"}, log=f"{notice}\n** BUILD SUCCEEDED **\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Tests.xcresult: the build passed with no warnings", result.stdout)
+        self.assertNotIn("summary", [event[3] for event in self.events("xcrun") if event[2] == "get"])
+
+    def test_names_the_build_log_when_the_bundle_is_missing(self):
+        log = self.base / "tests.log"
+        log.write_text("error: Unable to boot the Simulator.\n")
+        missing = self.run_command(str(self.repo / "bin/check-swift-results"), str(self.base / "Missing.xcresult"),
+                                   "--build-log", str(log), check=False)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn(f"Missing.xcresult is missing; see {log}", missing.stderr)
+
+
+class MyMacTests(Fixture):
+    settings = {**Fixture.settings, "destinations": ["My Mac"], "packageTests": []}
+
+    def test_tests_on_my_mac_under_its_lock_with_the_display_awake_and_records_the_macos_version(self):
+        self.check(check=0)
+        test = next(event for event in self.events("xcodebuild") if event[-1] == "test")
+        self.assertEqual(test[test.index("-destination") + 1], "platform=macOS,name=My Mac")
+        (caffeinate,) = self.events("caffeinate")
+        self.assertEqual(caffeinate[1:4], ["-d", "-u", "-w"])
+        self.assertNotIn("simctl create", self.steps())
+        self.assertNotIn("swift", self.steps())
+        (record,) = self.records()
+        self.assertEqual(record["toolchain"], "Xcode 27.0 Build version 27A266a; macOS 27.0")
+        self.check("--verify", check=0)
+        self.assertIn("No bin/check-ios pass", self.check("--verify", check=1, FAKE_MACOS="27.1").stderr)
+        self.assertEqual((self.home / ".cache/ios-app/my-mac-tests.lock").read_text(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

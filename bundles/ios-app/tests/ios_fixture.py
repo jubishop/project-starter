@@ -1,0 +1,311 @@
+"""A fixture adopter that enables the ios-app bundle, with fake Xcode, Swift, and Simulator tools first on PATH.
+
+Each fake tool appends its name and arguments, as JSON, to the file FAKE_EVENTS names, then acts as the variables
+below say. xcodebuild writes into the result bundle it names the build results, test summary, test tree, and test
+output that xcrun xcresulttool later reads back, and simctl keeps its Simulators in the JSON file FAKE_SIMULATORS
+names.
+"""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+SETTINGS = {"project": "ios/App.xcodeproj", "scheme": "App", "testPlan": "App", "destinations": ["iPhone"],
+            "packageTests": ["ios/AppKit"], "lintRoots": ["ios"], "checkedPaths": ["ios", ":(exclude,glob)ios/*.md"],
+            "testHostConfig": "app.testHost", "testLane": "app"}
+XCODE = "Xcode 27.0\nBuild version 27A266a"
+RUNTIMES = {"runtimes": [
+    {"platform": "iOS", "isAvailable": True, "version": "26.4", "name": "iOS 26.4", "identifier": "runtime-26-4",
+     "supportedDeviceTypes": [{"name": "iPhone 17", "productFamily": "iPhone", "identifier": "iphone-17"}]},
+    {"platform": "iOS", "isAvailable": True, "version": "27.0", "name": "iOS 27.0", "identifier": "runtime-27-0",
+     "supportedDeviceTypes": [{"name": "iPad Pro", "productFamily": "iPad", "identifier": "ipad-pro"},
+                              {"name": "iPhone 18", "productFamily": "iPhone", "identifier": "iphone-18"},
+                              {"name": "iPhone 18 Pro", "productFamily": "iPhone", "identifier": "iphone-18-pro"}]},
+    {"platform": "iOS", "isAvailable": False, "version": "28.0", "name": "iOS 28.0", "identifier": "runtime-28-0",
+     "supportedDeviceTypes": []}]}
+APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n", "ios/App/App.swift": "struct App {}\n",
+             "ios/AppKit/Package.swift": "// package\n", "ios/AppKit/Sources/AppKit/Kit.swift": "struct Kit {}\n",
+             "ios/README.md": "# App\n", "README.md": "# Fixture\n"}
+FAKE = r'''
+import json, os, sys, time, uuid
+from pathlib import Path
+tool, args = Path(sys.argv[0]).name, sys.argv[1:]
+with open(os.environ["FAKE_EVENTS"], "a") as stream:
+    stream.write(json.dumps([tool, *args]) + "\n")
+
+
+def setting(name, default=""):
+    return os.environ.get("FAKE_" + name, default)
+
+
+def hold(name):
+    # Run, as a long step does, until the test makes the file FAKE_HOLD_<name> names, once this wrote .started beside
+    # it; a test that never makes it leaves this to its time limit.
+    release = setting("HOLD_" + name)
+    if release:
+        Path(release + ".started").write_text(str(os.getpid()))
+        deadline = time.monotonic() + 60
+        while not os.path.exists(release) and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+
+def option(name):
+    return args[args.index(name) + 1]
+
+
+def finish(name, output):
+    # As bytes, so a test can send output that isn't UTF-8, as an app's logs can be.
+    sys.stdout.flush()
+    sys.stdout.buffer.write(os.fsencode(setting("OUTPUT_" + name, output)) + b"\n")
+    sys.stdout.buffer.flush()
+    sys.exit(int(setting("STATUS_" + name, "0")))
+
+
+def simulators():
+    path = Path(setting("SIMULATORS"))
+    return json.loads(path.read_text()) if path.is_file() else {"default": {}}
+
+
+def save(state):
+    Path(setting("SIMULATORS")).write_text(json.dumps(state))
+
+
+if tool == "xcodebuild":
+    if args == ["-version"]:
+        print(setting("XCODE", "Xcode 27.0\nBuild version 27A266a"))
+    elif args == ["-checkFirstLaunchStatus"]:
+        sys.exit(int(setting("FIRST_LAUNCH_STATUS", "0")))
+    else:
+        action = args[-1]
+        hold(action)
+        bundle = Path(option("-resultBundlePath"))
+        bundle.mkdir(parents=True)
+        counts = {"errorCount": 0, "warningCount": 0, "analyzerWarningCount": 0}
+        (bundle / "build.json").write_text(setting("BUILD_RESULTS", json.dumps(counts)))
+        if action == "test":
+            summary = {"result": "Passed", "passedTests": 5, "failedTests": 0, "skippedTests": 0}
+            (bundle / "summary.json").write_text(setting("SUMMARY", json.dumps(summary)))
+            (bundle / "tests.json").write_text(setting("TESTS", '{"testNodes": []}'))
+            (bundle / "output.txt").write_text(setting("TEST_OUTPUT", "The test host started\n"))
+        finish(action, "Command line invocation:\n** " + action.upper() + " SUCCEEDED **")
+elif tool == "xcrun" and args[0] == "swift-format":
+    finish("LINT", "")
+elif tool == "xcrun" and args[0] == "xcresulttool":
+    bundle = Path(option("--path"))
+    if args[1] == "export":
+        output = Path(option("--output-path")) / "Run" / "StandardOutputAndStandardError-App.txt"
+        output.parent.mkdir(parents=True)
+        output.write_text((bundle / "output.txt").read_text())
+    else:
+        name = "build" if args[2] == "build-results" else args[3]
+        print((bundle / (name + ".json")).read_text())
+elif tool == "xcrun" and args[0] == "simctl":
+    rest = args[1:]
+    device_set = "default"
+    if rest[0] == "--set":
+        device_set, rest = rest[1], rest[2:]
+    state = simulators()
+    if device_set not in state:
+        print("Provided set path does not exist", file=sys.stderr)
+        sys.exit(1)
+    devices = state[device_set]
+    command = rest[0]
+    if command == "list" and rest[-1] == "runtimes":
+        print(setting("RUNTIMES"))
+    elif command == "list":
+        print(json.dumps({"devices": devices}))
+    elif command == "create":
+        udid = str(uuid.uuid4()).upper()
+        devices.setdefault(rest[3], []).append({"name": rest[1], "udid": udid, "state": "Shutdown",
+                                                "deviceTypeIdentifier": rest[2]})
+        save(state)
+        print(udid)
+    elif command in ("bootstatus", "shutdown", "delete", "spawn"):
+        udid = rest[1]
+        found = [device for listed in devices.values() for device in listed if device["udid"] == udid]
+        if not found:
+            print("Invalid device: " + udid, file=sys.stderr)
+            sys.exit(1)
+        if command == "delete":
+            for listed in devices.values():
+                listed[:] = [device for device in listed if device["udid"] != udid]
+        elif command == "bootstatus":
+            found[0]["state"] = "Booted"
+            hold("boot")
+            print("Device already booted, nothing to do.")
+        elif command == "shutdown":
+            found[0]["state"] = "Shutdown"
+        save(state)
+elif tool == "swift":
+    if args == ["--version"]:
+        print("swift-driver version: 1.0 Apple Swift version 6.4")
+    else:
+        finish("SWIFT", "Test Suite 'All tests' passed\nExecuted 3 tests, with 0 failures (0 unexpected)")
+elif tool == "sw_vers":
+    print(setting("MACOS", "27.0"))
+elif tool == "caffeinate":
+    pid = int(option("-w"))
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            break
+        time.sleep(0.05)
+else:
+    sys.exit("unexpected fake tool call: " + tool + " " + " ".join(args))
+'''
+TOOLS = ("xcodebuild", "xcrun", "swift", "sw_vers", "caffeinate")
+
+
+def write_tool(folder, name, body):
+    path = folder / name
+    path.write_text(f"#!{sys.executable}\n{body}")
+    path.chmod(0o755)
+    return path
+
+
+class Fixture(unittest.TestCase):
+    """A fixture adopter at self.repo, committed with SETTINGS, whose commands run with fakes in self.env."""
+
+    settings = SETTINGS
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="ios-app ")
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name).resolve()
+        self.repo, self.home, self.tools = self.base / "app", self.base / "home", self.base / "tools"
+        for folder in (self.repo, self.home, self.tools):
+            folder.mkdir()
+        for name in TOOLS:
+            write_tool(self.tools, name, FAKE)
+        (self.tools / "python3").symlink_to(sys.executable)
+        self.events_file = self.base / "events.jsonl"
+        gitconfig = self.base / "gitconfig"
+        gitconfig.write_text("[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n"
+                             "[init]\n\tdefaultBranch = main\n")
+        self.env = {key: value for key, value in os.environ.items()
+                    if not key.startswith(("GIT_", "FAKE_", "IOS_APP_")) and key != "SDKROOT"}
+        self.env.update(HOME=str(self.home), PATH=os.pathsep.join([str(self.tools), "/usr/bin", "/bin"]),
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(gitconfig), PYTHONDONTWRITEBYTECODE="1",
+                        FAKE_EVENTS=str(self.events_file), FAKE_RUNTIMES=json.dumps(RUNTIMES),
+                        FAKE_SIMULATORS=str(self.base / "simulators.json"),
+                        IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2")
+        self.git("init", "--quiet")
+        self.sync("--init", "--bundle", "ios-app")
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"] = dict(self.settings)
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        for relative, text in APP_FILES.items():
+            self.write(relative, text)
+        self.prepare()
+        self.commit("Adopt the ios-app bundle")
+
+    def prepare(self):
+        """Change the fixture before its first commit."""
+
+    def run_command(self, *args, check=True, input=None, env=None, cwd=None):
+        result = subprocess.run(args, cwd=cwd or self.repo, env={**self.env, **(env or {})}, text=True,
+                                capture_output=True, input=input, timeout=120)
+        if check:
+            self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
+        return result
+
+    def git(self, *args):
+        return self.run_command("git", *args).stdout.strip()
+
+    def sync(self, *args):
+        return self.run_command(str(ROOT / "bin/sync"), "--ref", "WORKTREE", *args, str(self.repo))
+
+    def write(self, relative, text):
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def commit(self, message):
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--message", message)
+        return self.git("rev-parse", "HEAD")
+
+    def check(self, *args, check=None, **env):
+        """Run bin/check-ios with these FAKE_ and other variables, asserting its exit status when check is given."""
+        result = self.run_command(str(self.repo / "bin/check-ios"), *args, check=False, env=env)
+        if check is not None:
+            self.assertEqual(result.returncode, check, (result.stdout, result.stderr))
+        return result
+
+    def events(self, tool=None, path=None):
+        path = path or self.events_file
+        if not path.exists():
+            return []
+        events = [json.loads(line) for line in path.read_text().splitlines()]
+        return [event for event in events if tool is None or event[0] == tool]
+
+    def clear_events(self):
+        self.events_file.unlink(missing_ok=True)
+
+    def steps(self, path=None):
+        """Name each step the fakes saw, or those that recorded to path: a tool and its first word, or xcodebuild's
+        action."""
+        named = []
+        for tool, *args in self.events(path=path):
+            if tool == "xcodebuild":
+                named.append("xcodebuild " + (args[-1] if args[-1] in ("build", "test") else args[0]))
+            elif tool == "xcrun":
+                if args[1:2] == ["--set"]:
+                    args = [args[0], *args[3:]]
+                named.append(" ".join(args[:2]) if args[0] in ("simctl", "xcresulttool", "swift-format") else args[0])
+            else:
+                named.append(tool)
+        return named
+
+    def runs(self):
+        folder = self.repo / ".build/xcode/check"
+        return sorted(path for path in folder.iterdir() if path.is_dir()) if folder.is_dir() else []
+
+    def records(self):
+        store = self.repo / ".git/ios-app-checks"
+        return [json.loads(path.read_text()) for path in sorted(store.glob("*.json"))] if store.is_dir() else []
+
+    def simulators(self):
+        path = self.base / "simulators.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def wait_for(self, path, what, process=None, seconds=30):
+        deadline = time.monotonic() + seconds
+        while not Path(path).exists():
+            if process is not None and process.poll() is not None:
+                self.fail(f"the check ended before {what}: {process.stdout.read() if process.stdout else ''}")
+            if time.monotonic() > deadline:
+                self.fail(f"timed out waiting for {what}")
+            time.sleep(0.05)
+
+    def wait_for_text(self, path, text, process, seconds=30):
+        deadline = time.monotonic() + seconds
+        while text not in (Path(path).read_text() if Path(path).exists() else ""):
+            if process.poll() is not None:
+                self.fail(f"the check ended before printing {text!r}: {Path(path).read_text()}")
+            if time.monotonic() > deadline:
+                self.fail(f"timed out waiting for {text!r}: {Path(path).read_text()}")
+            time.sleep(0.05)
+
+    def start(self, *args, **env):
+        """Start bin/check-ios in the background, its output in a file, and return the process and that file."""
+        output = self.base / f"check-{len(list(self.base.glob('check-*.log')))}.log"
+        stream = output.open("w")
+        self.addCleanup(stream.close)
+        process = subprocess.Popen([str(self.repo / "bin/check-ios"), *args], cwd=self.repo,
+                                   env={**self.env, **env}, stdout=stream, stderr=subprocess.STDOUT, text=True)
+
+        def stop():
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+        self.addCleanup(stop)
+        return process, output

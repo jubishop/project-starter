@@ -1,0 +1,80 @@
+"""Exercise bin/pre-push-ios, the gate that refuses a push of checked files without a recorded bin/check-ios pass."""
+
+import shutil
+import unittest
+
+from ios_fixture import Fixture
+
+ZERO = "0" * 40
+
+
+class PrePushTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        # The remote's default branch, from which a new branch's changes count.
+        self.base_commit = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", self.base_commit)
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def push(self, *lines, env=None):
+        return self.run_command(str(self.repo / "bin/pre-push-ios"), "origin", "git@example.invalid:app.git",
+                                input="".join(line + "\n" for line in lines), check=False, env=env)
+
+    def branch(self, local, remote=ZERO, name="feature"):
+        return f"refs/heads/{name} {local} refs/heads/{name} {remote}"
+
+    def test_refuses_checked_files_without_a_pass_and_accepts_them_with_one(self):
+        self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
+        commit = self.commit("Name the app")
+        refused = self.push(self.branch(commit))
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("feature changes the checked files", refused.stderr)
+        self.assertIn("Run bin/check-ios in this checkout", refused.stderr)
+        self.assertIn("Never bypass this check with git push --no-verify.", refused.stderr)
+        self.check(check=0)
+        accepted = self.push(self.branch(commit, self.base_commit, "main"))
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertIn("the checked files in main passed bin/check-ios", accepted.stderr)
+
+    def test_advises_checking_out_the_pushed_commit_when_the_checkout_differs(self):
+        self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
+        commit = self.commit("Name the app")
+        self.write("ios/App/App.swift", "struct App {}\n")
+        self.assertIn("check out the commit you are pushing", self.push(self.branch(commit)).stderr)
+
+    def test_accepts_pushes_that_change_no_checked_file_and_ref_kinds_it_skips(self):
+        self.write("ios/README.md", "# App, documented\n")
+        self.write("docs/notes.md", "Notes\n")
+        commit = self.commit("Document the app")
+        for line in (self.branch(commit), self.branch(commit, self.base_commit, "main"),
+                     f"refs/tags/v1 {commit} refs/tags/v1 {ZERO}", f"(delete) {ZERO} refs/heads/old {commit}"):
+            with self.subTest(line):
+                result = self.push(line)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_new_branch_counts_its_changes_from_where_it_left_the_default_branch(self):
+        self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
+        self.commit("Name the app")
+        self.check(check=0)
+        self.write("docs/notes.md", "Notes\n")
+        commit = self.commit("Add notes")
+        self.assertEqual(self.push(self.branch(commit)).returncode, 0)
+
+    def test_passes_on_a_host_without_xcodebuild(self):
+        self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
+        commit = self.commit("Name the app")
+        tools = self.base / "no-xcode"
+        shutil.copytree(self.tools, tools, symlinks=True)
+        (tools / "xcodebuild").unlink()
+        # Only the copied tools, since a Mac's /usr/bin holds xcodebuild.
+        result = self.push(self.branch(commit), env={"PATH": str(tools)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refuses_input_it_cannot_read(self):
+        result = self.push("refs/heads/feature not-a-commit refs/heads/feature")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cannot read the pushed refs", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
