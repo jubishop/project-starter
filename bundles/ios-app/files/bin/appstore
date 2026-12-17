@@ -214,6 +214,11 @@ def resume(found, args, receipt, head):
         raise asc.Failure("Retry this release with its original --notes.")
     if args.build is not None and int(args.build) != receipt.build:
         raise asc.Failure("Retry this release with its original build; the selected build can't change.")
+    # A version change goes on top of origin/main, so once main moves past the commit it started from, only a fresh
+    # release, which checks the new commits against what testers have, can go on.
+    if receipt.status == "preparing" and rel.git("rev-parse", f"origin/{rel.BRANCH}") != receipt.commit:
+        raise asc.Failure(f"origin/{rel.BRANCH} moved before App Store {receipt.version}'s version change was pushed, "
+                          f"so the release can't resume; {abandon(receipt)}, then run bin/appstore again.")
     if receipt.build is None and head != receipt.commit and not (
             receipt.status == "preparing" and rel.pending_version_commit(found)
             and rel.git("rev-parse", "HEAD^") == receipt.commit and rel.read_version(found) == receipt.version):

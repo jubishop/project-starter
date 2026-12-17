@@ -166,6 +166,34 @@ class AppStore(Fixture):
         result = self.run_command("bin/appstore", "--notes", "Faster search.")
         self.assertIn("==> App Store 1.2 (12) is WAITING_FOR_REVIEW", result.stdout)
 
+    def test_a_release_pushes_the_version_change_its_failed_gate_left(self):
+        self.give_testers_head()
+        start = self.git("rev-parse", "HEAD")
+        result = self.run_command("bin/appstore", "--notes", "Faster search.", code=1, env={"FAKE_GATE_STATUS": "1"})
+        self.assertIn("The release gate, bin/release-gate --fast, failed.", result.stderr)
+        self.assertEqual((self.receipt()["status"], self.receipt()["commit"], self.git("rev-parse", "HEAD^"),
+                          self.origin_git("rev-parse", "main"), self.version()),
+                         ("preparing", start, start, start, "1.1"))
+        result = self.run_command("bin/appstore", "--notes", "Faster search.")
+        self.assertIn("==> Resuming App Store 1.1, preparing", result.stdout)
+        self.assertIn("==> App Store 1.1 (11) is WAITING_FOR_REVIEW", result.stdout)
+        self.assertEqual(self.origin_git("rev-parse", "main"), self.git("rev-parse", "HEAD"))
+
+    def test_a_release_whose_version_change_main_overtook_says_to_abandon_it(self):
+        self.give_testers_head()
+        start = self.git("rev-parse", "HEAD")
+        path = self.repo / ".git/ios-app-appstore-release.json"
+        path.write_text(json.dumps({"version": "1.1", "notes": "Faster search.", "commit": start, "build": None,
+                                    "status": "preparing"}))
+        # A fix reached main before the release pushed its version change, so it can't resume from either commit.
+        self.commit("🐛 fix(ios): Fix what the gate found", {"ios/App/App.swift": "struct App { let fixed = 1 }\n"})
+        expected = (f"error: origin/main moved before App Store 1.1's version change was pushed, so the release "
+                    f"can't resume; delete {path} to abandon App Store 1.1, then run bin/appstore again.\n")
+        self.assertEqual(self.run_command("bin/appstore", code=1).stderr, expected)
+        self.git("checkout", "--quiet", start)
+        self.assertEqual(self.run_command("bin/appstore", code=1).stderr, expected)
+        self.assertEqual((self.writes(), self.archives(), self.events("gate")), ([], [], []))
+
     def test_a_new_release_refuses_a_version_change_another_command_left_unpushed(self):
         self.give_testers_head()
         # bin/testflight's version change stays committed here when its gate fails.

@@ -212,10 +212,11 @@ They share these rules:
   archive. The file must sit outside the repository or be ignored and
   untracked.
 
-Every command needs `ASC_KEY_PATH`, `ASC_KEY_ID`, and `ASC_ISSUER_ID` for an
-App Store Connect API key, which Xcode also signs with; releasing needs a
-role that can upload and submit builds, such as App Manager. A release also
-needs `sentry` and `gh` signed in, and `llm` unless `--notes` is given.
+Every command but `bin/version` needs `ASC_KEY_PATH`, `ASC_KEY_ID`, and
+`ASC_ISSUER_ID` for an App Store Connect API key, which Xcode also signs
+with; releasing needs a role that can upload and submit builds, such as App
+Manager. A release also needs `sentry` and `gh` signed in, and `llm` unless
+`--notes` is given.
 
 ### Release settings
 
