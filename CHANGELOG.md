@@ -54,7 +54,7 @@ jubishop/screenr#897, and jubishop/groceries#15 plan:
 
 ### Verified
 
-`bin/check` passed 194 tests, the bundle's 77 among them, on macOS 27.0.1
+`bin/check` passed 196 tests, the bundle's 79 among them, on macOS 27.0.1
 with Python 3.15.3 and Git 2.56.1, and the bundle's tests passed on
 Linux under Python 3.12. They sync the bundle into a fixture adopter with a
 bare origin and run each command against fake `xcodebuild`, `dwarfdump`,

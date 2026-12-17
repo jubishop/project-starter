@@ -139,8 +139,8 @@ class Client:
         self.credentials = found
         self.origin = (origin or os.environ.get("ASC_API_URL") or ORIGIN).rstrip("/")
         parts = urlsplit(self.origin)
-        if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOOPBACK):
-            raise Failure(f"ASC_API_URL must be an https URL or a loopback one, not {self.origin}.")
+        if self.origin != ORIGIN and not (parts.scheme in ("http", "https") and parts.hostname in LOOPBACK):
+            raise Failure(f"ASC_API_URL must be {ORIGIN} or a loopback URL, not {self.origin}.")
         self.token, self.issued = None, 0
 
     def authorization(self):

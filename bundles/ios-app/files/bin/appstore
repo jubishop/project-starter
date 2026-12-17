@@ -9,7 +9,8 @@ which a terminal can use, edit, or decline, and --notes replaces; the app's firs
 and uploads a fresh build as bin/testflight does, tagging it <tagPrefix><version>b<build> with the notes, then waits
 for processing, replaces an older App Store version still pending, and submits the version for automatic release
 after approval, without a phased release. It records its version, notes, and build in the clone's Git directory, so
-repeating the command resumes the same release. --status only reads App Store Connect.
+repeating the command resumes the same release, and deleting that record abandons it. --status only reads App Store
+Connect.
 
 Needs ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID for the App Store Connect API key, which every request uses. A
 release that uploads also needs the sentry CLI and gh signed in, llm unless --notes is given, openssl, and Git access
@@ -130,6 +131,10 @@ def load_receipt():
     return found
 
 
+def abandon(receipt):
+    return f"delete {receipt_path()} to abandon App Store {receipt.version}"
+
+
 def save(found):
     path = receipt_path()
     with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=path.name, delete=False) as stream:
@@ -203,7 +208,7 @@ def resume(found, args, receipt, head):
     if not matches:
         if receipt.status != "submitted":
             raise asc.Failure(f"App Store {receipt.version} is unfinished. Repeat bin/appstore without --release, "
-                              "with its original --notes if any, to finish it first.")
+                              f"with its original --notes if any, to finish it first, or {abandon(receipt)}.")
         return None
     if args.notes is not None and args.notes != receipt.notes:
         raise asc.Failure("Retry this release with its original --notes.")
@@ -213,7 +218,7 @@ def resume(found, args, receipt, head):
             receipt.status == "preparing" and rel.pending_version_commit(found)
             and rel.git("rev-parse", "HEAD^") == receipt.commit and rel.read_version(found) == receipt.version):
         raise asc.Failure("The checkout changed before the upload finished. Return to the release's commit, "
-                          f"{receipt.commit[:12]}, to retry.")
+                          f"{receipt.commit[:12]}, to retry, or {abandon(receipt)}.")
     log(f"==> Resuming App Store {receipt.version}, {receipt.status}")
     return receipt
 
@@ -257,8 +262,10 @@ def release(args):
         if receipt and receipt.status == "submitted":
             log(f"==> App Store {receipt.version} ({receipt.build}) was submitted; confirming it")
         if receipt is None:
-            if not args.build:
-                rel.require_main(found)
+            # A version change another command left unpushed isn't this release's, which would push it as its own.
+            if not args.build and rel.require_main(found):
+                pending = rel.read_version(found)
+                raise asc.Failure(f"The change to {pending} is still to be pushed; run bin/version {pending} first.")
             receipt = start(found, args, client, app, group, tags)
             save(receipt)
         if receipt.build is None:
@@ -277,10 +284,15 @@ def release(args):
             tag = upload(found, credentials, receipt, tags)
             receipt.build, receipt.status = tag.build, "uploaded"
             save(receipt)
-        build = asc.processed_build(client, app, receipt.version, receipt.build, waiting, retry="bin/appstore")
+        try:
+            build = asc.processed_build(client, app, receipt.version, receipt.build, waiting, retry="bin/appstore")
+        except asc.Failure as error:
+            # A build Apple rejected never finishes processing, so only abandoning the release ends its retries.
+            raise asc.Failure(f"{error} If App Store Connect rejected the build, {abandon(receipt)}.") from None
         audience = build["attributes"].get("buildAudienceType")
         if audience != "APP_STORE_ELIGIBLE":
-            raise asc.Failure(f"Build {receipt.build} isn't App Store eligible: {audience or 'unknown audience'}.")
+            raise asc.Failure(f"Build {receipt.build} isn't App Store eligible: {audience or 'unknown audience'}; "
+                              f"{abandon(receipt)}.")
         state = asc.submit_version(client, app, receipt.version, build, receipt.notes, waiting)
         receipt.status = "submitted"
         save(receipt)

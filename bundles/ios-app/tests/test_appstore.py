@@ -146,6 +146,38 @@ class AppStore(Fixture):
             self.assertEqual(self.run_command("bin/appstore", *args, code=2).stdout, "")
         self.assertEqual((self.writes(), self.archives(), self.version()), ([], [], "1.0"))
 
+    def test_deleting_the_receipt_abandons_a_release_whose_build_apple_rejected(self):
+        self.give_testers_head()
+        commit = self.commit("🔧 chore(ios): Set the app version to 1.1", {VERSION_FILE: "MARKETING_VERSION = 1.1\n"})
+        self.git("tag", "--annotate", "--message", "Faster search.", "v1.1b11")
+        self.git("push", "--quiet", "origin", "v1.1b11")
+        self.asc.add_build("1.1", 11)
+        self.asc.builds["build-11"]["processingState"] = "INVALID"
+        path = self.repo / ".git/ios-app-appstore-release.json"
+        path.write_text(json.dumps({"version": "1.1", "notes": "Faster search.", "commit": commit, "build": 11,
+                                    "status": "uploaded"}))
+        # Every retry meets the same rejected build, so each failure says how to abandon the release.
+        result = self.run_command("bin/appstore", code=1)
+        self.assertIn("App Store Connect marked 1.1 (11) INVALID.", result.stderr)
+        self.assertIn(f"delete {path} to abandon App Store 1.1", result.stderr)
+        result = self.run_command("bin/appstore", "--release", "1.2", code=1)
+        self.assertIn(f"or delete {path} to abandon App Store 1.1", result.stderr)
+        path.unlink()
+        result = self.run_command("bin/appstore", "--notes", "Faster search.")
+        self.assertIn("==> App Store 1.2 (12) is WAITING_FOR_REVIEW", result.stdout)
+
+    def test_a_new_release_refuses_a_version_change_another_command_left_unpushed(self):
+        self.give_testers_head()
+        # bin/testflight's version change stays committed here when its gate fails.
+        (self.repo / VERSION_FILE).write_text("MARKETING_VERSION = 1.0.2\n")
+        self.git("commit", "--quiet", "--all", "--message", "🔧 chore(ios): Set the app version to 1.0.2")
+        main = self.origin_git("rev-parse", "main")
+        result = self.run_command("bin/appstore", "--notes", "Faster search.", code=1)
+        self.assertEqual(result.stderr, "error: The change to 1.0.2 is still to be pushed; run bin/version 1.0.2 "
+                                        "first.\n")
+        self.assertFalse((self.repo / ".git/ios-app-appstore-release.json").exists())
+        self.assertEqual((self.origin_git("rev-parse", "main"), self.archives(), self.writes()), (main, [], []))
+
     def test_status_reports_versions_reviews_uploads_and_testers(self):
         pending = self.asc.add_version("1.1", "READY_FOR_REVIEW")
         review = self.asc.add_review("READY_FOR_REVIEW", [pending])
@@ -172,6 +204,10 @@ class AppStore(Fixture):
         result = self.run_command("bin/appstore", "--status", code=1)
         self.assertEqual(result.stderr, "error: App Store Connect GET /v1/apps failed with 403: Refused: The API key "
                                         "can't read apps\n")
+        # The API key's token goes only to Apple or a loopback fake.
+        result = self.run_command("bin/appstore", "--status", code=1, env={"ASC_API_URL": "https://asc.invalid"})
+        self.assertEqual(result.stderr, "error: ASC_API_URL must be https://api.appstoreconnect.apple.com or a "
+                                        "loopback URL, not https://asc.invalid.\n")
         self.assertEqual(self.writes(), [])
 
 
