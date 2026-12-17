@@ -45,10 +45,10 @@ only in a list of paths, and screenr's `bin/check-application` names
 
 ### Verified
 
-`bin/check` passed the 102 maintainer tests, `ios-app`'s 90, and
+`bin/check` passed the 102 maintainer tests, `ios-app`'s 93, and
 `vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
 `bin/check-linux` passed them on Ubuntu 26.04.1 LTS with Python 3.14.4. The
-two new tests failed on 4.17.0's check, which passed an unlinked README page
+two new tests failed on 4.18.0's check, which passed an unlinked README page
 and a `vps-service` adopter whose `docs/README.md` never linked the bundle's
 page. A disposable clone of sourdough synced to this change failed
 `bin/check --documents-only`, naming `docs/sourdough/bakes/README.md`, and
