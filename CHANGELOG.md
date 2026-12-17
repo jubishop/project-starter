@@ -24,15 +24,17 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 ### Manual follow-up
 
 In sourdough, `docs/sourdough/README.md` reaches
-`docs/sourdough/bakes/README.md` only through a link to its folder,
-`bakes/`, so link the page itself, such as by pointing that link at
-`bakes/README.md`, run `bin/check --documents-only`, and take the
-[fleet sync](docs/releases.md#sync-the-fleet) steps. Run against each
-adopter's checkout, even with its remote, on 2026-12-16, the new check found
-no other unlinked page, so every other adopter takes the
-[sync-only](docs/releases.md#sync-only-releases) path. In the managed
-modules, only `validate` in `_checks.py` changed, which no adopter imports;
-the names health, home-infra, and podhaven import are unchanged. Disposable
+`docs/sourdough/bakes/README.md`, the bakes' historical context and
+template, only through its "Dated bake records" link to the folder,
+`bakes/`. Keep that link, add an entry beside it that links
+`bakes/README.md` itself, run `bin/check --documents-only`, and take the
+[fleet sync](docs/releases.md#sync-the-fleet) steps. Run in disposable
+clones of every adopter, each even with its remote and synced to this
+change on 2026-12-17, the new check found no other unlinked page, so every
+other adopter takes the [sync-only](docs/releases.md#sync-only-releases)
+path. In the managed modules, only `validate` in `_checks.py` changed,
+which no adopter imports; the names health, home-infra, and podhaven import
+are unchanged. Disposable
 clones of health, podhaven, and trading, synced to this change, passed
 health's `tests/test_pre_push.py`, podhaven's
 `bin/tests/test_pre_push_application.py`, `bin/tests/test_setup_application.py`,
@@ -52,7 +54,7 @@ two new tests failed on 4.18.0's check, which passed an unlinked README page
 and a `vps-service` adopter whose `docs/README.md` never linked the bundle's
 page. A disposable clone of sourdough synced to this change failed
 `bin/check --documents-only`, naming `docs/sourdough/bakes/README.md`, and
-passed once its link pointed at `bakes/README.md`.
+passed once its README linked `bakes/README.md`.
 
 ## 4.18.2 — 2026-12-16
 
