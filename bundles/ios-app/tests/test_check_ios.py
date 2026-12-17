@@ -85,6 +85,24 @@ class CheckIOSTests(Fixture):
         self.commit("Test on the iPad too")
         self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
 
+    def test_each_production_file_of_the_bundle_s_package_needs_a_new_pass_beyond_checked_paths(self):
+        # checkedPaths names only ios/, less its pages, yet the AppTelemetry package the bundle syncs to Packages/
+        # builds into the app.
+        self.check(check=0)
+        production = json.loads((self.repo / ".project-starter.json").read_text())["production"]
+        self.assertIn("Packages/AppTelemetry/Package.swift", production)
+        for path in production:
+            with self.subTest(path):
+                self.write(path, (self.repo / path).read_text() + "// Changed\n")
+                self.commit(f"Change {path}")
+                self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
+                self.git("reset", "--quiet", "--hard", "HEAD^")
+                self.check("--verify", check=0)
+        # The package's README, which isn't production, keeps the pass.
+        self.write("Packages/AppTelemetry/README.md", "# AppTelemetry, documented\n")
+        self.commit("Document AppTelemetry")
+        self.check("--verify", check=0)
+
     def test_an_uncommitted_change_runs_the_check_but_records_no_pass(self):
         self.write("ios/App/New.swift", "struct New {}\n")
         result = self.check(check=0)

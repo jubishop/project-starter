@@ -5,12 +5,13 @@ Refuse a push of checked files that no recorded bin/check-ios pass covers. Run i
 Project Starter's pre-push hook runs, with Git's arguments and standard input.
 
 Git passes one line per ref on standard input: local ref, local commit, remote ref, remote commit. A pushed branch
-changes the checked files, those the ios-app bundle's checkedPaths setting names and .swift-format, when they or the
-settings bin/check-ios reads differ from the remote branch's commit, or, for a new branch, from where it left the
-remote's default branch. The gate accepts them only with a bin/check-ios pass recorded for them with this Xcode, and
-otherwise refuses the push at once, saying how to record one. It never runs the check itself: Git connects to the
-remote before it runs the hook, and a host such as GitHub closes an idle SSH connection long before a full check
-finishes. Tag pushes, branch deletions, and hosts without xcodebuild, such as Linux and CI, pass.
+changes the checked files, those the ios-app bundle's checkedPaths setting names and the bundle's .swift-format and
+AppTelemetry Package.swift and sources, when they or the settings bin/check-ios reads differ from the remote branch's
+commit, or, for a new branch, from where it left the remote's default branch. The gate accepts them only with a
+bin/check-ios pass recorded for them with this Xcode, and otherwise refuses the push at once, saying how to record
+one. It never runs the check itself: Git connects to the remote before it runs the hook, and a host such as GitHub
+closes an idle SSH connection long before a full check finishes. Tag pushes, branch deletions, and hosts without
+xcodebuild, such as Linux and CI, pass.
 """
 
 from pathlib import Path
@@ -99,10 +100,11 @@ def main():
         steps = ("This checkout's checked files differ from the pushed commit, so check out the commit you are "
                  "pushing with no uncommitted changes to them, run bin/check-ios there, which records its pass, "
                  "then push again.")
-    say(f"{names} changes the checked files (the ios-app bundle's checkedPaths and .swift-format), but no "
-        f"bin/check-ios pass with {tools or 'this Xcode'} in the last {app.LIFETIME.days} days covers them, so the "
-        "push stopped before sending anything. The gate doesn't run the check itself, since Git has already "
-        f"connected to the remote, which may close an idle connection before a full check finishes. {steps} {ADVICE}")
+    say(f"{names} changes the checked files (the ios-app bundle's checkedPaths, .swift-format, and AppTelemetry "
+        f"package), but no bin/check-ios pass with {tools or 'this Xcode'} in the last {app.LIFETIME.days} days "
+        "covers them, so the push stopped before sending anything. The gate doesn't run the check itself, since Git "
+        "has already connected to the remote, which may close an idle connection before a full check finishes. "
+        f"{steps} {ADVICE}")
     return 1
 
 

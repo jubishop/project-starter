@@ -3,6 +3,45 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.19.2 — 2026-12-17
+
+### Synced
+
+- The `ios-app` bundle's `bin/check-ios` pass, `bin/pre-push-ios` gate, and
+  release notes now cover the bundle's AppTelemetry package,
+  `Packages/AppTelemetry/Package.swift` and `Packages/AppTelemetry/Sources/`,
+  whatever `checkedPaths` holds, as the pass and gate already covered
+  `.swift-format`
+  ([issue #138](https://github.com/jubishop/project-starter/issues/138)).
+  Before, an adopter whose `checkedPaths` named only its app's folder, such
+  as `["ios"]`, kept its earlier pass through a sync that changed the
+  package, so the `bin/check --full` that such a production change takes
+  skipped the Swift checks, the gate let the push through, and the release
+  notes left the change out. A change to the package's README still keeps
+  the pass. The `checkedPaths` description and the adopter page now say to
+  name only the app's own files, and the
+  [design record](docs/template-design.md#ios-app-swift-checks-and-second-mac-lane--2026-12-16)
+  gives the choice. An adopter that doesn't enable `ios-app` receives only
+  the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The changed
+`bin/` modules reach only an adopter that enables the bundle, so no
+adopter's imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. The new fixture-adopter tests
+failed on 4.19.1's bundle as the issue describes: a change to each of
+AppTelemetry's production files kept the earlier pass for
+`bin/check-ios --verify`, with `checkedPaths` `["ios"]` a change to its
+sources passed `bin/pre-push-ios` without a new pass, and `bin/testflight`
+left the package's commit out of the notes it drafted.
+
 ## 4.19.1 — 2026-12-17
 
 ### Synced

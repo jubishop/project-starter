@@ -60,9 +60,12 @@ diagnostics in both formats sentry-cocoa attaches.
 `files/Packages/AppTelemetry` syncs to `Packages/AppTelemetry`, and its
 [README](files/Packages/AppTelemetry/README.md), which syncs with it, records
 its choices. `bundle.json` marks its `Package.swift` and sources as production
-files. [`tests/test-swift`](tests/test-swift) runs its tests, in
-`tests/AppTelemetryTests`, for iOS in the Simulator, as
-[validation](../../docs/validation.md#swift-package-tests) describes.
+files, and `bin/_ios_app.py` names the same files as the app's, so a check's
+pass, the push gate, and release notes cover them whatever `checkedPaths`
+holds; [a check test](tests/test_check_ios.py) changes each production file
+the adopter's manifest lists. [`tests/test-swift`](tests/test-swift) runs
+the package's tests, in `tests/AppTelemetryTests`, for iOS in the Simulator,
+as [validation](../../docs/validation.md#swift-package-tests) describes.
 
 ## Swift checks and the second-Mac lane
 
@@ -94,14 +97,15 @@ Each run keeps its logs, result bundles, and `run.json` report in a folder
 under `.build/xcode/check/`, and `bin/check-ios` keeps the newest three. A
 pass on a checkout whose checked files and `.project-starter.json` match
 `HEAD` is recorded in `ios-app-checks/` in the clone's Git directory, for 7
-days. Its key covers the commit's checked files, `.swift-format`, and the
-settings the check reads, from `project` to `checkedPaths` in the
+days. Its key covers the commit's checked files, those `checkedPaths` names,
+`.swift-format`, and [AppTelemetry](#apptelemetry)'s production files, and
+the settings the check reads, from `project` to `checkedPaths` in the
 [table](files/docs/ios-app/README.md#swift-checks), for the selected Xcode,
 and the macOS version too when a destination is My Mac. So a change outside
-the checked files, such as to docs, the Sentry settings, or the bundle's own
-scripts, keeps the pass. `--reuse` skips a recorded check, and `--verify`
-with `--revision` lets a release command require a pass for the exact commit
-it ships.
+the checked files, such as to docs, AppTelemetry's README, the Sentry
+settings, or the bundle's own scripts, keeps the pass. `--reuse` skips a
+recorded check, and `--verify` with `--revision` lets a release command
+require a pass for the exact commit it ships.
 
 ### Slots and locks
 
@@ -174,9 +178,10 @@ They share these rules:
   before it is pushed straight to `main`. Releases start from a clean
   `origin/main`.
 - `llm` drafts the notes from the app commits, those that change
-  `checkedPaths` other than version changes, since the build the testers
-  or the App Store has. In a terminal the person releasing uses, edits, or
-  declines them, and `--notes` replaces them.
+  `checkedPaths` or AppTelemetry's production files other than version
+  changes, since the build the testers or the App Store has. In a terminal
+  the person releasing uses, edits, or declines them, and `--notes` replaces
+  them.
 - Builds are numbered after the newest `<tagPrefix><version>b<build>` tag.
   Each archive and its logs go in `.build/xcode/releases/<tag>/`, which keeps
   the newest three. Before the upload, `sentry debug-files upload` sends the

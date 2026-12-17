@@ -31,6 +31,11 @@ class Release(Fixture):
         HITS.update(self.asc.hits)
 
     def test_release_moves_an_app_store_version_to_testflight_and_submits_it_for_review(self):
+        telemetry = "Packages/AppTelemetry/Sources/AppTelemetry/Telemetry.swift"
+        self.commit("🐛 fix(telemetry): Report hangs\n\nHangs reach Sentry again.",
+                    {telemetry: (self.repo / telemetry).read_text() + "// Changed\n"})
+        self.commit("📝 docs(telemetry): Describe hangs",
+                    {"Packages/AppTelemetry/README.md": "# AppTelemetry, documented\n"})
         result = self.run_command("bin/testflight")
         head = self.git("rev-parse", "HEAD")
         # The App Store version moved to its first TestFlight version in a commit of the version file alone, pushed
@@ -44,12 +49,15 @@ class Release(Fixture):
         self.assertEqual(self.git("log", "-1", "--format=%(trailers:key=App-Deploy,valueonly)").strip(), "skip")
         # The gate passed once on the version commit, before its push and the archive.
         self.assertEqual([(event["args"], event["head"]) for event in self.events("gate")], [(["--fast"], head)])
-        # llm drafted the notes from the app change since the testers' build, leaving out the version change and
-        # the documentation, and the release dropped the emoji App Store Connect rejects.
+        # llm drafted the notes from the app changes since the testers' build, the bundle's AppTelemetry sources
+        # included, though checkedPaths leaves out Packages/, leaving out the version change and the documentation,
+        # and the release dropped the emoji App Store Connect rejects.
         [llm] = self.events("llm")
         self.assertIn("People can search their saved items.", llm["input"])
+        self.assertIn("Hangs reach Sentry again.", llm["input"])
         self.assertNotIn("Set the app version", llm["input"])
         self.assertNotIn("Describe search", llm["input"])
+        self.assertNotIn("Describe hangs", llm["input"])
         self.assertIn("Fixture App, an iPhone app", llm["prompt"])
         notes = "Try the new search screen."
         # The archive and upload: build 10, after the tags' 9, with the API key's signing, in the release's folder.

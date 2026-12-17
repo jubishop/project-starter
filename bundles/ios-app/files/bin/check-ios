@@ -9,11 +9,11 @@ My Mac test lock with the display awake. bin/check-swift-results reads each resu
 .build/xcode/; each run's logs, result bundles, and run.json report go in a folder of .build/xcode/check/, which it
 names in a "Check evidence: " line, and it keeps the newest RETAINED_RUNS of those folders.
 
-A pass on a checkout whose checked files, the checkedPaths setting and .swift-format, match HEAD is recorded in the
-clone's Git directory for those files, the CHECKED_SETTINGS that _ios_app.py names, and this Xcode, with this macOS
-for My Mac. With --reuse, the check skips itself when such a pass is under 7 days old, and --verify only reports
-whether one exists, for --revision's commit when given. bin/pre-push-ios refuses a push of checked files without
-one.
+A pass on a checkout whose checked files, those the checkedPaths setting names and the bundle's .swift-format and
+AppTelemetry Package.swift and sources, match HEAD is recorded in the clone's Git directory for those files, the
+CHECKED_SETTINGS that _ios_app.py names, and this Xcode, with this macOS for My Mac. With --reuse, the check skips
+itself when such a pass is under 7 days old, and --verify only reports whether one exists, for --revision's commit
+when given. bin/pre-push-ios refuses a push of checked files without one.
 
 One check at a time runs in a checkout; another waits. Then, where the Git config key that testHostConfig names
 holds a second Mac's SSH destination, a check of a commit whose checked files and scripts match HEAD runs there in

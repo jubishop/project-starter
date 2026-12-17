@@ -88,7 +88,7 @@ CHECKS = {
 class Settings:
     project: str
     scheme: str
-    checked_paths: tuple
+    app_paths: tuple
     bundle_id: str
     version_file: str
     gate: tuple
@@ -115,7 +115,7 @@ def settings(sentry=True):
             raise asc.Failure("A release uploads its debug files to Sentry, so sentryProjects must list the app's "
                               "Sentry project first.")
         org, project = found_sentry.org, found_sentry.projects[0]
-    return Settings(found["project"], found["scheme"], tuple(found["checkedPaths"]), raw["bundleId"],
+    return Settings(found["project"], found["scheme"], tuple(app.app_pathspecs(found)), raw["bundleId"],
                     raw["versionFile"], tuple(raw["releaseGate"]), raw["appBinary"], raw["tagPrefix"],
                     raw["testflightGroup"], raw["buildSecrets"], dict(raw["versionTrailers"]), org, project)
 
@@ -379,8 +379,8 @@ def ask(question):
 
 
 def app_commits(found, revisions):
-    """The commits in a range that change the app's checked files, leaving out version changes."""
-    listing = git("log", "--format=commit %H", "--name-only", revisions, "--", *found.checked_paths)
+    """The commits in a range that change the app's files, leaving out version changes."""
+    listing = git("log", "--format=commit %H", "--name-only", revisions, "--", *found.app_paths)
     changes = []
     for line in listing.splitlines():
         if re.fullmatch(r"commit [0-9a-f]{40,64}", line):

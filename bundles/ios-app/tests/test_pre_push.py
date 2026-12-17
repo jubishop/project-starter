@@ -1,5 +1,6 @@
 """Exercise bin/pre-push-ios, the gate that refuses a push of checked files without a recorded bin/check-ios pass."""
 
+import json
 import shutil
 import unittest
 
@@ -51,6 +52,28 @@ class PrePushTests(Fixture):
             with self.subTest(line):
                 result = self.push(line)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_bundle_s_package_counts_whatever_checked_paths_holds_but_its_readme_doesnt(self):
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"]["checkedPaths"] = ["ios"]
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        base = self.commit("Check the whole ios folder")
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        self.check(check=0)
+        source = "Packages/AppTelemetry/Sources/AppTelemetry/Telemetry.swift"
+        self.write(source, (self.repo / source).read_text() + "// Changed\n")
+        commit = self.commit("Change AppTelemetry")
+        refused = self.push(self.branch(commit))
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("feature changes the checked files", refused.stderr)
+        self.clear_events()
+        self.assertIn("iOS checks passed", self.check("--reuse", check=0).stdout)
+        self.assertIn("xcodebuild build", self.steps())
+        self.assertEqual(self.push(self.branch(commit)).returncode, 0)
+        self.write("Packages/AppTelemetry/README.md", "# AppTelemetry, documented\n")
+        commit = self.commit("Document AppTelemetry")
+        self.assertIn("already passed for these checked files", self.check("--reuse", check=0).stdout)
+        self.assertEqual(self.push(self.branch(commit)).returncode, 0)
 
     def test_a_new_branch_counts_its_changes_from_where_it_left_the_default_branch(self):
         self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")

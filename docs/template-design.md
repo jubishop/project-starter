@@ -1531,6 +1531,11 @@ and an adopter's wiring; these choices shaped them:
   when a destination is My Mac. Unlike Screenr's records, the key leaves out
   the bundle's own scripts, so a sync that changes only them keeps every
   adopter's pass; the bundle's tests stand in for rechecking each app.
+- The key, the push gate, and release notes add AppTelemetry's production
+  files to `checkedPaths` themselves, since a sync that changes them is the
+  adopter's production change, which its `bin/check --full` must check, and
+  an app kept under `ios/` has no reason to name `Packages/`
+  ([issue #138](https://github.com/jubishop/project-starter/issues/138)).
 - Every phase of a check fails on any warning or skipped test, with no list
   of approved warnings, so PodHaven's approved Sentry deprecations end with
   its migration. Package tests must run at least one test.
@@ -1603,9 +1608,10 @@ their settings; these choices shaped them:
   debug files uploaded by the command with `sentry debug-files upload`. Screenr's build
   phase that uploads them with `sentry-cli` can stay, since Sentry keeps one
   file per debug ID, or go in its migration.
-- Notes read the app commits, those that change `checkedPaths`, so
-  Screenr's notes no longer read its server API commits: a server change
-  reaches testers when it deploys, not with a build.
+- Notes read the app commits, those that change `checkedPaths` or
+  AppTelemetry's production files, so Screenr's notes no longer read its
+  server API commits: a server change reaches testers when it deploys, not
+  with a build.
 - Settings beyond the issue's list: `appBinary`, which the archive check uses
   and the [MetricKit summarizer](#ios-app-metrickit-summarizer--2026-12-16)
   reuses; `tagPrefix`, since PodHaven

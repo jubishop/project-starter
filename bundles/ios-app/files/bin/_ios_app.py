@@ -1,9 +1,10 @@
 """The ios-app bundle's settings, toolchain, and records of passing iOS checks, which its commands share.
 
 An adopter's .project-starter.json holds the bundle's settings under bundles.ios-app, which settings() reads and
-checks. bin/check-ios records a pass for the exact checked files it tested, the files checkedPaths names at a commit,
-with the commit's CHECKED_SETTINGS and the toolchain, in the clone's Git directory, so every worktree shares the
-records. bin/check-ios --reuse and --verify and the pre-push gate read them.
+checks. bin/check-ios records a pass for the exact checked files it tested, the files checkedPaths names at a commit
+and the bundle's own .swift-format and AppTelemetry package, with the commit's CHECKED_SETTINGS and the toolchain, in
+the clone's Git directory, so every worktree shares the records. bin/check-ios --reuse and --verify and the pre-push
+gate read them.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Every command that runs xcodebuild or swift writes its output here, which the bundle's .build/ line ignores.
 XCODE_OUTPUT = ROOT / ".build/xcode"
 FORMAT_CONFIGURATION = ".swift-format"
+# The bundle's AppTelemetry package files that build into the app, its production files in bundle.json, so the app's
+# files include them whatever checkedPaths holds; the package's README doesn't build into it.
+PACKAGE_FILES = ("Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources")
 MANIFEST = ".project-starter.json"
 DESTINATIONS = {
     "iPhone": "an iPhone Simulator the check creates and deletes",
@@ -126,13 +130,23 @@ def toolchain(found):
     return xcode
 
 
+def app_pathspecs(found):
+    """The app's files, which release notes read: checkedPaths and the bundle's package that builds into the app."""
+    return [*found["checkedPaths"], *PACKAGE_FILES]
+
+
 def pathspecs(found):
-    """The files a pass covers: checkedPaths and the bundle's swift-format rules."""
-    return [*found["checkedPaths"], FORMAT_CONFIGURATION]
+    """The files a pass covers: the app's files and the bundle's swift-format rules."""
+    return [*app_pathspecs(found), FORMAT_CONFIGURATION]
+
+
+def _bundle_file(path):
+    return path == FORMAT_CONFIGURATION or any(path == name or path.startswith(name + "/") for name in PACKAGE_FILES)
 
 
 def files_key(found, commit):
-    """Identify a commit's checked files and the settings a check reads, or None without a checked file or settings.
+    """Identify a commit's checked files and the settings a check reads, or None without settings or a file that
+    checkedPaths names, since the bundle's own files alone hold no app to check.
 
     git ls-tree takes no pathspec magic, such as an exclude, so the commit's tree is read into a temporary index.
     """
@@ -145,7 +159,7 @@ def files_key(found, commit):
             named = {name: named.get(name) for name in CHECKED_SETTINGS}
         except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError):
             return None
-    if not [entry for entry in listing.split("\0") if entry and not entry.endswith("\t" + FORMAT_CONFIGURATION)]:
+    if all(_bundle_file(entry.partition("\t")[2]) for entry in listing.split("\0") if entry):
         return None
     return hashlib.sha256((json.dumps(named, sort_keys=True) + "\n" + listing).encode()).hexdigest()
 
