@@ -54,16 +54,17 @@ jubishop/screenr#897, and jubishop/groceries#15 plan:
 
 ### Verified
 
-`bin/check` passed 196 tests, the bundle's 79 among them, on macOS 27.0.1
-with Python 3.15.3 and Git 2.56.1, and the bundle's tests passed on
-Linux under Python 3.12. They sync the bundle into a fixture adopter with a
-bare origin and run each command against fake `xcodebuild`, `dwarfdump`,
-`sentry`, `gh`, and `llm` and a fake App Store Connect that verifies each
-token's signature with `openssl`, and each test module fails unless its
-tests reach every Apple call its command makes. Live, with the App Store
-Connect key agents use, `bin/appstore --status` read PodHaven's record, and
-the client's other reads found its app, group, testers, builds, processing
-state, App Store versions, localizations, and review submissions.
+`bin/check` passed the 93 maintainer tests, `ios-app`'s 81, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
+`ios-app`'s tests passed on Linux under Python 3.12. They sync the bundle
+into a fixture adopter with a bare origin and run each command against fake
+`xcodebuild`, `dwarfdump`, `sentry`, `gh`, and `llm` and a fake App Store
+Connect that verifies each token's signature with `openssl`, and each test
+module fails unless its tests reach every Apple call its command makes.
+Live, with the App Store Connect key agents use, `bin/appstore --status`
+read PodHaven's record, and the client's other reads found its app, group,
+testers, builds, processing state, App Store versions, localizations, and
+review submissions.
 
 ## 4.15.0 — 2026-12-16
 
