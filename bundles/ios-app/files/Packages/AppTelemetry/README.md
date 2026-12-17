@@ -72,10 +72,11 @@ existed. Each choice, and what it changes for each app:
   Screenr.
 - **Privacy scrub.** Telemetry's scrub has the last word on every event,
   breadcrumb, span, and log: the user keeps only its ID, URLs lose their
-  credentials, query, and fragment, the device keeps no name, and logs lose
-  user attributes. It doesn't judge what the app writes, such as messages,
-  error descriptions, and breadcrumb data, since PodHaven reports its own
-  messages and error details while Screenr removes member content. An app
+  credentials, query, and fragment, even in a captured error's details, the
+  device keeps no name, and logs lose user attributes. Beyond its URLs, it
+  doesn't judge what the app writes, such as messages, error descriptions,
+  and breadcrumb data, since PodHaven reports its own messages and error
+  details while Screenr removes member content. An app
   scrubs its content in `processEvent`, which runs before the scrub, as
   Screenr's route patterns and content rules would.
 - **No captured screens.** Screenshots, view hierarchies, and session replay

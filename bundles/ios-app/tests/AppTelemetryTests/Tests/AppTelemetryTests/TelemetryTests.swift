@@ -138,9 +138,15 @@ struct TelemetryTests {
     }
 
     telemetry.setUser(id: nil)
-    SentrySDK.capture(error: Failure())
-    let events = try await capture.items(ofType: "event", count: 2).map { try $0.json }
-    #expect(events.last?["user"] == nil)
+    // A failed request's error holds its URL, query and all, in its details.
+    let failing = try #require(URL(string: "https://api.example.com/feeds/7?token=s3cret"))
+    SentrySDK.capture(error: URLError(.timedOut, userInfo: [NSURLErrorFailingURLErrorKey: failing]))
+    let failed = try #require(try await capture.items(ofType: "event", count: 2).last)
+    let contexts = try failed.json["contexts"] as? [String: Any]
+    let details = contexts?["user info"] as? [String: Any]
+    #expect(try failed.json["user"] == nil)
+    #expect(details?[NSURLErrorFailingURLErrorKey] as? String == "https://api.example.com/feeds/7")
+    #expect(!failed.text.contains("s3cret"), "The error's details keep its URL's query.")
   }
 
   @Test func environmentChangesReachEventsAndLogs() async throws {

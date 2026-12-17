@@ -4,8 +4,8 @@ import Sentry
 // Sentry's last look at what it sends, through its beforeSend, beforeBreadcrumb, beforeSendSpan, and
 // beforeSendLog callbacks. Sentry is set to collect no personal data, and this removes any that
 // slips through: the user keeps only its opaque ID, a URL loses its credentials, query, and
-// fragment, and the device keeps no name. What the app itself writes, such as messages and error
-// details, is the app's to scrub through its processEvent hook.
+// fragment, and the device keeps no name. Beyond its URLs, what the app itself writes, such as
+// messages and error details, is the app's to scrub through its processEvent hook.
 enum TelemetryPrivacy {
   // Breadcrumb and span data that holds a URL, and data that holds a URL's query or fragment.
   private static let urlKeys: Set<String> = ["url", "to", "from", "http.url", "url.full"]
@@ -24,13 +24,18 @@ enum TelemetryPrivacy {
       event.request = scrubbed
     }
     event.serverName = nil
-    if var context = event.context, var device = context["device"] {
-      device["name"] = nil
-      context["device"] = device
+    // Contexts include a captured error's user info, which holds a failed request's URL.
+    if var context = event.context?.mapValues({ $0.mapValues(reducingURLs(inValue:)) }) {
+      context["device"]?["name"] = nil
       event.context = context
     }
     for exception in event.exceptions ?? [] {
       exception.value = exception.value.map(reducingURLs(in:))
+      // A captured error's description and user info, which Sentry copies here too.
+      if let mechanism = exception.mechanism {
+        mechanism.desc = mechanism.desc.map(reducingURLs(in:))
+        mechanism.data = mechanism.data?.mapValues(reducingURLs(inValue:))
+      }
     }
     // The scope's own breadcrumbs skip beforeBreadcrumb, so each event's are scrubbed here too.
     event.breadcrumbs = event.breadcrumbs?.compactMap(scrub)
@@ -85,5 +90,15 @@ enum TelemetryPrivacy {
   // Text, such as a crash reason or a span's "GET <url>", with each web URL in it reduced.
   static func reducingURLs(in text: String) -> String {
     text.replacing(webURL) { reduce(String($0.output)) }
+  }
+
+  // Data with each web URL in its strings, however deeply nested, reduced.
+  static func reducingURLs(inValue value: Any) -> Any {
+    switch value {
+    case let text as String: reducingURLs(in: text)
+    case let dictionary as [String: Any]: dictionary.mapValues(reducingURLs(inValue:))
+    case let array as [Any]: array.map(reducingURLs(inValue:))
+    default: value
+    }
   }
 }
