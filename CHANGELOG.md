@@ -13,14 +13,14 @@ follow-up it cannot apply. See [releases](docs/releases.md).
   starts Sentry only in release builds; names the release
   `bundleID@version+build`, with the build as its dist and the commit as the
   `git-commit-hash` tag; enables MetricKit; sends user feedback; scrubs
-  personal data and URL queries from what Sentry sends; by default drops the
-  App Hang tracker's events for hangs the app recovered from; and takes the
-  app's attachments, event processing, and other options through hooks. It
-  pins `sentry-cocoa` exactly at 9.37.0. Its README records how it
-  reconciles PodHaven's and Screenr's Sentry setups. Its `Package.swift` and
-  sources are production files, and its tests stay here, where
-  `bundles/ios-app/tests/test-swift` runs them for iOS in the Simulator. An
-  adopter that enables no bundle syncs as before.
+  personal data, and the queries of the URLs Sentry records, from what it
+  sends; by default drops the App Hang tracker's events for hangs the app
+  recovered from; and takes the app's attachments, event processing, and
+  other options through hooks. It pins `sentry-cocoa` exactly at 9.37.0. Its
+  README records how it reconciles PodHaven's and Screenr's Sentry setups.
+  Its `Package.swift` and sources are production files, and its tests stay
+  here, where `bundles/ios-app/tests/test-swift` runs them for iOS in the
+  Simulator. An adopter that enables no bundle syncs as before.
 
 ### Manual follow-up
 

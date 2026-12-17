@@ -71,14 +71,16 @@ existed. Each choice, and what it changes for each app:
   nil)`, they carry no user, not even Sentry's installation ID, as in
   Screenr.
 - **Privacy scrub.** Telemetry's scrub has the last word on every event,
-  breadcrumb, span, and log: the user keeps only its ID, URLs lose their
-  credentials, query, and fragment, even in a captured error's details, the
-  device keeps no name, and logs lose user attributes. Beyond its URLs, it
-  doesn't judge what the app writes, such as messages, error descriptions,
-  and breadcrumb data, since PodHaven reports its own messages and error
-  details while Screenr removes member content. An app
-  scrubs its content in `processEvent`, which runs before the scrub, as
-  Screenr's route patterns and content rules would.
+  breadcrumb, span, and log: the user keeps only its ID, the device keeps no
+  name, and logs lose user attributes. URLs lose their credentials, query,
+  and fragment in requests, breadcrumbs, spans, exception values, and a
+  captured error's details, but not in an event's message or a log's text.
+  Beyond those URLs, it doesn't judge what the app writes, such as messages,
+  log text, error descriptions, and breadcrumb data, since PodHaven reports
+  its own messages and error details while Screenr removes member content.
+  An app scrubs its content, URLs in its messages and logs included, in
+  `processEvent`, which runs before the scrub, and in what its logging stack
+  forwards, as Screenr's route patterns and content rules would.
 - **No captured screens.** Screenshots, view hierarchies, and session replay
   stay off, whatever `configureOptions` sets: they show what a person sees.
 - **Failed requests.** Sentry's failed-request events stay off, as in both
