@@ -75,6 +75,12 @@ kept, and four commands into `bin/`, which the adopter page's
 command's docstring gives its options. The
 [design record](../../docs/template-design.md#ios-app-swift-checks-and-second-mac-lane--2026-12-16)
 gives the choices, such as what the bundle took from each app.
+`bundle.json` lists `.swift-format` as a
+[checked file](../../docs/releases.md#checked-files-in-bundles), so a sync
+that changes it runs the adopter's checks rather than taking the sync-only
+path, which the push gate would refuse;
+[a push gate test](tests/test_pre_push.py) changes every bundle file that is
+neither production nor checked and passes the gate.
 
 - `bin/format-swift` formats the Swift files Git lists under `lintRoots`, and
   with `--check` reports each difference once and fails.

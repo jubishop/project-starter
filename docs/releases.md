@@ -43,6 +43,8 @@ choices for maintainers, such as where its commands write output.
   one-line description.
 - `production`: patterns, such as `Packages/Telemetry/*`, where `*` also
   matches `/`, for its [production files](#production-files-in-bundles).
+- `checked`: patterns, as for `production`, for its
+  [checked files](#checked-files-in-bundles).
 - `gitignore`: patterns, such as `.build/`, that sync adds to the end of the
   managed `.gitignore` block under a comment naming the bundle.
 
@@ -109,6 +111,29 @@ A release that changes a bundle's production file uses the
 [full process](#cut-a-release), and its manual follow-up names the adopters
 that enable the bundle, which `bin/sync --status` lists. Each of them takes
 the [fleet sync](#sync-the-fleet) steps on the path above.
+
+### Checked files in bundles
+
+Some bundle files run nowhere in production but decide whether an adopter's
+checks pass, such as the `ios-app` bundle's `.swift-format`: `bin/check-ios`
+applies its rules, which can fail the adopter's Swift files, and
+`bin/pre-push-ios` refuses to push a change to it without a new pass.
+`bundle.json` lists them under `checked`, and the adopter's manifest records
+them, so removing or dropping the bundle still counts them. A sync that adds,
+changes, or removes one lists it under `checked` and is never sync-only:
+commit the synced files without `[skip ci]`, run `bin/check --full`, which
+records `ios-app`'s pass only for committed files, commit any fix it needs,
+push, and confirm CI. A fix to production code, such as reformatted Swift
+files, takes the adopter's path for production code, with the sync's commit,
+since the push gate refuses that commit without the fix. That commit keeps
+the [sync commit trailers](#sync-commit-trailers), since nothing it changes
+runs in production. A production file needs no `checked` entry, since its own
+path runs the checks.
+
+A release that changes a checked file gives each adopter that enables its
+bundle, which `bin/sync --status` lists, a manual follow-up: take these
+steps, and fix what the checks find, such as with `bin/format-swift` for new
+Swift rules.
 
 ## Imports of managed modules
 
@@ -211,7 +236,9 @@ other line there can stop it, so make every line of that paragraph a
 `Key: value` trailer, such as `Co-Authored-By:`, and keep `[skip ci]` and
 references such as `Refs #12` in earlier lines;
 `git interpret-trailers --parse` shows what Git reads. A sync with manual
-follow-up decides deployment by the adopter's own rules instead. Adding the
+follow-up decides deployment by the adopter's own rules instead, but a
+sync of [checked files](#checked-files-in-bundles) keeps the trailers on its
+commit. Adding the
 setting, or changing it, changes nothing that runs, so it may go in a
 sync-only commit. Add it whenever an adopter starts deciding deployment from
 every commit since its last deployment, at adoption or later, as the
@@ -226,7 +253,8 @@ Each adopter takes the path its own manual follow-up gives it. An adopter that
 no follow-up applies to, because the release has none or its follow-up applies
 only to other adopters, receives only what `bin/sync` writes. An adopter that
 a follow-up applies to, through an override, its own files, or a bundle's
-[production files](#production-files-in-bundles), takes the
+[production](#production-files-in-bundles) or
+[checked](#checked-files-in-bundles) files, takes the
 [fleet sync](#sync-the-fleet) steps. A follow-up step for every
 adopter, even an optional one, applies to every adopter, so that release, the
 starter included, uses the [full process](#cut-a-release). Ship any other
@@ -308,7 +336,8 @@ the changelog's manual follow-up, run `bin/check --full` there (only
 `bin/check --documents-only` when it changes only text), commit
 on its default branch, push, and confirm CI for the pushed
 commit. A sync that changes a bundle's
-[production files](#production-files-in-bundles) takes that section's path
+[production](#production-files-in-bundles) or
+[checked](#checked-files-in-bundles) files takes that section's path
 instead. When GitHub refuses to start CI or an adopter's self-hosted runners
 stay down, follow
 [hosted CI](../starter/docs/foundation/engineering-policy.md#hosted-ci). Rerun `bin/sync --status` to confirm that no adopter reports drift.

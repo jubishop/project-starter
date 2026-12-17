@@ -11,7 +11,7 @@
     "destinations": "Where bin/check-ios runs the test plan: a list of iPhone, iPad, or My Mac, such as [\"iPhone\"]",
     "packageTests": "Swift package folders whose tests bin/check-ios runs with swift test on the Mac, such as [\"ios/AppKit\"], or []",
     "lintRoots": "Folders whose Swift files bin/format-swift formats and checks, such as [\"ios\"]",
-    "checkedPaths": "Git pathspecs of the app's own files that a bin/check-ios pass covers, bin/pre-push-ios gates, and release notes read, such as [\"ios\", \":(exclude,glob)ios/*.md\"]; each adds the bundle's AppTelemetry Package.swift and sources, and the pass and gate its .swift-format, so name neither",
+    "checkedPaths": "Git pathspecs of the app's own files that a bin/check-ios pass covers, bin/pre-push-ios gates, and release notes read, such as [\"ios\", \":(exclude,glob)ios/*.md\"]; each adds the bundle's AppTelemetry Package.swift and sources, and the pass and gate its .swift-format, so name neither, nor another file the bundle syncs, which a sync may change with no checks",
     "testHostConfig": "The Git config key that names a second Mac's SSH destination for bin/check-ios, such as app.testHost; the value stays out of the repository",
     "testLane": "This repository's lane in home-infra's lane lock helper on the second Mac, such as app",
     "bundleId": "The app's bundle ID in App Store Connect, such as com.example.App",
@@ -24,5 +24,6 @@
     "versionTrailers": "Trailers for the release commands' version commits, such as {\"App-Deploy\": \"skip\"}; {} for none"
   },
   "production": ["Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources/*"],
+  "checked": [".swift-format"],
   "gitignore": [".build/", ".swiftpm/", "xcuserdata/", "/Packages/AppTelemetry/Package.resolved"]
 }

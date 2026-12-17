@@ -3,6 +3,48 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.21.0 — 2026-12-17
+
+### Synced
+
+- A bundle's `bundle.json` can list `checked` files, which run nowhere in
+  production but decide whether an adopter's checks pass, and the `ios-app`
+  bundle lists `.swift-format`
+  ([issue #139](https://github.com/jubishop/project-starter/issues/139)).
+  `bin/sync` records them in the adopter's manifest under `checked`, and a
+  sync that adds, changes, or removes one lists it under `checked` and
+  advises committing the synced files without `[skip ci]`, running
+  `bin/check --full`, committing any fix, pushing, and confirming CI, while
+  still printing the sync commit trailers. Before, such a sync got the
+  sync-only advice, so its `[skip ci]` commit, which records no
+  `bin/check-ios` pass, met `bin/pre-push-ios`'s refusal at every `ios-app`
+  adopter, and new rules could fail its Swift files unchecked. The
+  [engineering policy](starter/docs/foundation/engineering-policy.md#project-starter-bundles)
+  gives adopters the path, [releases](docs/releases.md#checked-files-in-bundles)
+  gives the release steps, and the
+  [design record](docs/template-design.md#checked-bundle-files--2026-12-17)
+  gives the choices. The `ios-app` adopter page and the `checkedPaths`
+  description now also say to name no other file the bundle manages, which a
+  sync-only commit may change.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The
+foundation's change is to the engineering policy's text, and no file under
+`starter/bin` or any but a Markdown page under a bundle's `files/` changed,
+so no adopter's imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.19.2's `bin/sync` and
+bundle, the new sync test's adopter got the sync-only advice for a change to
+`.swift-format`, and the new push gate test's sync-only change to every
+bundle file but AppTelemetry's production files, `.swift-format` included,
+met `bin/pre-push-ios`'s refusal.
+
 ## 4.20.0 — 2026-12-17
 
 ### Synced

@@ -1734,6 +1734,37 @@ agent found them only by reading this repository
   `xcodebuild`, so a Mac that lost Xcode fails the check rather than passing
   it.
 
+### Checked bundle files — 2026-12-17
+
+A bundle lists under `checked` its files that run nowhere in production but
+decide whether an adopter's checks pass, such as `ios-app`'s `.swift-format`,
+and a sync that changes one takes the adopter's checks rather than the
+[sync-only](releases.md#sync-only-releases) path
+([issue #139](https://github.com/jubishop/project-starter/issues/139)).
+`bin/pre-push-ios` refuses a push that changes `.swift-format` without a
+recorded `bin/check-ios` pass, so `bin/sync`'s sync-only advice would have
+stopped the fleet sync of such a release at every `ios-app` adopter's push,
+and new rules can fail the adopter's Swift files. The ship-issues coordinator
+decided from that evidence on 2026-12-17:
+
+- A separate `checked` list, not a wider `production` one. A formatter's
+  rules aren't production code, which runs when an application executes, and
+  the home push guard sends a sync that touches production files to a pull
+  request, so labeling them production would make each adopter take one, and
+  a deploy-on-push app a needless deploy, for a change that needs only its
+  checks.
+- `bin/sync` gives the advice, so the release process doesn't depend on a
+  maintainer noticing; a rule in [releases](releases.md) alone was rejected.
+- The sync's commit keeps the sync commit trailers, since nothing it changes
+  runs in production; a fix to production code that the checks call for,
+  such as reformatted Swift files, takes the adopter's production path.
+- The manifest records the list as it records `production`, so a release
+  that drops a checked file, or removing its bundle, still counts it.
+- The adopter page tells `checkedPaths` to name no other file the bundle
+  manages, since a sync-only commit may change one, and a bundle test
+  changes every file that is neither production nor checked and passes the
+  push gate.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

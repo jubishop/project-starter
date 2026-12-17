@@ -555,10 +555,14 @@ class SyncTests(unittest.TestCase):
             ("the foundation already syncs README.md", {"README.md": "# Readme\n"}, {"description": "Broken"}),
             ("bundles/broken and bundles/service both sync bin/service-address",
              {"bin/service-address": "# again\n"}, {"description": "Broken"}),
-            ("holds only description, settings, production, and gitignore",
+            ("holds only description, settings, production, checked, and gitignore",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "productoin": ["bin/*"]}),
             ("production pattern deploy/* matches none of its files",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "production": ["deploy/*"]}),
+            ("checked pattern .lintrc matches none of its files",
+             {"bin/broken": "# broken\n"}, {"description": "Broken", "checked": [".lintrc"]}),
+            ("checked must list patterns of its files",
+             {"bin/broken": "# broken\n"}, {"description": "Broken", "checked": ".lintrc"}),
             ("needs a one-line description", {"bin/broken": "# broken\n"}, {"settings": {}}),
             ("settings must map each setting to its description",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": 8080}}),
@@ -599,6 +603,73 @@ class SyncTests(unittest.TestCase):
         removed = self.sync("--remove-bundle", "service", str(repo), source=source).stdout
         self.assertIn("  removed: bin/service-address, ops/service.conf\n  production: ops/service.conf\n", removed)
         self.assertNotIn("bundles", self.manifest(repo))
+
+    def test_a_sync_that_changes_a_bundles_checked_files_gives_the_checks_advice_and_keeps_the_trailers(self):
+        # A checked file, such as a linter's rules, runs nowhere in production, but a change to it can fail the
+        # adopter's checks, so a sync that changes one takes them rather than the sync-only path.
+        source = self.source()
+        lint = {"bin/lint": "#!/bin/sh\nexit 0\n", ".lintrc": "rules\n", "config/legacy.lintrc": "old rules\n"}
+        self.add_bundle(source, "lint", lint, {"description": "A linter", "checked": [".lintrc", "config/*"]},
+                        tag="v2.1.0")
+        repo = self.target()
+        adopted = self.sync("--init", "--bundle", "lint", str(repo), source=source).stdout
+        self.assertIn("  checked: .lintrc, config/legacy.lintrc\n", adopted)
+        self.assertEqual(self.references(adopted), {"GUIDE.md#adopt-a-repository"})
+        manifest = self.manifest(repo)
+        self.assertEqual(manifest["checked"], [".lintrc", "config/legacy.lintrc"])
+        manifest["syncCommitTrailers"] = {"Deploy": "skip"}
+        self.write_manifest(repo, manifest, "Adopt with the lint bundle")
+
+        self.edit_bundle(source, "lint", "bin/lint", "# upstream change\n", "v2.1.1")
+        plain = self.sync(str(repo), source=source).stdout
+        self.assertNotIn("checked", plain)
+        self.assertEqual(self.references(plain), {"docs/releases.md#sync-only-releases",
+                                                  "docs/releases.md#sync-commit-trailers"})
+        self.commit(repo, "Sync")
+        self.edit_bundle(source, "lint", ".lintrc", "stricter rules\n", "v2.1.2")
+        for args in (("--dry-run",), ()):
+            with self.subTest(args=args):
+                checked = self.sync(*args, str(repo), source=source).stdout
+                self.assertIn("  updated: .lintrc\n  checked: .lintrc\n", checked)
+                self.assertEqual(self.references(checked), {"docs/releases.md#checked-files-in-bundles",
+                                                            "docs/releases.md#sync-commit-trailers"})
+                self.assertIn("bin/check --full", checked)
+                self.assertTrue(checked.endswith("\nDeploy: skip\n"))
+        self.commit(repo, "Sync a checked change")
+
+        # A release that drops a checked file still counts it, as does removing the bundle, by the manifest's list.
+        (source / "bundles/lint/files/config/legacy.lintrc").unlink()
+        (source / "bundles/lint/bundle.json").write_text(json.dumps({"description": "A linter",
+                                                                    "checked": [".lintrc"]}))
+        self.commit(source, "v2.2.0")
+        self.run_command("git", "tag", "v2.2.0", cwd=source)
+        dropped = self.sync(str(repo), source=source).stdout
+        self.assertIn("  removed: config/legacy.lintrc\n  checked: config/legacy.lintrc\n", dropped)
+        self.assertEqual(self.manifest(repo)["checked"], [".lintrc"])
+        self.commit(repo, "Sync")
+        removed = self.sync("--remove-bundle", "lint", str(repo), source=source).stdout
+        self.assertIn("  removed: .lintrc, bin/lint\n  checked: .lintrc\n", removed)
+        self.assertNotIn("checked", self.manifest(repo))
+
+    def test_a_sync_that_changes_ios_apps_swift_format_gives_the_checks_advice(self):
+        # bin/check-ios applies .swift-format's rules, and bin/pre-push-ios refuses a push that changes them without
+        # a new pass, which a sync-only commit never records.
+        repo = self.target()
+        self.sync("--init", "--bundle", "ios-app", "--ref", "WORKTREE", str(repo))
+        # The adopter stands in for one on an earlier release, whose rules differed.
+        rules = repo / ".swift-format"
+        rules.write_text(rules.read_text() + "\n")
+        manifest = self.manifest(repo)
+        manifest["managed"][".swift-format"] = digest(rules)
+        manifest["syncCommitTrailers"] = {"Deploy": "skip"}
+        self.write_manifest(repo, manifest, "Adopt with the ios-app bundle")
+        synced = self.sync("--ref", "WORKTREE", str(repo)).stdout
+        self.assertIn("  updated: .swift-format\n  checked: .swift-format\n", synced)
+        self.assertEqual(self.references(synced), {"docs/releases.md#checked-files-in-bundles",
+                                                   "docs/releases.md#sync-commit-trailers"})
+        self.assertIn("bin/check --full", synced)
+        self.assertTrue(synced.endswith("\nDeploy: skip\n"))
+        self.assertEqual(self.manifest(repo)["checked"], [".swift-format"])
 
     def test_the_ios_app_bundle_syncs_its_telemetry_package_as_production_code(self):
         package = ROOT / "bundles/ios-app/files/Packages/AppTelemetry"

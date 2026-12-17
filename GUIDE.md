@@ -122,7 +122,9 @@ paragraph, any deploy-skip trailers the adopter records as its
 lists files under `production` changes a bundle's production code, so it is
 never sync-only; deliver it as
 [production files in bundles](docs/releases.md#production-files-in-bundles)
-describes.
+describes. Nor is one that lists files under `checked`, which the adopter's
+checks read; take the steps of
+[checked files in bundles](docs/releases.md#checked-files-in-bundles).
 `bin/sync --status` reports each adopter's
 version, drift, overrides, bundles,
 [imports of managed modules](docs/releases.md#imports-of-managed-modules),

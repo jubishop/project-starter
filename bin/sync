@@ -27,12 +27,14 @@ PROJECT_OWNED = {"README.md", "docs/README.md", "memory/README.md", "docs/develo
                  "docs/git-remotes.md", ".config/knowledge.json", ".github/workflows/check.yml"}
 EXTRAS = {".github/workflows/check.yml": "extras/github/.github/workflows/check.yml"}
 # Opt-in bundles: bundles/<name>/bundle.json describes one, and bundles/<name>/files holds what it syncs. The manifest
-# maps each enabled bundle to its settings and lists the managed files that are production code. A bundle's .gitignore
+# maps each enabled bundle to its settings and lists the managed files that are production code, and those that are
+# checked: files outside production that the project's checks read, such as a formatter's rules. A bundle's .gitignore
 # lines join the end of the managed .gitignore block, under a comment naming it.
 BUNDLES = "bundles"
 PRODUCTION = "production"
+CHECKED = "checked"
 BUNDLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-BUNDLE_FIELDS = {"description", "settings", "production", "gitignore"}
+BUNDLE_FIELDS = {"description", "settings", PRODUCTION, CHECKED, "gitignore"}
 WORKTREE = "WORKTREE"
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?|(?:ssh://)?git@)github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?", re.I)
 SECRET_SCANNING = {"secret_scanning": "secret scanning", "secret_scanning_push_protection": "push protection"}
@@ -58,6 +60,11 @@ PRODUCTION_UPDATED = ("No commits were made. Review git diff and the changelog's
                       " delivers production code, such as through a pull request, with bin/check --full and its"
                       " deployment rules, never as a sync-only [skip ci] commit with its sync commit trailers"
                       " (docs/releases.md#production-files-in-bundles).")
+# Advice when a sync adds, changes, or removes a bundle's checked files, and none of its production files.
+CHECKED_UPDATED = ("No commits were made. Review git diff and the changelog's manual follow-up for each release synced.\n"
+                   "This sync changes files the project's checks read, the files listed under checked, so it is never"
+                   " sync-only: commit the synced files without [skip ci], run bin/check --full, commit any fix it"
+                   " needs, push, and confirm CI (docs/releases.md#checked-files-in-bundles).")
 
 
 def git(*args, cwd=ROOT, check=True):
@@ -114,8 +121,8 @@ def release(ref):
 def checked_bundles(raw, foundation):
     """Check each bundle's bundle.json and files, refusing a release with any bundle that could not sync safely.
 
-    Return {name: {"description", "settings": {name: description}, "production": [patterns], "gitignore": [lines],
-    "files"}}.
+    Return {name: {"description", "settings": {name: description}, "production": [patterns], "checked": [patterns],
+    "gitignore": [lines], "files"}}.
     """
     result, owners = {}, {}
     taken = set(foundation) | PROJECT_OWNED | set(BLOCKS) | {MANIFEST}
@@ -134,16 +141,18 @@ def checked_bundles(raw, foundation):
             return RuntimeError(where + "/bundle.json: " + text)
 
         if not isinstance(details, dict) or set(details) - BUNDLE_FIELDS:
-            raise problem("holds only description, settings, production, and gitignore")
+            raise problem("holds only description, settings, production, checked, and gitignore")
         description, settings = details.get("description"), details.get("settings", {})
-        production, gitignore = details.get(PRODUCTION, []), details.get("gitignore", [])
+        patterns = {field: details.get(field, []) for field in (PRODUCTION, CHECKED)}
+        gitignore = details.get("gitignore", [])
         if not isinstance(description, str) or not description.strip() or len(description.splitlines()) != 1:
             raise problem("needs a one-line description")
         if not isinstance(settings, dict) or not all(isinstance(text, str) and text.strip()
                                                      for text in settings.values()):
             raise problem("settings must map each setting to its description")
-        if not isinstance(production, list) or not all(isinstance(pattern, str) for pattern in production):
-            raise problem("production must list patterns of its files")
+        for field, listed in patterns.items():
+            if not isinstance(listed, list) or not all(isinstance(pattern, str) for pattern in listed):
+                raise problem(field + " must list patterns of its files")
         if not isinstance(gitignore, list) or not all(
                 isinstance(line, str) and line.splitlines() == [line] == [line.strip()] and not line.startswith("#")
                 and not any(marker in line for marker in MARKERS) for line in gitignore):
@@ -151,17 +160,18 @@ def checked_bundles(raw, foundation):
         files = parts.get("files", {})
         if not files and not gitignore:
             raise RuntimeError(where + ": syncs no files or .gitignore lines")
-        for pattern in production:
-            if not any(matches(path, [pattern]) for path in files):
-                raise problem("production pattern " + pattern + " matches none of its files")
+        for field, listed in patterns.items():
+            for pattern in listed:
+                if not any(matches(path, [pattern]) for path in files):
+                    raise problem(field + " pattern " + pattern + " matches none of its files")
         for path in sorted(files):
             if path in taken:
                 raise RuntimeError(where + "/files/" + path + ": the foundation already syncs " + path)
             if path in owners:
                 raise RuntimeError(BUNDLES + "/" + owners[path] + " and " + where + " both sync " + path)
             owners[path] = name
-        result[name] = {"description": description.strip(), "settings": settings, "production": production,
-                        "gitignore": gitignore, "files": files}
+        result[name] = {"description": description.strip(), "settings": settings, **patterns, "gitignore": gitignore,
+                        "files": files}
     return result
 
 
@@ -216,7 +226,7 @@ def sync_commit_trailers(manifest):
 
 class Plan:
     def __init__(self):
-        self.writes, self.removals, self.conflicts, self.notes, self.production = {}, [], [], [], []
+        self.writes, self.removals, self.conflicts, self.notes, self.production, self.checked = {}, [], [], [], [], []
         self.summary = {"added": [], "updated": [], "removed": []}
 
 
@@ -227,13 +237,15 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
     """
     result = Plan()
     overrides = dict(manifest.get("overrides", {}))
-    enabled, files, sources, production = enabled or {}, dict(files), {}, set()
+    enabled, files, sources = enabled or {}, dict(files), {}
+    listed = {PRODUCTION: set(), CHECKED: set()}
     for name, settings in sorted(enabled.items()):
         bundle = available[name]
         for relative, entry in bundle["files"].items():
             files[relative] = entry
             sources[relative] = BUNDLES + "/" + name + "/files/" + relative
-        production.update(relative for relative in bundle["files"] if matches(relative, bundle[PRODUCTION]))
+        for field, paths in listed.items():
+            paths.update(relative for relative in bundle["files"] if matches(relative, bundle[field]))
         missing = [key + " (" + text + ")" for key, text in bundle["settings"].items() if settings.get(key) is None]
         if missing:
             result.notes.append("the " + name + " bundle needs settings that " + MANIFEST + " lacks under "
@@ -363,16 +375,18 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
     }
     if enabled:
         updated_manifest[BUNDLES] = enabled
-    if production:
-        updated_manifest[PRODUCTION] = sorted(production)
+    for field, paths in listed.items():
+        if paths:
+            updated_manifest[field] = sorted(paths)
     if SYNC_COMMIT_TRAILERS in manifest:
         updated_manifest[SYNC_COMMIT_TRAILERS] = manifest[SYNC_COMMIT_TRAILERS]
     result.writes[MANIFEST] = ((json.dumps(updated_manifest, indent=2) + "\n").encode(), False)
-    # The manifest's earlier list keeps counting files a removed or dropped bundle took out of production.
-    recorded = manifest.get(PRODUCTION, [])
-    if not isinstance(recorded, list):
-        raise RuntimeError(MANIFEST + ": " + PRODUCTION + " must list paths")
-    result.production = sorted((set(result.writes) | set(result.removals)) & (production | set(recorded)))
+    # The manifest's earlier lists keep counting a file that a removed or dropped bundle, or a release, takes away.
+    for field, paths in listed.items():
+        recorded = manifest.get(field, [])
+        if not isinstance(recorded, list):
+            raise RuntimeError(MANIFEST + ": " + field + " must list paths")
+        setattr(result, field, sorted((set(result.writes) | set(result.removals)) & (paths | set(recorded))))
     return template["version"], result
 
 
@@ -441,8 +455,9 @@ def sync(target, ref, init, dry_run, force, enable=(), remove=()):
     for kind, paths in result.summary.items():
         if paths:
             print("  " + kind + ": " + ", ".join(paths))
-    if result.production:
-        print("  production: " + ", ".join(result.production))
+    for field in (PRODUCTION, CHECKED):
+        if getattr(result, field):
+            print("  " + field + ": " + ", ".join(getattr(result, field)))
     for note in result.notes:
         print("  note: " + note)
     scanning = secret_scanning(target)
@@ -458,13 +473,17 @@ def sync(target, ref, init, dry_run, force, enable=(), remove=()):
         print("Dry run; nothing was written.")
     else:
         apply(target, result)
-        print(ADOPTED if init else PRODUCTION_UPDATED if result.production else UPDATED)
+        print(ADOPTED if init else PRODUCTION_UPDATED if result.production else CHECKED_UPDATED if result.checked
+              else UPDATED)
     if result.production and (init or dry_run):
         print(PRODUCTION_ADOPTED if init else PRODUCTION_UPDATED.partition("\n")[2])
+    elif result.checked and dry_run and not init:
+        print(CHECKED_UPDATED.partition("\n")[2])
     if trailers and not result.production:
-        # Unindented, since Git reads an indented line as the previous trailer's continuation.
-        print("End a sync-only commit's message with this project's trailers from " + MANIFEST
-              + " (docs/releases.md#sync-commit-trailers):")
+        # Unindented, since Git reads an indented line as the previous trailer's continuation. A checked sync's commit
+        # keeps them, since nothing it changes runs in production.
+        print("End " + ("the sync commit's" if result.checked else "a sync-only commit's") + " message with this"
+              " project's trailers from " + MANIFEST + " (docs/releases.md#sync-commit-trailers):")
         print("\n".join(name + ": " + value for name, value in trailers.items()))
     return 0
 
