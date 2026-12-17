@@ -67,6 +67,11 @@ public struct TelemetryHooks: Sendable {
   /// Changes or drops an event, as Sentry's beforeSend does: return nil to drop it. It runs after
   /// the hang policy and before the privacy scrub, so the scrub sees what it adds.
   public var processEvent: @Sendable (Event) -> Event?
+  /// Changes or drops each breadcrumb as it is added, as Sentry's beforeBreadcrumb does: return nil
+  /// to drop it. It runs before the privacy scrub, and events and feedback carry what it returns, so
+  /// it is where an app scrubs its content from breadcrumbs: feedback skips `processEvent`.
+  /// Breadcrumbs added straight to a scope skip it, as they skip beforeBreadcrumb.
+  public var processBreadcrumb: @Sendable (Breadcrumb) -> Breadcrumb?
   /// Sets other Sentry options, such as tracing. Telemetry applies its privacy settings and
   /// callbacks afterward, so this can't turn them off, and runs an `initialScope` set here after
   /// its own, which sets the commit tag and user.
@@ -75,10 +80,12 @@ public struct TelemetryHooks: Sendable {
   public init(
     attachments: @escaping @Sendable () -> [Attachment] = { [] },
     processEvent: @escaping @Sendable (Event) -> Event? = { $0 },
+    processBreadcrumb: @escaping @Sendable (Breadcrumb) -> Breadcrumb? = { $0 },
     configureOptions: @escaping @Sendable (Options) -> Void = { _ in }
   ) {
     self.attachments = attachments
     self.processEvent = processEvent
+    self.processBreadcrumb = processBreadcrumb
     self.configureOptions = configureOptions
   }
 }

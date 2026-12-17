@@ -44,10 +44,10 @@ that writes them imports `Sentry` too.
 - `sendFeedback(_:name:email:attachments:)` sends a person's report as Sentry
   user feedback, or returns `.unavailable` from a build that doesn't report.
 - `TelemetryHooks` adds the app's attachments to every event, changes or drops
-  events in `processEvent`, and sets other Sentry options, such as tracing, in
-  `configureOptions`. An `initialScope` set there runs after Telemetry's, so
-  it can add tags or set the user, which the scrub cuts to its ID, while
-  events keep the commit tag.
+  events in `processEvent` and breadcrumbs in `processBreadcrumb`, and sets
+  other Sentry options, such as tracing, in `configureOptions`. An
+  `initialScope` set there runs after Telemetry's, so it can add tags or set
+  the user, which the scrub cuts to its ID, while events keep the commit tag.
 
 ## Decisions
 
@@ -81,8 +81,10 @@ existed. Each choice, and what it changes for each app:
   log text, error descriptions, and breadcrumb data, since PodHaven reports
   its own messages and error details while Screenr removes member content.
   An app scrubs its content, URLs in its messages and logs included, in
-  `processEvent`, which runs before the scrub, and in what its logging stack
-  forwards, as Screenr's route patterns and content rules would.
+  `processEvent` and `processBreadcrumb`, which run before the scrub, and in
+  what its logging stack forwards, as Screenr's route patterns and content
+  rules would. Breadcrumbs take their own hook, run as each is added, because
+  feedback carries them without `processEvent`.
 - **No captured screens.** Screenshots, view hierarchies, and session replay
   stay off, whatever `configureOptions` sets: they show what a person sees.
 - **Failed requests.** Sentry's failed-request events stay off, as in both
@@ -111,8 +113,9 @@ existed. Each choice, and what it changes for each app:
   PodHaven asks for them, or none, as Screenr sends, and with the app's
   screenshots and logs as attachments. Sentry sends feedback without
   `beforeSend`, so neither `processEvent` nor the event scrub sees it. It
-  carries the scope's user, only its ID, and breadcrumbs, which the scrub
-  saw as `SentrySDK.addBreadcrumb` added them.
+  carries the scope's user, only its ID, and breadcrumbs, which
+  `processBreadcrumb` and the scrub saw as `SentrySDK.addBreadcrumb` added
+  them.
 - **SDK version.** `sentry-cocoa` is pinned exactly, so every app ships the
   version these tests passed with. An app that also depends on it directly
   accepts that version, which ends PodHaven's tracking of the `v9.x` branch.

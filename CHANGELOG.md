@@ -7,6 +7,37 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 
 ### Synced
 
+- `AppTelemetry`'s `TelemetryHooks` adds `processBreadcrumb`, which changes
+  or drops each breadcrumb as it is added, before Telemetry's own breadcrumb
+  scrub ([issue #127](https://github.com/jubishop/project-starter/issues/127)).
+  sentry-cocoa sends user feedback without `beforeSend`, so `processEvent`
+  never saw the breadcrumbs feedback carries, and an app's content rules,
+  such as Screenr's route patterns, couldn't reach them. Telemetry now also
+  clears an app's `beforeBreadcrumbWithHint` set in `configureOptions`, which
+  sentry-cocoa ran in place of Telemetry's `beforeBreadcrumb`, skipping the
+  hook and the scrub.
+
+### Manual follow-up
+
+None. No adopter enables `ios-app` yet, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The release changes no
+managed module or script.
+
+### Verified
+
+`bin/check` passed 168 tests on macOS 27.0.1 with Python 3.15.3 and Git
+2.56.1, and `bundles/ios-app/tests/test-swift` passed the package's 11 tests,
+12 runs, on an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3. Both new
+tests failed first: with the hook declared but not yet run, an error event
+and a feedback report each carried a breadcrumb's member path, its title,
+and a breadcrumb the hook drops; and before Telemetry cleared
+`beforeBreadcrumbWithHint`, a feedback report from an app that set it
+carried a breadcrumb URL's query and the title the hook removes.
+
+## 4.14.0 — 2026-12-16
+
+### Synced
+
 - The `vps-service` bundle now backs up an app's database to its private R2
   bucket with restic, checks the backups, and alerts the owner when a unit
   fails, generalizing Screenr's PostgreSQL backups and the SQLite backups of

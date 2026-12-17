@@ -16,6 +16,7 @@ struct TelemetryTests {
     hangReporting: HangReporting = .fatalOnly,
     attachments: @escaping @Sendable () -> [Sentry.Attachment] = { [] },
     processEvent: @escaping @Sendable (Event) -> Event? = { $0 },
+    processBreadcrumb: @escaping @Sendable (Breadcrumb) -> Breadcrumb? = { $0 },
     configureOptions: @escaping @Sendable (Options) -> Void = { _ in }
   ) -> Telemetry {
     let capture = capture
@@ -33,6 +34,7 @@ struct TelemetryTests {
       hooks: TelemetryHooks(
         attachments: attachments,
         processEvent: processEvent,
+        processBreadcrumb: processBreadcrumb,
         configureOptions: { options in
           capture.configure(options)
           configureOptions(options)
@@ -263,6 +265,83 @@ struct TelemetryTests {
     #expect(form?["message"] as? String == "The list froze")
     #expect(form?["contact_email"] as? String == "alice@example.com")
     #expect(items.filter { $0.type == "attachment" }.map(\.filename) == ["screenshot.jpg"])
+  }
+
+  @Test func theBreadcrumbHookChangesWhatEventsAndFeedbackCarry() async throws {
+    defer { capture.close() }
+    // An app's content rules, as Screenr's would: a member's path becomes its route pattern, a
+    // title naming content goes, and a clipboard breadcrumb goes entirely.
+    let telemetry = start(processBreadcrumb: { crumb in
+      guard crumb.category != "clipboard" else { return nil }
+      if let url = crumb.data?["url"] as? String {
+        crumb.setData(
+          value: url.replacing(/\/members\/[^\/?#]+/, with: "/members/:member"),
+          key: "url"
+        )
+      }
+      crumb.setData(value: nil, key: "title")
+      return crumb
+    })
+    let visit = Breadcrumb(level: .info, category: "navigation")
+    visit.setData(value: "https://screenr.example/members/alice-kim?tab=videos", key: "url")
+    visit.setData(value: "Alice's surprise party", key: "title")
+    visit.setData(value: "grid", key: "layout")
+    SentrySDK.addBreadcrumb(visit)
+    let copied = Breadcrumb(level: .info, category: "clipboard")
+    copied.message = "Copied Alice's address"
+    SentrySDK.addBreadcrumb(copied)
+
+    SentrySDK.capture(error: Failure())
+    telemetry.sendFeedback("The list froze")
+
+    let items = try await capture.items { items in
+      ["event", "feedback"].allSatisfy { type in items.contains { $0.type == type } }
+    }
+    for type in ["event", "feedback"] {
+      let item = try #require(items.filter { $0.type == type }.only)
+      let crumbs = try item.json["breadcrumbs"] as? [[String: Any]] ?? []
+      let visits = crumbs.filter { $0["category"] as? String == "navigation" }
+      let data = visits.only?["data"] as? [String: Any]
+      #expect(data?["url"] as? String == "https://screenr.example/members/:member", "In \(type)")
+      #expect(data?["layout"] as? String == "grid", "In \(type)")
+      #expect(!crumbs.contains { $0["category"] as? String == "clipboard" }, "In \(type)")
+      for leak in ["alice-kim", "surprise party", "Alice's address", "tab=videos"] {
+        #expect(!item.text.contains(leak), "The \(type) contains \(leak).")
+      }
+    }
+  }
+
+  // Sentry runs beforeBreadcrumbWithHint in place of beforeBreadcrumb when an app sets it.
+  @diagnose(
+    DeprecatedDeclaration,
+    as: ignored,
+    reason: "An app could set sentry-cocoa 9's deprecated beforeBreadcrumbWithHint"
+  )
+  @Test func anAppsBreadcrumbCallbackSkipsNeitherTheHookNorTheScrub() async throws {
+    defer { capture.close() }
+    let telemetry = start(
+      processBreadcrumb: { crumb in
+        crumb.setData(value: nil, key: "title")
+        return crumb
+      },
+      configureOptions: { options in
+        options.beforeBreadcrumbWithHint = { crumb, _ in crumb }
+      }
+    )
+    let search = Breadcrumb(level: .info, category: "navigation")
+    search.setData(value: "https://api.example.com/search?q=dune", key: "url")
+    search.setData(value: "Dune Messiah", key: "title")
+    SentrySDK.addBreadcrumb(search)
+
+    telemetry.sendFeedback("Search is slow")
+
+    let feedback = try #require(try await capture.items(ofType: "feedback").only)
+    let crumbs = try feedback.json["breadcrumbs"] as? [[String: Any]] ?? []
+    let urls = crumbs.compactMap { ($0["data"] as? [String: Any])?["url"] as? String }
+    #expect(urls.contains("https://api.example.com/search"))
+    for leak in ["q=dune", "Dune Messiah"] {
+      #expect(!feedback.text.contains(leak), "The feedback contains \(leak).")
+    }
   }
 
   @Test func appOptionsSetTracingWhileSpansKeepNoQueries() async throws {

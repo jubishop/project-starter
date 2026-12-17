@@ -5,7 +5,8 @@ import Sentry
 // beforeSendLog callbacks. Sentry is set to collect no personal data, and this removes any that
 // slips through: the user keeps only its opaque ID, a URL loses its credentials, query, and
 // fragment, and the device keeps no name. Beyond its URLs, what the app itself writes, such as
-// messages and error details, is the app's to scrub through its processEvent hook.
+// messages, error details, and breadcrumb data, is the app's to scrub through its processEvent and
+// processBreadcrumb hooks.
 enum TelemetryPrivacy {
   // Breadcrumb and span data that holds a URL, and data that holds a URL's query or fragment.
   private static let urlKeys: Set<String> = ["url", "to", "from", "http.url", "url.full"]

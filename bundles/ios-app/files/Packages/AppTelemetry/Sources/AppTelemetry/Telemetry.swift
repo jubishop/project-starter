@@ -113,7 +113,7 @@ public final class Telemetry: Sendable {
     options.sessionReplay.onErrorSampleRate = 0
     #endif
     Self.setBeforeSend(options, hangReporting: configuration.hangReporting, hooks: hooks)
-    options.beforeBreadcrumb = TelemetryPrivacy.scrub
+    Self.setBeforeBreadcrumb(options, hooks: hooks)
     options.beforeSendSpan = TelemetryPrivacy.scrub
     options.beforeSendLog = { log in
       let environment = self.environment.withLock { $0 }
@@ -148,6 +148,22 @@ public final class Telemetry: Sendable {
         }
       }
       return TelemetryPrivacy.scrub(event)
+    }
+  }
+
+  // Applies the app's breadcrumb processing, then the privacy scrub, as each breadcrumb is added.
+  // Feedback carries breadcrumbs as they leave here, since Sentry sends it without beforeSend.
+  // Sentry runs beforeBreadcrumbWithHint in place of beforeBreadcrumb, so an app's is cleared.
+  @diagnose(
+    DeprecatedDeclaration,
+    as: ignored,
+    reason: "sentry-cocoa 9 prefers its deprecated beforeBreadcrumbWithHint when one is set"
+  )
+  private static func setBeforeBreadcrumb(_ options: Options, hooks: TelemetryHooks) {
+    options.beforeBreadcrumbWithHint = nil
+    options.beforeBreadcrumb = { breadcrumb in
+      guard let breadcrumb = hooks.processBreadcrumb(breadcrumb) else { return nil }
+      return TelemetryPrivacy.scrub(breadcrumb)
     }
   }
 
