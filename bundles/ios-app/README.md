@@ -28,3 +28,14 @@ source folders named `build`.
 
 [Its test](tests/test_gitignore.py) syncs the bundle into a fixture adopter
 and checks which output and source files Git then lists as untracked.
+
+## Sentry intake and triage
+
+The bundle syncs the daily Sentry intake workflow, `bin/snissue`,
+`bin/snfeedback`, the `analyze-sentry-issue` and `analyze-sentry-feedback`
+skills, and their helpers, which its `sentry*` settings configure. The
+[helpers' README](files/.agents/scripts/sentry-cli/README.md) gives an
+adopter's setup, and the
+[design record](../../docs/template-design.md#ios-app-sentry-intake-and-triage--2026-12-16)
+gives its choices. [Its tests](tests/test_sentry.py) run an adopter's copies
+against fake `sentry`, `gh`, and `claude` commands and a fake Sentry API.

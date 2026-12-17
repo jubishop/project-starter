@@ -34,7 +34,7 @@ setup installs them all.
 
 `bin/check` runs the maintainer suite: document checks, ShellCheck,
 [actionlint](https://github.com/rhysd/actionlint/blob/main/docs/install.md),
-and behavior tests against copies of the starter.
+and behavior tests against copies of the starter and of each bundle.
 [CI](.github/workflows/check.yml) runs it on Ubuntu and macOS. Outside CI,
 it also runs `bin/smoke-qmd`, a smoke test with the Mac's real QMD, when a
 change touches the knowledge tools. See [releases](docs/releases.md) for

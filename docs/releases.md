@@ -33,7 +33,8 @@ A bundle is an opt-in set of managed files and `.gitignore` lines that
 adopters of one kind share, such as iOS apps. `bundles/<name>/bundle.json`
 describes it, and `bundles/<name>/files/` holds what sync installs, at its
 paths in the adopter. The rest of the bundle's folder stays here: its tests,
-in `tests/`, which `bin/check` runs, and a `README.md` that records its
+in `tests/`, which `bin/check` runs and which should sync the bundle into a
+fixture adopter and run its files there, and a `README.md` that records its
 choices for maintainers, such as where its commands write output.
 `bundle.json` holds:
 
@@ -67,7 +68,7 @@ bundle's settings, such as an app's names:
 
 ```json
 "bundles": {
-  "ios-app": {"scheme": "Groceries", "sentryProject": "groceries-ios"}
+  "ios-app": {"scheme": "Groceries", "sentryProjects": ["groceries-ios", "groceries-server"]}
 }
 ```
 

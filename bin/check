@@ -3,7 +3,7 @@
 
 Validate the guide, the starter's documents, the bundles as bin/sync reads them, and this repository's skills, check
 Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, and
-each bundle's tests on the current platform. Outside GitHub Actions, a change to the knowledge tools also runs
+each bundle's tests, on the current platform. Outside GitHub Actions, a change to the knowledge tools also runs
 bin/smoke-qmd with this machine's real QMD. The check has no modes: it always runs everything.
 """
 import ast
@@ -53,15 +53,17 @@ def main():
     if (root / "bundles").is_dir():
         subprocess.run([str(root / "bin/sync"), "--list-bundles", "--ref", "WORKTREE"], check=True,
                        stdout=subprocess.DEVNULL)
-    for folder in (root / "bin", root / "tests", root / "starter/bin", *sorted(root.glob("bundles/*/files/bin"))):
-        for path in folder.iterdir():
-            if path.is_file() and (path.suffix == ".py" or path.read_bytes().startswith(b"#!/usr/bin/env python3")):
-                ast.parse(path.read_text(), filename=str(path))
+    python = [path for folder in (root / "bin", root / "tests", root / "starter/bin") for path in folder.iterdir()]
+    python += [path for path in sorted(root.glob("bundles/*/**/*")) if "__pycache__" not in path.parts]
+    for path in python:
+        if path.is_file() and (path.suffix == ".py" or path.read_bytes().startswith(b"#!/usr/bin/env python3")):
+            ast.parse(path.read_text(), filename=str(path))
     if (root / "starter/.envrc").is_file():
         subprocess.run(["shellcheck", "--shell=bash", str(root / "starter/.envrc")], check=True)
     subprocess.run(["shellcheck", "--shell=sh", *map(str, sorted((root / "starter/bin/hooks").iterdir()))], check=True)
     workflows = sorted((root / ".github/workflows").glob("*.yml"))
     workflows += sorted((root / "extras/github/.github/workflows").glob("*.yml"))
+    workflows += sorted(root.glob("bundles/*/files/.github/workflows/*.yml"))
     subprocess.run(["actionlint", *map(str, workflows)], cwd=root, check=True)
     # Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name.
     for tests in (root / "tests", *sorted(root.glob("bundles/*/tests"))):

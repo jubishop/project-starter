@@ -1,0 +1,519 @@
+"""Run the ios-app bundle's Sentry intake, triage commands, and helpers in a fixture adopter.
+
+bin/sync installs the bundle from this checkout into a disposable repository whose settings list two Sentry
+projects, and each test runs the adopter's copies against fake sentry, gh, and claude commands and a fake Sentry API.
+"""
+
+import base64
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from urllib.parse import urlencode
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fakes  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[3]
+ORG, REPO = "example-org", "owner/app"
+SETTINGS = {"sentryOrg": ORG, "sentryProjects": ["app-ios", "app-server"],
+            "sentryLabels": {"app-ios": ["area: ios", "investigation"], "app-server": ["area: server"]},
+            "sentryIntakePriority": "p2"}
+SHA = "0123456789abcdef0123456789abcdef01234567"
+GIT = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_NAME": "Test",
+       "GIT_AUTHOR_EMAIL": "test@example.invalid", "GIT_COMMITTER_NAME": "Test",
+       "GIT_COMMITTER_EMAIL": "test@example.invalid"}
+BOT = {"__typename": "Bot", "login": "github-actions"}
+FINDINGS = "<!-- analyze-sentry-issue-findings:start -->\n## Findings\n<!-- analyze-sentry-issue-findings:end -->"
+
+
+def issue(number, body, state="OPEN", author=BOT, labels=(), title="Tracking"):
+    return {"number": number, "title": title, "state": state, "stateReason": "COMPLETED" if state == "CLOSED" else None,
+            "body": body, "author": author, "labels": {"nodes": [{"name": name} for name in labels]}}
+
+
+# The repository's issues: #1 an intake issue missing its label and instructions, #2 the owner's analyzed issue that
+# only links its error, #3 a closed issue whose error recurred, #4 a stranger's copy of a marker, #5 closed feedback,
+# and #6 an intake issue that already has its instructions.
+GITHUB_ISSUES = [
+    issue(1, "<!-- sentry-issue:1001 -->\nAn unresolved Sentry issue needs triage."),
+    issue(2, f"See https://{ORG}.sentry.io/issues/1002/ for the crash.\n{FINDINGS}",
+          author={"__typename": "User", "login": "Owner"}, labels=["sentry-issue"]),
+    issue(3, "<!-- sentry-issue:1003 -->\n## Sentry closeout\n", state="CLOSED", labels=["sentry-issue"]),
+    issue(4, "<!-- sentry-issue:1004 -->", author={"__typename": "User", "login": "stranger"}),
+    issue(5, "<!-- sentry-feedback:app-ios:2001 -->", state="CLOSED", labels=["sentry-feedback"]),
+    issue(6, "<!-- sentry-issue:1005 -->", labels=["sentry-issue"]),
+]
+COMMENTS = {"6": [{"body": "<!-- snissue:1005 -->\nanalyze first", "author": BOT}]}
+LABELS = ["sentry-issue", "sentry-feedback", "area: ios", "area: server", "investigation", "p2"]
+
+
+def make_fake(directory, name, source):
+    path = directory / name
+    path.write_text(f"#!{sys.executable}\n{source}")
+    path.chmod(0o755)
+
+
+class AdopterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(prefix="ios-app sentry ")
+        cls.base = Path(cls.temporary.name).resolve()
+        cls.adopter = cls.base / "adopter"
+        cls.adopter.mkdir()
+        env = dict(os.environ, **GIT)
+        for command in (["git", "init", "-q", "-b", "main"], ["git", "commit", "-q", "--allow-empty", "-m", "Start"],
+                        [str(ROOT / "bin/sync"), "--init", "--ref", "WORKTREE", "--bundle", "ios-app", "."]):
+            subprocess.run(command, cwd=cls.adopter, env=env, check=True, capture_output=True, timeout=120)
+        manifest_path = cls.adopter / ".project-starter.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["bundles"]["ios-app"] = SETTINGS
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+        subprocess.run(["git", "remote", "add", "origin", f"git@github.com:{REPO}.git"], cwd=cls.adopter, env=env,
+                       check=True)
+        for command in (["git", "add", "-A"], ["git", "commit", "-q", "-m", "Adopt with ios-app"]):
+            subprocess.run(command, cwd=cls.adopter, env=env, check=True, timeout=60)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temporary.cleanup()
+
+    def setUp(self):
+        work = tempfile.TemporaryDirectory(prefix="run ", dir=self.base)
+        self.addCleanup(work.cleanup)
+        self.work = Path(work.name)
+        fake = self.work / "bin"
+        fake.mkdir()
+        for name, source in (("sentry", fakes.SENTRY), ("gh", fakes.GH), ("claude", fakes.CLAUDE)):
+            make_fake(fake, name, source)
+        # Only these commands are on PATH, so no real fzf, sentry, or gh can answer.
+        (fake / "python3").symlink_to(sys.executable)
+        (fake / "git").symlink_to(shutil.which("git"))
+        self.sentry_state, self.gh_state = self.work / "sentry.json", self.work / "gh.json"
+        self.write_sentry({})
+        self.write_gh()
+        self.env = {"PATH": f"{fake}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(self.work),
+                    "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1", "FAKE_SENTRY": str(self.sentry_state),
+                    "FAKE_GH": str(self.gh_state), "FAKE_CLAUDE": str(self.work / "claude.json"), **GIT}
+
+    def write_sentry(self, state):
+        self.sentry_state.write_text(json.dumps({"org": ORG, **state}))
+
+    def write_gh(self, issues=GITHUB_ISSUES, comments=COMMENTS):
+        self.gh_state.write_text(json.dumps({"issues": issues, "comments": comments, "labels": LABELS}))
+
+    def run_command(self, *args, cwd=None, input=None, env=None, code=0):
+        result = subprocess.run([str(self.adopter / args[0]), *args[1:]], cwd=cwd or self.adopter,
+                                env={**self.env, **(env or {})}, input=input, capture_output=True, text=True,
+                                timeout=60)
+        self.assertEqual(result.returncode, code, (args, result.stdout, result.stderr))
+        return result
+
+    def calls(self, path):
+        calls = path.with_name(path.name + ".calls")
+        return [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
+
+    def gh_writes(self):
+        return [call for call in self.calls(self.gh_state) if call["args"][0] == "issue"]
+
+
+class InstallTests(AdopterTests):
+    def test_sync_installs_commands_skills_and_workflow_that_pass_the_adopters_checks(self):
+        manifest = json.loads((self.adopter / ".project-starter.json").read_text())
+        for relative in ("bin/sentry-intake", "bin/snissue", "bin/snfeedback", "bin/_sentry.py",
+                         ".github/workflows/sentry-intake.yml", ".agents/skills/analyze-sentry-issue/SKILL.md",
+                         ".agents/skills/analyze-sentry-feedback/SKILL.md",
+                         ".agents/scripts/sentry-cli/close_sentry_issue.py"):
+            self.assertIn(relative, manifest["managed"])
+        self.assertNotIn("production", manifest)
+        check = ("import sys; sys.path.insert(0, 'bin'); from pathlib import Path; "
+                 "from _checks import validate, skill_errors; root = Path('.').resolve(); "
+                 "print('\\n'.join(validate(root) + skill_errors(root)))")
+        result = subprocess.run([sys.executable, "-c", check], cwd=self.adopter, capture_output=True, text=True,
+                                env={**self.env, "PATH": os.environ["PATH"]}, timeout=60)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
+        helpers = sorted(path.relative_to(self.adopter).as_posix()
+                         for path in (self.adopter / ".agents/scripts/sentry-cli").glob("*.py"))
+        self.assertEqual(len(helpers), 6)
+        for command in ("bin/sentry-intake", "bin/snissue", "bin/snfeedback", *helpers):
+            self.assertIn("sage", self.run_command(command, "--help").stdout)
+
+    def test_commands_name_missing_settings_and_bad_values(self):
+        manifest_path = self.adopter / ".project-starter.json"
+        original = manifest_path.read_text()
+        self.addCleanup(manifest_path.write_text, original)
+        manifest = json.loads(original)
+        manifest["bundles"]["ios-app"] = {"sentryOrg": ORG}
+        manifest_path.write_text(json.dumps(manifest))
+        missing = self.run_command("bin/snissue", "--list", code=1).stderr
+        self.assertIn("lacks the ios-app bundle's setting sentryProjects", missing)
+        manifest["bundles"]["ios-app"] = dict(SETTINGS, sentryLabels={"other": ["x"]})
+        manifest_path.write_text(json.dumps(manifest))
+        wrong = self.run_command("bin/sentry-intake", env={"SENTRY_AUTH_TOKEN": "token"}, code=1).stderr
+        self.assertIn("sentryLabels must map projects in sentryProjects", wrong)
+        manifest["bundles"]["ios-app"] = dict(SETTINGS, sentryProjects=[], sentryLabels={})
+        manifest_path.write_text(json.dumps(manifest))
+        self.assertIn("nothing to track", self.run_command("bin/sentry-intake").stdout)
+        self.assertEqual(self.calls(self.gh_state), [])
+
+
+class IntakeTests(AdopterTests):
+    """bin/sentry-intake against a fake Sentry API that holds two projects' feedback and errors."""
+
+    def setUp(self):
+        super().setUp()
+        self.puts = {}
+        self.fail = set()
+        self.api = fakes.SentryApi(self.respond)
+        self.addCleanup(self.api.close)
+        self.env.update(SENTRY_API_URL=self.api.url + "/api/0", SENTRY_AUTH_TOKEN="token", GH_REPO=REPO)
+
+    def respond(self, method, path, params, body):
+        full, path = path, path.removeprefix(f"/api/0/organizations/{ORG}/")
+        if path in self.fail:
+            return 500, {"detail": "a person's text"}, None
+        if method == "PUT":
+            self.puts[path] = body
+            return 200, {"status": body["status"]}, None
+        if path == "projects/":
+            return 200, [{"slug": "other", "id": "33"}, {"slug": "app-ios", "id": "11"},
+                         {"slug": "app-server", "id": "22"}], None
+        if path == "issues/":
+            kind = "feedback" if params["query"].startswith("issue.category:feedback") else "issue"
+            self.assertEqual(params["statsPeriod"], "90d")
+            if kind == "issue":
+                self.assertIn("!has:diagnostic-run", params["query"])
+            rows = {("feedback", "11"): [{"id": "2002", "shortId": "APP-IOS-9", "firstSeen": "2026-12-16T03:30:00Z"},
+                                         {"id": "2001", "shortId": "APP-IOS-8", "firstSeen": "2026-12-01T20:00:00Z"}],
+                    ("issue", "11"): [{"id": i, "shortId": f"APP-IOS-{i[-1]}"} for i in ("1001", "1002", "1005",
+                                                                                         "1006")],
+                    ("issue", "22"): [{"id": i, "shortId": f"APP-SERVER-{i[-1]}"} for i in ("1003", "1004", "1007")],
+                    }.get((kind, params["project"]), [])
+            if (kind, params["project"]) == ("issue", "22"):  # Two pages.
+                if params.get("cursor"):
+                    return 200, rows[2:], None
+                return 200, rows[:2], full + "?" + urlencode(dict(params, cursor="next"))
+            return 200, rows, None
+        if path == "issues/2002/events/latest/":
+            return 200, {"tags": [{"key": "release", "value": "com.example.App@1.0+7"},
+                                  {"key": "dist", "value": "7"}, {"key": "user", "value": "id:secret"}]}, None
+        if path == "issues/1006/activities/":
+            return 200, {"activity": [{"type": "note"},
+                                      {"type": "set_regression", "dateCreated": "2026-12-10T00:00:00Z"},
+                                      {"type": "set_resolved_in_release", "dateCreated": "2026-12-01T00:00:00Z",
+                                       "data": {"version": "com.example.App@1.0+5"}}]}, None
+        if path == "issues/1007/activities/":
+            return 200, {"activity": [{"type": "set_regression", "dateCreated": "2026-12-10T00:00:00Z"},
+                                      {"type": "set_resolved", "dateCreated": "2026-12-01T00:00:00Z"}]}, None
+        if path.endswith("/activities/"):
+            return 200, {"activity": []}, None
+        if path in ("issues/1006/events/", "issues/1007/events/"):
+            self.assertEqual(params["query"], "!has:diagnostic-run")
+            self.assertTrue(params["start"].startswith("2026-12-01T00:00:00"))
+            return 200, [] if "1006" in path else [{"id": "e1"}], None
+        if path == "issues/1006/":
+            return 200, {"status": "resolved" if path in self.puts else "unresolved"}, None
+        return 404, {}, None
+
+    def test_files_labels_comments_and_restores_probe_only_regressions(self):
+        output = self.run_command("bin/sentry-intake").stdout
+        self.assertTrue(all(call["authorization"] == "Bearer token" for call in self.api.calls))
+        created = {call["args"][call["args"].index("--title") + 1]: call
+                   for call in self.gh_writes() if call["args"][1] == "create"}
+        self.assertEqual(sorted(created), ["Triage Sentry feedback APP-IOS-9", "Triage Sentry issue APP-SERVER-4",
+                                           "Triage Sentry issue APP-SERVER-7",
+                                           "Triage recurrence of Sentry issue APP-SERVER-3"])
+        feedback = created["Triage Sentry feedback APP-IOS-9"]
+        labels = [value for flag, value in zip(feedback["args"], feedback["args"][1:]) if flag == "--label"]
+        self.assertEqual(labels, ["sentry-feedback", "area: ios", "investigation", "p2"])
+        self.assertEqual(feedback["body"].splitlines()[:4], [
+            "<!-- sentry-feedback:app-ios:2002 -->",
+            f"- **Feedback:** [APP-IOS-9](https://{ORG}.sentry.io/feedback/?feedbackSlug=app-ios%3A2002&project=11)",
+            "- **Date:** 2026-12-15 (Pacific)", "- **Build:** `com.example.App@1.0+7` (dist `7`)"])
+        self.assertNotIn("secret", feedback["body"])
+        recurrence = created["Triage recurrence of Sentry issue APP-SERVER-3"]
+        self.assertIn("- **Earlier tracking issues:** #3", recurrence["body"])
+        self.assertIn(f"[APP-SERVER-3](https://{ORG}.sentry.io/issues/1003/)", recurrence["body"])
+        server_labels = [value for flag, value in zip(recurrence["args"], recurrence["args"][1:]) if flag == "--label"]
+        self.assertEqual(server_labels, ["sentry-issue", "area: server", "p2"])
+        # The stranger's #4 tracks nothing, so 1004 gets its own issue.
+        self.assertIn("<!-- sentry-issue:1004 -->", created["Triage Sentry issue APP-SERVER-4"]["body"])
+
+        self.assertEqual([call["args"][2:] for call in self.gh_writes() if call["args"][1] == "edit"],
+                         [["1", "--repo", REPO, "--add-label", "sentry-issue"]])
+        comments = {call["args"][2]: call["body"] for call in self.gh_writes() if call["args"][1] == "comment"}
+        self.assertEqual(sorted(comments, key=int), ["1", "7", "8", "9", "10"])
+        self.assertEqual(comments["1"].splitlines()[:2], [
+            "<!-- snissue:1001 -->", "<!-- fix-issue-prerequisite: analyze-sentry-issue 1001 -->"])
+        feedback_comment = comments[next(number for number, body in comments.items() if "sfeedback" in body)]
+        self.assertIn("Run `bin/snfeedback app-ios:2002` from a checkout of this repository", feedback_comment)
+
+        self.assertEqual(self.puts, {"issues/1006/": {"status": "resolved",
+                                                      "statusDetails": {"inRelease": "com.example.App@1.0+5"}}})
+        self.assertIn("Skipped probe-only regression: APP-IOS-6", output)
+        self.assertIn("Found 2 unresolved feedback item(s) and 7 unresolved error issue(s); 4 already tracked.", output)
+        self.assertIn("Filed 1 feedback issue(s), 2 error issue(s), and 1 recurrence issue(s); added 1 label(s) and "
+                      "5 instruction comment(s).", output)
+        self.assertIn("Skipped 1 probe-only regression(s); restored 1 resolution(s).", output)
+
+        # A second run finds everything tracked and instructed, and changes nothing.
+        before = len(self.gh_writes())
+        self.puts.clear()
+        again = self.run_command("bin/sentry-intake").stdout
+        self.assertEqual(len(self.gh_writes()), before)
+        self.assertIn("8 already tracked", again)
+
+    def test_dry_run_writes_nothing_and_reports_what_it_would(self):
+        summary = self.work / "summary.md"
+        output = self.run_command("bin/sentry-intake", "--dry-run", env={"GITHUB_STEP_SUMMARY": str(summary)}).stdout
+        self.assertEqual(self.gh_writes(), [])
+        self.assertEqual(self.puts, {})
+        self.assertIn("Would file: Triage Sentry feedback APP-IOS-9, labeled sentry-feedback, area: ios, "
+                      "investigation, p2", output)
+        self.assertIn("Would resolve APP-IOS-6 again in release com.example.App@1.0+5", output)
+        self.assertTrue(summary.read_text().startswith("## Sentry intake\n\nFound 2 unresolved feedback item(s)"))
+
+    def test_a_failed_read_acts_on_nothing_and_a_failed_restore_fails_the_run(self):
+        self.fail.add("issues/")
+        failed = self.run_command("bin/sentry-intake", code=1).stderr
+        self.assertIn("Sentry returned HTTP 500 for GET /api/0/organizations/example-org/issues/", failed)
+        self.assertNotIn("a person's text", failed)
+        self.assertEqual(self.calls(self.gh_state), [])
+        self.fail = {"issues/1006/"}
+        output = self.run_command("bin/sentry-intake", code=1)
+        self.assertIn("could not restore APP-IOS-6's resolution", output.stderr)
+        self.assertIn("1 probe-only regression(s) stay unresolved", output.stdout)
+        self.assertIn("SENTRY_AUTH_TOKEN is required",
+                      self.run_command("bin/sentry-intake", env={"SENTRY_AUTH_TOKEN": ""}, code=1).stderr)
+
+
+class TriageCommandTests(AdopterTests):
+    """bin/snissue and bin/snfeedback against the fake sentry CLI and GitHub."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_sentry({"lists": {
+            "issue": [{"id": "1001", "shortId": "APP-IOS-1", "title": "Crash\tin\x1b[31m view", "level": "error",
+                       "count": "3", "userCount": 2, "project": {"slug": "app-ios"}},
+                      {"id": "1003", "shortId": "APP-SERVER-3", "title": "Timeout", "level": "error", "count": "1",
+                       "userCount": 1, "project": {"slug": "app-server"}}],
+            "feedback": [{"id": "2002", "shortId": "APP-IOS-9", "title": "Sentry's paraphrase",
+                          "metadata": {"message": "It broke\nagain", "contact_email": "person@example.com"},
+                          "project": {"slug": "app-ios"}}]}})
+
+    def launched(self):
+        return json.loads((self.work / "claude.json").read_text())
+
+    def test_snissue_lists_picks_and_starts_the_skill_in_the_checkout_root(self):
+        listed = self.run_command("bin/snissue", "--list").stdout.splitlines()
+        self.assertEqual(listed, [
+            "APP-SERVER-3  1003 — Timeout  (error; 1 events; 1 users; GitHub: owner/app#3 closed)",
+            "APP-IOS-1  1001 — Crash in [31m view  (error; 3 events; 2 users; GitHub: owner/app#1 intake)"])
+        list_call = self.calls(self.sentry_state)[0]
+        self.assertEqual(list_call[:3], ["issue", "list", f"{ORG}/app-ios,app-server"])
+        self.assertIn("!has:diagnostic-run", list_call[list_call.index("--query") + 1])
+
+        picked = self.run_command("bin/snissue", cwd=self.adopter / "docs", input="2\n")
+        self.assertIn("2. \x1b[1;36mAPP-IOS-1", picked.stdout)
+        self.assertEqual(self.launched(), {"args": ["--dangerously-skip-permissions", "/analyze-sentry-issue 1001"],
+                                           "cwd": str(self.adopter)})
+        self.run_command("bin/snissue", f"https://{ORG}.sentry.io/issues/1003/?project=22")
+        self.assertEqual(self.launched()["args"][1], "/analyze-sentry-issue 1003")
+        self.run_command("bin/snissue", "app-ios-1")
+        self.assertEqual(self.launched()["args"][1], "/analyze-sentry-issue APP-IOS-1")
+        os.remove(self.work / "claude.json")
+        self.assertIn("names no error issue", self.run_command("bin/snissue", "OTHER-1", code=1).stderr)
+        self.assertIn("not a number", self.run_command("bin/snissue", input="9\n", code=1).stderr)
+        self.assertFalse((self.work / "claude.json").exists())
+        self.assertEqual(self.run_command("bin/snissue", "--list", "extra", code=2).stdout, "")
+
+        self.write_sentry({"lists": {"issue": []}, "hasMore": True})
+        self.assertIn("refusing to show a partial list", self.run_command("bin/snissue", "--list", code=1).stderr)
+
+    def test_snfeedback_shows_contacts_only_in_the_picker_and_passes_the_slug(self):
+        listed = self.run_command("bin/snfeedback", "--list").stdout
+        self.assertEqual(listed, 'APP-IOS-9  app-ios:2002 — "It broke again"  (GitHub: untracked)\n')
+        picked = self.run_command("bin/snfeedback", input="1\n").stdout
+        self.assertIn("person@example.com; GitHub: untracked", picked)
+        self.assertEqual(self.launched()["args"][1], "/analyze-sentry-feedback app-ios:2002")
+        self.run_command("bin/snfeedback", f"https://{ORG}.sentry.io/feedback/?feedbackSlug=app-ios%3A2002&project=11")
+        self.assertEqual(self.launched()["args"][1], "/analyze-sentry-feedback app-ios:2002")
+        self.run_command("bin/snfeedback", "2002")
+        self.assertEqual(self.launched()["args"][1], "/analyze-sentry-feedback 2002")
+        self.assertIn("names no feedback item", self.run_command("bin/snfeedback", "other:1", code=1).stderr)
+
+    def test_find_tracking_issues_trusts_only_the_bot_and_owner(self):
+        report = self.run_command(".agents/scripts/sentry-cli/find_tracking_issues.py", "--issue", "1001", "1002",
+                                  "1004", env={"GH_REPO": REPO}).stdout
+        self.assertIn("  #1  open  marker, not analyzed  Tracking", report)
+        self.assertIn("  #2  open  link only, analyzed  Tracking", report)
+        self.assertIn("Ignored #4, opened by stranger, who is neither the intake bot nor owner.", report)
+        states = self.run_command(".agents/scripts/sentry-cli/find_tracking_issues.py", "--states", "--feedback",
+                                  "app-ios:2001", "2002").stdout
+        self.assertEqual(states, "2001\t#5 closed\n2002\tuntracked\n")
+        closed = self.run_command(".agents/scripts/sentry-cli/find_tracking_issues.py", "--issue", "1003").stdout
+        self.assertIn("  #3  closed (completed)  marker, not analyzed", closed)
+
+
+class HelperTests(AdopterTests):
+    """The analysis skills' helpers against the fake sentry CLI."""
+
+    ISSUE = {"id": "1001", "shortId": "APP-IOS-1", "title": "Crash", "status": "unresolved", "level": "error",
+             "count": 5, "userCount": 3, "firstSeen": "2026-12-01T00:00:00Z", "lastSeen": "2026-12-15T00:00:00Z",
+             "project": {"slug": "app-ios"}, "issueCategory": "error", "statusDetails": {}}
+    FEEDBACK = {"id": "2002", "shortId": "APP-IOS-9", "status": "unresolved", "project": {"slug": "app-ios"},
+                "issueCategory": "feedback", "firstSeen": "2026-12-16T03:30:00Z",
+                "metadata": {"message": "Line one\n\x1b[2Jline two", "contact_email": "person@example.com"}}
+
+    def helper(self, name, *args, code=0):
+        return self.run_command(f".agents/scripts/sentry-cli/{name}", *args, code=code)
+
+    def test_fetch_issue_bundle_leaves_probes_out_and_marks_unavailable_evidence(self):
+        scope = "issue.id:1001 !has:diagnostic-run"
+        self.write_sentry({
+            "issues": {"1001": self.ISSUE, "3001": dict(self.ISSUE, id="3001", project={"slug": "other"})},
+            "events": {"1001": [{"id": "e1", "dateCreated": "2026-12-14T00:00:00Z",
+                                 "entries": [{"type": "exception", "data": {"values": [{"type": "NSError",
+                                                                                       "value": "boom"}]}}],
+                                 "tags": [{"key": "release", "value": "com.example.App@1.0+7"}]}]},
+            "explore": [
+                {"query": "issue.id:1001 has:diagnostic-run", "field": "count()",
+                 "rows": [{"count()": 2, "count_unique(user)": 1, "min(timestamp)": "a", "max(timestamp)": "b"}]},
+                {"query": scope, "field": "count()",
+                 "rows": [{"count()": 3, "count_unique(user)": 2, "min(timestamp)": "c", "max(timestamp)": "d"}]},
+                {"query": scope, "field": "user", "rows": [{"user": None, "count()": 2},
+                                                           {"user": "id:abc", "count()": 1}]}],
+            "explore_fail": [[scope, "release"]]})
+        out = self.work / "evidence/issue"
+        summary = self.helper("fetch_issue_bundle.py", "APP-IOS-1", "--out", str(out), "--tag", "screen").stdout
+        self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([
+            "issue.json", "events.json", "event_e1.json", "counts.json", "probe_counts.json", "tags_environment.json",
+            "tags_device.json", "tags_os.json", "tags_user.json", "tags_screen.json"]))
+        self.assertEqual(json.loads((out / "tags_user.json").read_text()),
+                         [{"value": None, "count": 2}, {"value": "id:abc", "count": 1}])
+        self.assertIn("  Field events Sentry retains: 3  Users: 2", summary)
+        self.assertIn("  Sentry's lifetime events, probes included: 5  Users: 3", summary)
+        self.assertIn("  Probe events left out: 2", summary)
+        self.assertIn("  - e1  2026-12-14T00:00:00Z  NSError: boom  release=com.example.App@1.0+7", summary)
+        self.assertIn("  user: (not set) (2), id:abc (1)", summary)
+        self.assertIn("  release: unavailable", summary)
+        self.assertIn("  device: none", summary)
+        events_call = next(call for call in self.calls(self.sentry_state) if call[:2] == ["issue", "events"])
+        self.assertEqual(events_call[events_call.index("--query") + 1], "!has:diagnostic-run")
+        self.assertEqual(events_call[events_call.index("--period") + 1], ">=2026-12-01T00:00:00Z")
+
+        self.assertIn("must be empty", self.helper("fetch_issue_bundle.py", "1001", "--out", str(out), code=1).stderr)
+        self.assertIn("which sentryProjects doesn't list",
+                      self.helper("fetch_issue_bundle.py", "3001", "--out", str(self.work / "x"), code=1).stderr)
+        self.write_sentry({"issues": {"1001": self.ISSUE}, "explore": [
+            {"query": "issue.id:1001 has:diagnostic-run", "field": "count()",
+             "rows": [{"count()": 4, "count_unique(user)": 1, "min(timestamp)": "a", "max(timestamp)": "b"}]}]})
+        probes_only = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "y"), code=1).stderr
+        self.assertIn("left out the issue's 4 probe event(s) tagged diagnostic-run", probes_only)
+
+    def test_fetch_feedback_bundle_downloads_every_attachment_safely_and_keeps_identities_out(self):
+        attachments = f"projects/{ORG}/app-ios/events/f1/attachments/"
+        files = {"a1": b"\xff\xd8jpeg", "a2": b"{\"line\": 1}\n", "a3": b"second"}
+        self.write_sentry({
+            "issues": {"2002": self.FEEDBACK, "1001": self.ISSUE},
+            "api": {f"organizations/{ORG}/issues/2002/events/?full=true&limit=1": [
+                        {"id": "f1", "dateCreated": "2026-12-16T03:30:00Z", "user": {"id": "u-1"},
+                         "tags": [{"key": "release", "value": "com.example.App@1.0+7"},
+                                  {"key": "environment", "value": "production"}]}],
+                    f"organizations/{ORG}/issues/2002/activities/": {"activity": [{"type": "note"}]},
+                    f"organizations/{ORG}/issues/2002/notes/": [],
+                    attachments: [{"id": "a1", "name": "screenshot-1.jpg", "size": 6},
+                                  {"id": "a2", "name": "../evil log.ndjson"},
+                                  {"id": "a3", "name": "screenshot-1.jpg"}]},
+            "api_status": {f"organizations/{ORG}/issues/2002/notes/": 500},
+            "raw": {f"{attachments}{key}/?download=1": base64.b64encode(data).decode() for key, data in files.items()}})
+        out = self.work / "bundle"
+        summary = self.helper("fetch_feedback_bundle.py", "app-ios:2002", "--out", str(out)).stdout
+        downloaded = out / "attachments"
+        self.assertEqual({path.name: path.read_bytes() for path in downloaded.iterdir()},
+                         {"screenshot-1.jpg": files["a1"], "a2-evil_log.ndjson": files["a2"],
+                          "a3-screenshot-1.jpg": files["a3"]})
+        self.assertIn("  Person: signed in; left contact details", summary)
+        self.assertIn("  Release: com.example.App@1.0+7  Environment: production  Commit: unknown", summary)
+        self.assertIn("  Activities: 1", summary)
+        self.assertIn("  Notes: unavailable", summary)
+        self.assertTrue(summary.endswith("Message:\n> Line one\n> [2Jline two\n"))
+        for private in ("person@example.com", "u-1", "\x1b"):
+            self.assertNotIn(private, summary)
+        self.assertFalse((out / "notes.json").exists())
+
+        self.assertIn("is not app-ios feedback",
+                      self.helper("fetch_feedback_bundle.py", "1001", "--out", str(self.work / "x"), code=1).stderr)
+        self.assertIn("must not exist yet",
+                      self.helper("fetch_feedback_bundle.py", "2002", "--out", str(out), code=1).stderr)
+        listed = self.helper("download_event_attachments.py", "--event", "f1", "--issue-json",
+                             str(out / "issue.json")).stdout
+        self.assertIn("  - a2  ../evil log.ndjson  (unknown size)", listed)
+        named = self.helper("download_event_attachments.py", "--event", "f1", "--issue-json", str(out / "issue.json"),
+                            "--dir", str(self.work / "named"), "--name", "../evil log.ndjson", "--name", "gone").stderr
+        self.assertIn("no attachment is named gone", named)
+        self.assertEqual([path.name for path in (self.work / "named").iterdir()], ["a2-evil_log.ndjson"])
+
+        # The person's errors near the submission: none in the narrow window, so the wider one.
+        query = "project:[app-ios,app-server] user.id:u-1"
+        self.write_sentry({"explore": [
+            {"query": query, "period": "2026-12-16T03:20:00Z..2026-12-16T03:31:00Z", "rows": []},
+            {"query": query, "period": "2026-12-16T03:00:00Z..2026-12-16T03:31:00Z",
+             "rows": [{"timestamp": "2026-12-16T03:10:00Z", "project": "app-server", "issue": "APP-SERVER-3",
+                       "title": "Timeout", "user.id": "u-1", "release": "abc"},
+                      {"timestamp": "2026-12-16T03:29:00+00:00", "project": "app-ios", "issue": "APP-IOS-1",
+                       "title": "Crash", "user.id": "u-1", "release": "1.0"}]}]})
+        related = self.helper("search_related_errors.py", "--bundle", str(out), "--out",
+                              str(self.work / "related.json")).stdout.splitlines()
+        self.assertEqual(related[1:4], ["Query: user.id:u-1 (the same person)",
+                                        "Window: 2026-12-16T03:20:00Z..2026-12-16T03:31:00Z, then "
+                                        "2026-12-16T03:00:00Z..2026-12-16T03:31:00Z",
+                                        "Matched 2 event(s), nearest the submission first:"])
+        self.assertTrue(related[4].startswith("  -1m00s  2026-12-16T03:29:00+00:00  app-ios  APP-IOS-1"))
+        self.assertTrue(related[5].startswith("  -20m00s"))
+        saved = json.loads((self.work / "related.json").read_text())
+        self.assertEqual((saved["query"], len(saved["data"])), ("user.id:u-1", 2))
+        explore = [call for call in self.calls(self.sentry_state) if call[0] == "explore"][-1]
+        self.assertEqual(explore[1], f"{ORG}/")
+        self.assertIn("must not exist yet", self.helper("search_related_errors.py", "--period", "1d", "--query", "x",
+                                                   "--out", str(self.work / "related.json"), code=1).stderr)
+
+    def test_close_sentry_issue_records_each_mode_and_fails_without_readback(self):
+        def close(state, *args, code=0):
+            fake = state.pop("fake", {})
+            self.write_sentry({"issues": {"1001": dict(self.ISSUE, **state)},
+                               "api": {f"organizations/{ORG}/issues/1001/activities/": {"activity": [
+                                   {"type": "set_resolved_in_commit", "data": {"commit": {"id": SHA}}}]}},
+                               **fake})
+            return self.helper("close_sentry_issue.py", "1001", *args, code=code)
+
+        resolved = close({"status": "resolved"}, "--commit", SHA).stdout
+        self.assertEqual(resolved, f"Sentry issue 1001 is resolved in commit {SHA}.\n")
+        self.assertEqual([call[:2] for call in self.calls(self.sentry_state)[-3:-1]],
+                         [["issue", "unresolve"], ["issue", "resolve"]])
+        self.assertIn(f"@commit:{REPO}@{SHA}", self.calls(self.sentry_state)[-2])
+        rejected = close({"fake": {"reject_commit": True}}, "--commit", SHA)
+        self.assertIn("resolved in the next release, because Sentry rejected", rejected.stdout)
+        released = close({"fake": {"commit_release": "1.0+8"}}, "--commit", SHA).stdout
+        self.assertIn("resolved in release 1.0+8, the first release that contains", released)
+        self.assertIn("resolved in release 2.0.", close({}, "--release", "2.0").stdout)
+        self.assertIn("is archived until it escalates", close({}, "--archive").stdout)
+        already = close({"status": "ignored", "substatus": "archived_until_escalating"}, "--archive").stdout
+        self.assertIn("was already archived", already)
+        self.assertNotIn(["issue", "archive"], [call[:2] for call in self.calls(self.sentry_state)[-2:]])
+        stuck = close({"fake": {"stuck": True}}, "--resolve", code=1).stderr
+        self.assertIn("Sentry did not record the closure: issue 1001 reads status unresolved", stuck)
+        self.assertIn("which sentryProjects doesn't list", close({"project": {"slug": "other"}}, "--next",
+                                                                 code=1).stderr)
+        self.assertIn("full 40-character", close({}, "--commit", "abc", code=2).stderr)
+        self.assertIn("one of the arguments", close({}, code=2).stderr)
+        self.assertIn("Sentry authentication is required", close({"fake": {"auth": False}}, "--next", code=1).stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

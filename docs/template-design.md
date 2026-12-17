@@ -1442,6 +1442,44 @@ they and PodHaven keep their own lines for Swift and Xcode output
   [README](../bundles/ios-app/README.md) records it for the commands that
   write there.
 
+### ios-app Sentry intake and triage — 2026-12-16
+
+Beside its `.gitignore` lines, the `ios-app` bundle carries PodHaven's and
+Screenr's Sentry intake and triage, which had drifted apart in bash, fish,
+and Python
+([issue #117](https://github.com/jubishop/project-starter/issues/117)). Its
+[README](../bundles/ios-app/files/.agents/scripts/sentry-cli/README.md)
+gives the setup; these choices shaped it:
+
+- Everything is Python 3 with only its standard library, as the user chose
+  for bundle tooling on 2026-12-16, so the fish pickers and bash helpers
+  became Python sharing one module, `bin/_sentry.py`, and one tracking
+  matcher serves the intake, the pickers, and the skills.
+- The intake reads Sentry over HTTP with `SENTRY_AUTH_TOKEN`, as Screenr's
+  did, so CI installs nothing; the pickers and helpers use the installed
+  `sentry` CLI, which the home `track-sentry-findings` skill requires and
+  which holds the user's authentication.
+- Settings are named for the whole bundle, so the release commands and the
+  telemetry package share `sentryOrg` and `sentryProjects`, which lists the
+  app's project first. Labels go per project, since Screenr's iOS and server
+  issues take different areas. The intake looks up project IDs at run time
+  rather than taking them as settings, and an empty project list leaves it
+  nothing to do, for an app without Sentry yet.
+- Each difference took the better side. From PodHaven: leaving out
+  `diagnostic-run` probe events, restoring a resolution that only probes
+  regressed, the closeout's commit, release, and next-release modes, and
+  field-only counts and distributions. From Screenr: reading every Sentry
+  page before acting, trusting only the intake bot and the owner as
+  trackers, a feedback issue's date and build, a summary that leaves out who
+  sent feedback, and the secret in a `sentry` environment that only the
+  default branch can use.
+- Bundles hold no project-owned pages, so the skills read a project's own
+  triage knowledge, such as how a release maps to a commit or how to read its
+  log attachments, from `docs/sentry-triage.md` when it exists. Helpers tied
+  to one app's logging stack or server, which
+  [issue #114](https://github.com/jubishop/project-starter/issues/114) keeps
+  out of the bundles, stay in that app.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

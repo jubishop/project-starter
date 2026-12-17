@@ -3,6 +3,73 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.10.0 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle now also carries PodHaven's and Screenr's Sentry
+  intake and triage, rewritten in Python, to each iOS app that enables it
+  ([issue #117](https://github.com/jubishop/project-starter/issues/117)):
+  the daily `.github/workflows/sentry-intake.yml`, which runs
+  `bin/sentry-intake`; `bin/snissue` and `bin/snfeedback`; the
+  `analyze-sentry-issue` and `analyze-sentry-feedback` skills; and their
+  helpers in `.agents/scripts/sentry-cli/`, which share `bin/_sentry.py`.
+  Its settings, `sentryOrg`, `sentryProjects`, `sentryLabels`, and
+  `sentryIntakePriority`, cover any number of Sentry projects per app, and
+  the [helpers' README](bundles/ios-app/files/.agents/scripts/sentry-cli/README.md)
+  gives the setup. Each difference between the two apps took the better
+  side, as the
+  [design record](docs/template-design.md#ios-app-sentry-intake-and-triage--2026-12-16)
+  lists. An adopter that doesn't enable `ios-app` receives only the new
+  version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The managed
+modules the foundation installs are unchanged, and the release's new
+`bin/` files reach only an adopter that enables the bundle, so no adopter's
+imports or script tests can change.
+
+An adopter that enables `ios-app` sets it up as the helpers' README says.
+One that replaces its own Sentry tooling, as jubishop/podhaven#1264 and
+jubishop/screenr#897 plan, also:
+
+- Deletes its own copies of the bundle's paths before syncing, since sync
+  refuses a new managed file where an unmanaged one sits, and deletes what
+  they replace: PodHaven's `bin/check-sentry-feedback`,
+  `bin/check-sentry-issues`, `bin/_sentry_intake.sh`, and
+  `bin/_sentry_tracking.jq`, and both apps' `lib.sh`, `api_payload.py`, and
+  shell helpers in `.agents/scripts/sentry-cli/`.
+- Moves its triage knowledge into `docs/sentry-triage.md`, which the skills
+  read: PodHaven's `podhaven-correlation.md`, and Screenr's
+  `screenr-correlation.md` and `metrickit-diagnostics.md`, including how a
+  release maps to a commit and which tags to pass with `--tag`.
+- Keeps helpers tied to its own logging stack or server as its own files,
+  updated to stop using the removed `lib.sh` and `api_payload.py`: Screenr's
+  `summarize_log_tails.py`, `fetch_server_journal.py`, and
+  `summarize_metrickit_diagnostic.py`, and PodHaven's `analyze-sentry-logs`
+  skill and its log helpers.
+- Moves `SENTRY_AUTH_TOKEN` into a `sentry` environment that only the
+  default branch can use, as Screenr's already is, and creates any label in
+  its settings that it lacks.
+- Rewrites the closeout lines of its open tracking issues, which name
+  `close_sentry_issue.sh`, to name `close_sentry_issue.py` with a mode, and
+  runs `bin/check --full`, since the bundle's helpers replace code its tests
+  may run.
+
+### Verified
+
+`bin/check` passed the 92 maintainer tests and the bundle's 12 on macOS
+27.0.1 with Python 3.15.3 and Git 2.56.1, and now also parses all of each
+bundle's Python and lints its workflows. The bundle's Sentry tests sync it
+into a fixture adopter with two Sentry projects and run its copies against
+fake `sentry`, `gh`, and `claude` commands and a fake Sentry API: the intake
+across two pages, its dry run, a failed read that acts on nothing, and a
+probe-only regression whose resolution it restores; both pickers; and every
+helper, attachment bytes and the summaries' privacy included. Removing the
+tracker trust check or the probe filter fails five of them.
+
 ## 4.9.0 — 2026-12-16
 
 ### Synced
