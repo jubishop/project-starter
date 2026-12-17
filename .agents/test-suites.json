@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "suites": [
+    {
+      "paths": ["bin/check"],
+      "command": ["{suite}"]
+    }
+  ]
+}

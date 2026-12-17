@@ -41,6 +41,16 @@ GitHub's `ubuntu-latest` keeps the previous one. On 2026-12-16 both ran
 Ubuntu 26.04 with Python 3.14.4 and Git 2.56.1, and `bin/check-linux` passed
 all three suites here with no manual setup.
 
+`.agents/test-suites.json` declares `bin/check` as this repository's only
+test suite, and `.agents/test-coverage` maps every file to it, Markdown
+included, since the document checks read every page. So automated merge
+preparation, which runs the declared suites that cover a change, runs
+`bin/check` itself for any change. Without the declaration, it handed every
+code change to an agent, which then ran `bin/check` anyway
+([issue #131](https://github.com/jubishop/project-starter/issues/131)).
+Per-folder unittest suites were rejected: they would skip the document,
+ShellCheck, and actionlint checks that every batch of changes needs.
+
 Since 2.0.0, the behavior suite runs only here, against copies of the bundle
 itself, so adopter documents never become test fixtures. It covers:
 

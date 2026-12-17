@@ -1,0 +1,4 @@
+# Which test suites cover which files, as merge preparation selects them: a path pattern, where * also
+# crosses folders, then the suites .agents/test-suites.json declares that cover what it matches.
+# bin/check, the only suite, checks every file, so it covers them all; see docs/validation.md.
+*       bin/check
