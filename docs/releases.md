@@ -150,12 +150,12 @@ deploy kit's scripts in `ops/vps-service/` rely on a module beside them, but
 their syncs run the adopter's full checks anyway. `bin/sync --status`
 therefore lists, under each adopter, each of its own tracked text files that
 names any managed module in `bin/` by its file name, with or without `bin/`,
-such as `_checks.py` or `bin/_sentry.py`, and the names it uses. Only a whole file name counts, so
-`test_checks.py` doesn't name `_checks.py`. Here an adopter's own files are
-its tracked files in any language, other than `.project-starter.json`,
-Markdown pages, and the files its manifest lists as managed. A listed file
-that runs no managed script, such as one that names a module in a list of
-paths, costs only a test run.
+such as `_checks.py` or `bin/_sentry.py`, and the names it uses. Only a
+whole file name counts, so `test_checks.py` doesn't name `_checks.py`. Here
+an adopter's own files are its tracked files in any language, other than
+`.project-starter.json`, Markdown pages, and the files its manifest lists as
+managed. A listed file that runs no managed script, such as one that names a
+module in a list of paths, costs only a test run.
 
 When a release's diff from the previous tag changes anything under
 `starter/bin/`, or anything but a Markdown page under a bundle's `files/`, as
