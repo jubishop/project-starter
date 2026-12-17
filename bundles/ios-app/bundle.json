@@ -1,5 +1,5 @@
 {
-  "description": "Shared tooling and Swift code for iOS apps built with Xcode and Swift packages: build output ignores, Swift checks with a second-Mac test lane, Sentry intake and triage, and the AppTelemetry package",
+  "description": "Shared tooling and Swift code for iOS apps built with Xcode and Swift packages: build output ignores, Swift checks with a second-Mac test lane, TestFlight and App Store release commands, Sentry intake and triage, and the AppTelemetry package",
   "settings": {
     "sentryOrg": "The Sentry organization's slug",
     "sentryProjects": "The slugs of the Sentry projects the app and its services report to, the app's first; [] until there is one",
@@ -13,7 +13,15 @@
     "lintRoots": "Folders whose Swift files bin/format-swift formats and checks, such as [\"ios\"]",
     "checkedPaths": "Git pathspecs of the files a bin/check-ios pass covers and bin/pre-push-ios gates, such as [\"ios\", \":(exclude,glob)ios/*.md\"]",
     "testHostConfig": "The Git config key that names a second Mac's SSH destination for bin/check-ios, such as app.testHost; the value stays out of the repository",
-    "testLane": "This repository's lane in home-infra's lane lock helper on the second Mac, such as app"
+    "testLane": "This repository's lane in home-infra's lane lock helper on the second Mac, such as app",
+    "bundleId": "The app's bundle ID in App Store Connect, such as com.example.App",
+    "appBinary": "The app's executable name inside its .app bundle, such as App",
+    "versionFile": "The path from the repository root of the file that sets MARKETING_VERSION, such as ios/Config/Version.xcconfig",
+    "releaseGate": "The command, as a list, that must pass on a commit before the release commands push or upload it, such as [\"bin/check-ios\", \"--reuse\"]",
+    "tagPrefix": "What each release tag starts with before <version>b<build>, such as v",
+    "testflightGroup": "The name of the TestFlight group bin/testflight releases to; App Store Connect says whether it is external or internal",
+    "buildSecrets": "A local file of NAME=value build settings that releases pass to the archive, such as ~/.config/app/build.env, kept out of the repository; \"\" for none",
+    "versionTrailers": "Trailers for the release commands' version commits, such as {\"App-Deploy\": \"skip\"}; {} for none"
   },
   "production": ["Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources/*"],
   "gitignore": [".build/", ".swiftpm/", "xcuserdata/", "/Packages/AppTelemetry/Package.resolved"]

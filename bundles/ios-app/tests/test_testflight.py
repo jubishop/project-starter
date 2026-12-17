@@ -1,0 +1,309 @@
+"""Run the ios-app bundle's bin/testflight, bin/shipit, and bin/version in a fixture adopter.
+
+Each test releases from a copy of release_fixture's adopter against a fake App Store Connect, xcodebuild, dwarfdump,
+sentry, gh, and llm, pushing to a bare origin, and the module requires that its tests reach every TestFlight and
+tester route of the fake.
+"""
+
+import fcntl
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import asc_fake  # noqa: E402
+from release_fixture import Fixture, VERSION_FILE  # noqa: E402
+
+HITS = set()
+
+
+def tearDownModule():
+    missing = sorted(f"{method} {pattern.pattern}" for family, method, pattern, _ in asc_fake.ROUTES
+                     if family in ("testflight", "testers") and (method, pattern.pattern) not in HITS)
+    if missing:
+        raise AssertionError("No test reached these App Store Connect routes: " + ", ".join(missing))
+
+
+class Release(Fixture):
+    def tearDown(self):
+        HITS.update(self.asc.hits)
+
+    def test_release_moves_an_app_store_version_to_testflight_and_submits_it_for_review(self):
+        result = self.run_command("bin/testflight")
+        head = self.git("rev-parse", "HEAD")
+        # The App Store version moved to its first TestFlight version in a commit of the version file alone, pushed
+        # straight to main with the adopter's trailers.
+        self.assertEqual(self.origin_git("rev-parse", "main"), head)
+        self.assertEqual(self.version(), "1.0.1")
+        self.assertEqual(self.git("diff", "--name-only", "HEAD^", "HEAD"), VERSION_FILE)
+        message = self.git("log", "-1", "--format=%B")
+        self.assertTrue(message.startswith("🔧 chore(ios): Set the app version to 1.0.1\n\nbin/testflight moved App "
+                                           "Store version 1.0 to its first TestFlight version, 1.0.1."), message)
+        self.assertEqual(self.git("log", "-1", "--format=%(trailers:key=App-Deploy,valueonly)").strip(), "skip")
+        # The gate passed once on the version commit, before its push and the archive.
+        self.assertEqual([(event["args"], event["head"]) for event in self.events("gate")], [(["--fast"], head)])
+        # llm drafted the notes from the app change since the testers' build, leaving out the version change and
+        # the documentation, and the release dropped the emoji App Store Connect rejects.
+        [llm] = self.events("llm")
+        self.assertIn("People can search their saved items.", llm["input"])
+        self.assertNotIn("Set the app version", llm["input"])
+        self.assertNotIn("Describe search", llm["input"])
+        self.assertIn("Fixture App, an iPhone app", llm["prompt"])
+        notes = "Try the new search screen."
+        # The archive and upload: build 10, after the tags' 9, with the API key's signing, in the release's folder.
+        [archive] = self.archives()
+        folder = self.repo / ".build/xcode/releases/v1.0.1b10"
+        self.assertIn("CURRENT_PROJECT_VERSION=10", archive["args"])
+        self.assertEqual(archive["args"][archive["args"].index("-authenticationKeyID") + 1], "KEY123")
+        self.assertEqual(archive["args"][archive["args"].index("-derivedDataPath") + 1], str(folder / "DerivedData"))
+        self.assertNotIn("-xcconfig", archive["args"])
+        [upload] = self.uploads()
+        self.assertEqual(upload["options"]["teamID"], "TEAM1234")
+        self.assertEqual((upload["options"]["method"], upload["options"]["destination"]),
+                         ("app-store-connect", "upload"))
+        self.assertEqual(upload["path"], "/usr/bin")
+        self.assertTrue((folder / "archive.log").is_file())
+        self.assertFalse((folder / "DerivedData").exists())
+        # Sentry got the debug files before the upload, and the release lists the commits since the previous tag.
+        [debug_files] = self.calls("sentry", "debug-files", "upload")
+        self.assertEqual(debug_files["env"], {"SENTRY_ORG": "example-org", "SENTRY_PROJECT": "app-ios",
+                                              "SENTRY_NO_CACHE": "1"})
+        self.assertEqual(len(self.calls("sentry", "api")), 2)
+        create, commits = self.calls("sentry", "release")
+        self.assertEqual(create["args"], ["release", "create", "example-org/com.example.App@1.0.1+10", "--project",
+                                          "app-ios"])
+        self.assertEqual(commits["args"], ["release", "set-commits", "example-org/com.example.App@1.0.1+10",
+                                           "--from", "v1.0b9"])
+        self.assertEqual(commits["head"], head)
+        # The tag holds the notes, origin has it, and its GitHub release does too.
+        self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.1b10")
+        self.assertEqual(self.git("tag", "--list", "--format=%(contents)", "v1.0.1b10").strip(), notes)
+        self.assertIn("v1.0.1b10", self.origin_git("tag"))
+        self.assertEqual(self.gh_state()["releases"], {"v1.0.1b10": notes})
+        # The build went to the external group with What to Test and was submitted for Beta App Review.
+        build = self.asc.builds["build-10"]
+        self.assertEqual(build["localizations"], {"en-US": notes})
+        self.assertIn("build-10", self.asc.groups[self.group]["builds"])
+        self.assertEqual(build["external"], "WAITING_FOR_BETA_REVIEW")
+        self.assertIn('Fixture App 1.0.1 (10) is in "Everyone"; external testing: WAITING_FOR_BETA_REVIEW.',
+                      result.stdout)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+
+    def test_a_failed_publication_resumes_without_another_upload(self):
+        self.write_state("gh.json", {"fail_create": 1})
+        result = self.run_command("bin/testflight", code=1)
+        self.assertIn("Could not create the v1.0.1b10 GitHub release", result.stderr)
+        self.assertIn("v1.0.1b10 is uploaded and tagged. Run bin/testflight --distribute-only to retry.", result.stderr)
+        self.assertIn("v1.0.1b10", self.origin_git("tag"))
+        self.assertEqual(self.asc.builds["build-10"]["localizations"], {})
+        result = self.run_command("bin/testflight")
+        self.assertIn("This commit is already uploaded as v1.0.1b10; resuming its distribution", result.stdout)
+        self.assertEqual((len(self.archives()), len(self.uploads()), len(self.events("llm"))), (1, 1, 1))
+        self.assertEqual(len(self.calls("sentry", "release", "set-commits")), 2)
+        self.assertEqual(self.gh_state()["releases"], {"v1.0.1b10": "Try the new search screen."})
+        self.assertEqual(self.asc.builds["build-10"]["external"], "WAITING_FOR_BETA_REVIEW")
+
+    def test_distribute_only_waits_for_processing_and_retries_what_failed(self):
+        # A local tag that no upload made can't be distributed.
+        self.git("tag", "--annotate", "--message", "Never uploaded.", "v1.0.1b10")
+        result = self.run_command("bin/testflight", "--distribute-only", code=1)
+        self.assertIn("No upload of v1.0.1b10 is confirmed", result.stderr)
+        self.assertEqual(self.writes(), [])
+        self.git("tag", "--delete", "v1.0.1b10")
+        # Apple keeps processing past the wait, which says how to keep waiting.
+        result = self.run_command("bin/testflight", code=1, env={"FAKE_UPLOAD_POLLS": "1000",
+                                                                 "IOS_APP_PROCESSING_TIMEOUT_SECONDS": "1",
+                                                                 "IOS_APP_RELEASE_POLL_SECONDS": "0.25"})
+        self.assertIn("1.0.1 (10) did not finish processing in 1 seconds. The upload is kept", result.stderr)
+        self.assertIn("v1.0.1b10 is uploaded and tagged. Run bin/testflight --distribute-only to retry.", result.stderr)
+        build = self.asc.builds["build-10"]
+        build.update(polls=0, usesNonExemptEncryption=None)
+        result = self.run_command("bin/testflight", "--distribute-only", code=1)
+        self.assertIn("1.0.1 (10) is missing export compliance. Answer it in TestFlight", result.stderr)
+        # Once processed, App Store Connect briefly can't find the build for its group, and the retry replaces the
+        # notes an earlier run set.
+        build.update(usesNonExemptEncryption=False, group404s=1, localizations={"en-US": "Earlier notes"})
+        result = self.run_command("bin/testflight", "--distribute-only", "--notes", "Search, now faster.")
+        self.assertIn("==> Distributing v1.0.1b10", result.stdout)
+        self.assertIn('App Store Connect cannot find the build for "Everyone" yet', result.stdout)
+        self.assertEqual(build["localizations"], {"en-US": "Search, now faster."})
+        self.assertEqual(build["external"], "WAITING_FOR_BETA_REVIEW")
+        self.assertEqual(len(self.archives()), 1)
+
+    def prepare_testflight_build(self, state):
+        """Commit 1.0.1, tag it as build 10 in state for the group, and commit an app change after it."""
+        self.commit("🔧 chore(ios): Set the app version to 1.0.1", {VERSION_FILE: "MARKETING_VERSION = 1.0.1\n"})
+        self.git("tag", "--annotate", "--message", "Search.", "v1.0.1b10")
+        self.git("push", "--quiet", "origin", "v1.0.1b10")
+        self.commit("🐛 fix(ios): Keep the search text", {"ios/App/App.swift": "struct App { let text = 1 }\n"})
+        self.asc.add_build("1.0.1", 10, external=state, groups=[self.group], submitted="2026-12-15T08:00:00Z")
+
+    def test_apple_reviewing_an_older_build_moves_the_release_to_the_next_patch_version(self):
+        self.prepare_testflight_build("IN_BETA_REVIEW")
+        result = self.run_command("bin/testflight", "--notes", "Keeps your search.")
+        self.assertIn("Apple is reviewing 1.0.1 (10), so this release keeps that review and moves to the next patch "
+                      "version", result.stdout)
+        self.assertEqual(self.version(), "1.0.2")
+        self.assertIn("Apple was reviewing an older build of 1.0.1, so bin/testflight moved to 1.0.2.",
+                      self.git("log", "-1", "--format=%B"))
+        self.assertEqual(self.origin_git("rev-parse", "main"), self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.2b11")
+        self.assertEqual(self.asc.builds["build-10"]["external"], "IN_BETA_REVIEW")
+        self.assertFalse(self.asc.builds["build-10"]["expired"])
+        self.assertEqual(self.asc.builds["build-11"]["external"], "WAITING_FOR_BETA_REVIEW")
+        self.assertEqual(self.events("llm"), [])
+
+    def test_an_older_build_waiting_for_review_is_expired_and_replaced(self):
+        self.prepare_testflight_build("WAITING_FOR_BETA_REVIEW")
+        result = self.run_command("bin/testflight", "--notes", "Keeps your search.")
+        self.assertIn("Expiring 1.0.1 (10), which is waiting for Beta App Review, so that 1.0.1 (11) replaces its "
+                      "submission", result.stdout)
+        self.assertEqual(self.version(), "1.0.1")
+        self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.1b11")
+        self.assertTrue(self.asc.builds["build-10"]["expired"])
+        self.assertEqual(self.asc.builds["build-11"]["external"], "WAITING_FOR_BETA_REVIEW")
+        self.assertEqual(self.writes().count("PATCH /v1/builds/build-10"), 1)
+
+    def test_an_internal_group_gets_the_build_without_beta_app_review(self):
+        self.asc.groups[self.group]["isInternalGroup"] = True
+        result = self.run_command("bin/testflight", "--notes", "  Internal   notes 🚀 ")
+        build = self.asc.builds["build-10"]
+        self.assertEqual(build["localizations"], {"en-US": "Internal notes"})
+        self.assertIn("build-10", self.asc.groups[self.group]["builds"])
+        self.assertEqual(build["internal"], "IN_BETA_TESTING")
+        self.assertNotIn("POST /v1/betaAppReviewSubmissions", self.writes())
+        self.assertEqual(self.events("llm"), [])
+        self.assertIn('is in "Everyone"; internal testing: IN_BETA_TESTING.', result.stdout)
+
+    def test_release_stops_before_the_upload_without_dwarf_files_in_sentry(self):
+        self.write_state("sentry.json", {"skip": True})
+        result = self.run_command("bin/testflight", code=1)
+        self.assertRegex(result.stderr, r"Sentry lists no DWARF debug file for App's UUID [0-9a-f-]{36}, so "
+                                        r"v1\.0\.1b10 was not uploaded")
+        self.assertEqual((len(self.archives()), self.uploads()), (1, []))
+        self.assertEqual(self.git("tag", "--list", "v1.0.1*"), "")
+
+    def test_checkout_changes_during_the_archive_stop_the_upload(self):
+        result = self.run_command("bin/testflight", code=1, env={"FAKE_TOUCH": str(self.repo / "ios/New.swift")})
+        self.assertIn("The checkout changed while v1.0.1b10 was archiving, so nothing was uploaded: these files "
+                      "changed:\n?? ios/New.swift", result.stderr)
+        self.assertEqual(self.uploads(), [])
+
+    def test_release_preconditions_stop_it_before_anything_changes(self):
+        main = self.origin_git("rev-parse", "main")
+        result = self.run_command("bin/testflight", code=1, env={"ASC_KEY_ID": ""})
+        self.assertIn("Set ASC_KEY_ID to the App Store Connect API key's .p8 file, key ID, and issuer ID",
+                      result.stderr)
+        (self.repo / "ios/Draft.swift").write_text("struct Draft {}\n")
+        result = self.run_command("bin/testflight", code=1)
+        self.assertIn("Commit or remove these changes first:\n?? ios/Draft.swift", result.stderr)
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--message", "Draft")
+        result = self.run_command("bin/testflight", code=1)
+        self.assertRegex(result.stderr, r"HEAD [0-9a-f]{12} is not origin/main [0-9a-f]{12}\. Check out main")
+        self.git("reset", "--quiet", "--hard", "origin/main")
+        lock = self.repo / ".git/ios-app-release.lock"
+        with lock.open("a+") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            stream.write("pid 1: bin/appstore elsewhere\n")
+            stream.flush()
+            result = self.run_command("bin/testflight", code=1)
+        self.assertIn(f"Another release command holds {lock}: pid 1: bin/appstore elsewhere.", result.stderr)
+        self.assertEqual((self.origin_git("rev-parse", "main"), self.writes(), self.archives()), (main, [], []))
+
+    def test_a_failed_gate_leaves_the_version_commit_for_the_next_run_to_push(self):
+        main = self.origin_git("rev-parse", "main")
+        result = self.run_command("bin/testflight", code=1, env={"FAKE_GATE_STATUS": "3"})
+        self.assertIn("The release gate, bin/release-gate --fast, failed. Fix it on main before releasing (status 3)",
+                      result.stderr)
+        self.assertEqual((self.origin_git("rev-parse", "main"), self.version()), (main, "1.0.1"))
+        self.assertEqual(self.archives(), [])
+        result = self.run_command("bin/testflight")
+        self.assertIn("Pushing the version change to main", result.stdout)
+        self.assertEqual(self.origin_git("rev-parse", "main^"), main)
+        self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.1b10")
+
+    def test_build_secrets_reach_the_archive_through_an_ignored_xcconfig(self):
+        def use(path):
+            manifest = json.loads((self.repo / ".project-starter.json").read_text())
+            manifest["bundles"]["ios-app"]["buildSecrets"] = path
+            self.commit("Use build secrets", {".project-starter.json": json.dumps(manifest, indent=2) + "\n"})
+
+        home = self.base / "home"
+        use("ios/Secrets.env")
+        self.commit("Track secrets", {"ios/Secrets.env": "APP_KEY=tracked\n"})
+        result = self.run_command("bin/testflight", code=1, env={"HOME": str(home)})
+        self.assertIn("ios/Secrets.env, must be ignored by Git and untracked", result.stderr)
+        use("~/.config/app/build.env")
+        main = self.origin_git("rev-parse", "main")
+        result = self.run_command("bin/testflight", code=1, env={"HOME": str(home)})
+        self.assertIn(f"The buildSecrets file, {home}/.config/app/build.env, doesn't exist", result.stderr)
+        self.assertEqual(self.origin_git("rev-parse", "main"), main)
+        secrets = home / ".config/app/build.env"
+        secrets.parent.mkdir(parents=True)
+        secrets.write_text('# The server key\nexport APP_KEY="abc//def"\nSERVER = https://example.com\n')
+        self.run_command("bin/testflight", env={"HOME": str(home)})
+        [archive] = self.archives()
+        self.assertEqual(archive["xcconfig"], "APP_KEY = abc/$()/def\nSERVER = https:/$()/example.com\n")
+        xcconfig = Path(archive["args"][archive["args"].index("-xcconfig") + 1])
+        self.assertEqual(xcconfig.parent, self.repo / ".build/xcode/releases/v1.0.1b10")
+        self.assertFalse(xcconfig.exists())
+        self.assertEqual(self.git("status", "--porcelain", "--ignored", "--", "ios"), "")
+
+
+class Testers(Fixture):
+    def tearDown(self):
+        HITS.update(self.asc.hits)
+
+    def test_tester_options_change_and_list_the_group(self):
+        self.asc.add_tester("mia@example.com", groups=[self.group], first="Mia", last="Member")
+        self.asc.add_tester("", groups=[self.group], first="Pat", invite="PUBLIC_LINK")
+        self.asc.add_tester("leaver@example.com", groups=[self.group])
+        team = self.asc.add_tester("Team@Example.com", "NOT_INVITED")
+        result = self.run_command("bin/shipit", "--remove-tester", "leaver@example.com", "--add-tester",
+                                  "New@Example.com", "--add-tester", "team@example.com", "--testers")
+        self.assertEqual(result.stdout.splitlines(), [
+            '==> Removing leaver@example.com from "Everyone"',
+            '==> leaver@example.com is no longer in "Everyone".',
+            '==> Adding new@example.com to "Everyone"',
+            '==> new@example.com is in "Everyone"; TestFlight lists them as INVITED.',
+            '==> Adding team@example.com, already a TestFlight tester on the team, to "Everyone"',
+            "==> App Store Connect lists team@example.com as NOT_INVITED, so sending TestFlight's invitation",
+            '==> team@example.com is in "Everyone" and invited to TestFlight.',
+            '==> "Everyone" has 4 testers:',
+            "Mia Member <mia@example.com>: ACCEPTED, invited by email",
+            "new@example.com: INVITED, invited by email",
+            "Team@Example.com: INVITED, invited by email",
+            "Pat (no email): ACCEPTED, joined through the public link"])
+        self.assertEqual(self.asc.testers[team]["state"], "INVITED")
+        result = self.run_command("bin/testflight", "--add-tester", "mia@example.com", "--remove-tester",
+                                  "nobody@example.com")
+        self.assertEqual(result.stdout.splitlines(), [
+            '==> nobody@example.com is not in "Everyone"; nothing changed.',
+            '==> mia@example.com is already in "Everyone" as ACCEPTED; nothing changed.'])
+        for args in (("--add-tester", "not-an-email"), ("--testers", "--notes", "x"),
+                     ("--add-tester", "a@example.com", "--remove-tester", "A@example.com")):
+            self.assertEqual(self.run_command("bin/testflight", *args, code=2).stdout, "")
+
+
+class Version(Fixture):
+    def test_version_prints_and_sets_the_version(self):
+        self.assertEqual(self.run_command("bin/version").stdout, "1.0\n")
+        self.assertIn("Usage: bin/version [VERSION]", self.run_command("bin/version", "--help").stdout)
+        self.run_command("bin/version", "1.2.3.4", code=2)
+        self.assertIn("The new version must not be older than 1.0.",
+                      self.run_command("bin/version", "0.9", code=1).stderr)
+        self.assertTrue(self.run_command("bin/version", "1.2").stdout.endswith("\n1.2\n"))
+        self.assertEqual(self.origin_git("rev-parse", "main"), self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.git("log", "-1", "--format=%B").strip(),
+                         "🔧 chore(ios): Set the app version to 1.2\n\nbin/version set the app version to 1.2.\n\n"
+                         "App-Deploy: skip\nApp-Deploy-Reason: Only the app's version changed.")
+        self.assertEqual([event["version"] for event in self.events("gate")], ["1.2"])
+        self.assertIn("already 1.2; nothing to change", self.run_command("bin/version", "1.2").stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

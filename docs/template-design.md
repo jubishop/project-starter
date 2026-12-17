@@ -1566,6 +1566,57 @@ PostgreSQL, as Screenr runs it, so neither keeps its own copy
 - The bundle's [README](../bundles/vps-service/README.md#backups) records the
   rest for its maintainers.
 
+### ios-app release commands — 2026-12-16
+
+The `ios-app` bundle also carries the release commands PodHaven built on
+fastlane and Screenr on its own TypeScript client, `bin/testflight` with its
+`bin/shipit` alias, `bin/appstore`, and `bin/version`, on one Python App
+Store Connect client
+([issue #116](https://github.com/jubishop/project-starter/issues/116)). Its
+[README](../bundles/ios-app/README.md#testflight-and-app-store-releases)
+gives the commands and settings; these choices shaped them:
+
+- They keep what the apps shared, per Screenr's release decision of
+  2026-11-09: two-dot TestFlight and zero- or one-dot App Store versions,
+  version commits pushed straight to `main` once the gate passes, notes
+  drafted with `llm` that the person can use, edit, or decline, one lock,
+  tags holding the notes, GitHub releases, Sentry DWARF checks and commit
+  lists, and automatic release after approval without a phased release.
+- Each difference that decision lists took the better side. From Screenr:
+  the API key from the environment only, without PodHaven's `--force`,
+  `--reuse`, and API-key flags; notes without emoji; a version commit
+  recognized from the commit itself rather than a marker file, with the
+  adopter's trailers; a recheck of `HEAD` and the clean tree after the
+  archive; and `--distribute-only` pushing a missing tag and GitHub release.
+  From PodHaven: `bin/version`, the upload and App Store receipts, the
+  report of app commits testers lack, listed rather than summarized by
+  `llm`, the App Store version's replacement of an older pending one, and
+  debug files uploaded by the command with `sentry debug-files upload`. Screenr's build
+  phase that uploads them with `sentry-cli` can stay, since Sentry keeps one
+  file per debug ID, or go in its migration.
+- Notes read the app commits, those that change `checkedPaths`, so
+  Screenr's notes no longer read its server API commits: a server change
+  reaches testers when it deploys, not with a build.
+- Settings beyond the issue's list: `appBinary`, which the archive check uses
+  and [issue #124](https://github.com/jubishop/project-starter/issues/124)
+  will reuse; `tagPrefix`, since PodHaven
+  tags `v` and Screenr `ios-v` and their build numbers keep counting; and
+  `versionTrailers`, for Screenr's `Screenr-Deploy` trailers. Whether the
+  TestFlight group is external or internal comes from App Store Connect
+  rather than a setting, and the group must exist, since only a person
+  should choose who tests.
+- Build-time secrets reach the archive as an xcconfig under `.build/` that
+  lives only for the archive, from a file that must sit outside the
+  repository or be ignored and untracked. Values with `$` are refused rather
+  than escaped, and `//` is split so xcconfig doesn't read a comment.
+- The app's first App Store version gets no What's New text, which Apple
+  refuses for it, as fastlane's `deliver` skips it.
+- Export options are generated, with the team the archive names, so no app
+  keeps an `ExportOptions.plist`. Retries of App Store Connect reads ride
+  out a moment's 429 or 5xx in long waits; changes are never repeated.
+- The commands release only from `main`, the default branch every app
+  uses, and the release gate runs once per commit in a run.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

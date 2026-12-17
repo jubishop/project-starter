@@ -1,0 +1,179 @@
+"""Run the ios-app bundle's bin/appstore in a fixture adopter.
+
+Each test works in a copy of release_fixture's adopter against a fake App Store Connect, xcodebuild, dwarfdump,
+sentry, gh, and llm, pushing to a bare origin, and the module requires that its tests reach every App Store route of
+the fake.
+"""
+
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import asc_fake  # noqa: E402
+from release_fixture import Fixture, VERSION_FILE  # noqa: E402
+
+HITS = set()
+
+
+def tearDownModule():
+    missing = sorted(f"{method} {pattern.pattern}" for family, method, pattern, _ in asc_fake.ROUTES
+                     if family == "appstore" and (method, pattern.pattern) not in HITS)
+    if missing:
+        raise AssertionError("No test reached these App Store Connect routes: " + ", ".join(missing))
+
+
+class AppStore(Fixture):
+    def tearDown(self):
+        HITS.update(self.asc.hits)
+
+    def give_testers_head(self):
+        """Give the group's testers a TestFlight build of the newest app commit, 1.0.1 (10)."""
+        self.commit("🔧 chore(ios): Set the app version to 1.0.1", {VERSION_FILE: "MARKETING_VERSION = 1.0.1\n"})
+        self.git("tag", "--annotate", "--message", "Search.", "v1.0.1b10")
+        self.git("push", "--quiet", "origin", "v1.0.1b10")
+        return self.asc.add_build("1.0.1", 10, external="IN_BETA_TESTING", groups=[self.group])
+
+    def receipt(self):
+        return json.loads((self.repo / ".git/ios-app-appstore-release.json").read_text())
+
+    def submitted(self, version):
+        [found] = [value for value in self.asc.versions.values() if value["versionString"] == version]
+        return found
+
+    def test_release_uploads_a_new_minor_version_and_submits_it_once(self):
+        self.give_testers_head()
+        # Apple is still processing the upload when the wait ends.
+        result = self.run_command("bin/appstore", code=1, env={"FAKE_UPLOAD_POLLS": "1000",
+                                                               "IOS_APP_PROCESSING_TIMEOUT_SECONDS": "1",
+                                                               "IOS_APP_RELEASE_POLL_SECONDS": "0.25"})
+        self.assertIn("1.1 (11) did not finish processing in 1 seconds", result.stderr)
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.receipt(), {"version": "1.1", "notes": "Try the new search screen.", "commit": head,
+                                          "build": 11, "status": "uploaded"})
+        self.assertEqual(self.origin_git("rev-parse", "main"), head)
+        self.assertEqual(self.version(), "1.1")
+        self.assertIn("bin/appstore moved to App Store version 1.1.", self.git("log", "-1", "--format=%B"))
+        self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.1b11")
+        self.assertEqual(self.gh_state()["releases"], {"v1.1b11": "Try the new search screen."})
+        # llm drafted the public notes from the app changes since the live App Store build.
+        [llm] = self.events("llm")
+        self.assertIn("People can search their saved items.", llm["input"])
+        self.assertIn("What's New", llm["prompt"])
+        # Once Apple finishes, the same command resumes without another upload and submits the version.
+        self.asc.builds["build-11"]["polls"] = 0
+        result = self.run_command("bin/appstore")
+        self.assertIn("==> Resuming App Store 1.1, uploaded", result.stdout)
+        self.assertIn("==> App Store 1.1 (11) is WAITING_FOR_REVIEW; it releases automatically after approval.",
+                      result.stdout)
+        self.assertEqual((len(self.archives()), len(self.uploads()), len(self.events("llm"))), (1, 1, 1))
+        version = self.submitted("1.1")
+        self.assertEqual((version["appVersionState"], version["build"], version["releaseType"]),
+                         ("WAITING_FOR_REVIEW", "build-11", "AFTER_APPROVAL"))
+        self.assertEqual([value["whatsNew"] for value in version["localizations"].values()],
+                         ["Try the new search screen."])
+        self.assertEqual(self.receipt()["status"], "submitted")
+        [created] = [key for key, value in self.asc.versions.items() if value is version]
+        [localization] = version["localizations"]
+        [review] = self.asc.reviews
+        self.assertEqual(self.writes(), [
+            "POST /v1/appStoreVersions", f"PATCH /v1/appStoreVersions/{created}",
+            f"PATCH /v1/appStoreVersionLocalizations/{localization}", "POST /v1/reviewSubmissions",
+            "POST /v1/reviewSubmissionItems", f"PATCH /v1/reviewSubmissions/{review}"])
+        # Repeating it confirms the submission and changes nothing.
+        calls = len(self.asc.calls)
+        result = self.run_command("bin/appstore")
+        self.assertIn("==> App Store 1.1 (11) was submitted; confirming it", result.stdout)
+        self.assertEqual([call["method"] for call in self.asc.calls[calls:]].count("GET"),
+                         len(self.asc.calls[calls:]))
+        self.assertEqual(len(self.archives()), 1)
+
+    def test_release_replaces_a_pending_version_with_an_uploaded_build(self):
+        self.give_testers_head()
+        older = self.asc.add_version("1.1", "WAITING_FOR_REVIEW", self.asc.add_build("1.1", 11), "Older notes")
+        self.asc.versions[older]["releaseType"] = "MANUAL"
+        review = self.asc.add_review("WAITING_FOR_REVIEW", [older])
+        commit = self.commit("🔧 chore(ios): Set the app version to 1.2", {VERSION_FILE: "MARKETING_VERSION = 1.2\n"})
+        self.git("tag", "--annotate", "--message", "Faster search.", "v1.2b12")
+        self.asc.add_build("1.2", 12)
+        self.commit("🐛 fix(ios): Later work", {"ios/App/App.swift": "struct App { let later = 1 }\n"})
+        result = self.run_command("bin/appstore", "--release", "1.2", "--build", "12", "--notes", "Faster search.")
+        self.assertIn("==> Cancelling the App Store 1.1 review submission", result.stdout)
+        self.assertIn("==> Replaced the App Store 1.1 draft with 1.2", result.stdout)
+        self.assertEqual(self.asc.reviews[review]["state"], "COMPLETE")
+        version = self.asc.versions[older]
+        self.assertEqual((version["versionString"], version["appVersionState"], version["build"],
+                          version["releaseType"]), ("1.2", "WAITING_FOR_REVIEW", "build-12", "AFTER_APPROVAL"))
+        self.assertEqual([value["whatsNew"] for value in version["localizations"].values()], ["Faster search."])
+        self.assertEqual(self.receipt(), {"version": "1.2", "notes": "Faster search.",
+                                          "commit": self.git("rev-parse", "HEAD"), "build": 12,
+                                          "status": "submitted"})
+        self.assertEqual(self.git("rev-parse", "v1.2b12^{commit}"), commit)
+        self.assertEqual((self.archives(), self.events("llm"), self.events("gate")), ([], [], []))
+
+    def test_the_first_app_store_version_takes_no_whats_new_text(self):
+        self.give_testers_head()
+        self.asc.versions.clear()
+        result = self.run_command("bin/appstore")
+        self.assertIn("==> App Store 1.1 is the app's first version, which takes no What's New text", result.stdout)
+        [version] = self.asc.versions.values()
+        self.assertEqual((version["versionString"], version["appVersionState"], version["build"]),
+                         ("1.1", "WAITING_FOR_REVIEW", "build-11"))
+        self.assertEqual([value["whatsNew"] for value in version["localizations"].values()], [None])
+        self.assertNotIn("PATCH /v1/appStoreVersionLocalizations", " ".join(self.writes()))
+        self.assertEqual(self.gh_state()["releases"], {"v1.1b11": "• The first App Store release."})
+        self.assertEqual(self.events("llm"), [])
+        self.assertIn("was submitted; confirming it", self.run_command("bin/appstore").stdout)
+
+    def test_release_stops_when_testers_lack_app_changes_or_a_release_is_unfinished(self):
+        result = self.run_command("bin/appstore", code=1)
+        self.assertIn('==> Testers in "Everyone" don\'t have 1 app commit yet; their newest build is v0.9.1b8.',
+                      result.stdout)
+        self.assertIn("✨ feat(ios): Add search", result.stdout)
+        self.assertIn("Stopped before releasing app changes testers don't have. Run bin/testflight first, or run "
+                      "bin/appstore in a terminal and answer y.", result.stderr)
+        self.assertFalse((self.repo / ".git/ios-app-appstore-release.json").exists())
+        (self.repo / ".git/ios-app-appstore-release.json").write_text(json.dumps({
+            "version": "1.1", "notes": "Notes", "commit": self.git("rev-parse", "HEAD"), "build": None,
+            "status": "preparing"}))
+        result = self.run_command("bin/appstore", "--release", "1.3", code=1)
+        self.assertIn("App Store 1.1 is unfinished. Repeat bin/appstore without --release", result.stderr)
+        self.assertEqual(self.run_command("bin/appstore", "--notes", "Other", code=1).stderr,
+                         "error: Retry this release with its original --notes.\n")
+        for args in (("--status", "--notes", "x"), ("--release", "1.2.3"), ("--build", "12")):
+            self.assertEqual(self.run_command("bin/appstore", *args, code=2).stdout, "")
+        self.assertEqual((self.writes(), self.archives(), self.version()), ([], [], "1.0"))
+
+    def test_status_reports_versions_reviews_uploads_and_testers(self):
+        pending = self.asc.add_version("1.1", "READY_FOR_REVIEW")
+        review = self.asc.add_review("READY_FOR_REVIEW", [pending])
+        self.asc.add_build("1.0", 10, external="WAITING_FOR_BETA_REVIEW", groups=[self.group],
+                           submitted="2026-12-15T08:00:00Z")
+        self.asc.builds["build-10"]["expired"] = True
+        self.asc.add_build("1.0.1", 11, external="WAITING_FOR_BETA_REVIEW", groups=[self.group],
+                           submitted="2026-12-15T08:00:00Z")
+        self.asc.fail("GET", "/v1/apps", 503)
+        lines = self.run_command("bin/appstore", "--status", env={"TZ": "UTC"}).stdout.splitlines()
+        self.assertEqual(lines, [
+            "Fixture App (com.example.App), local app version 1.0",
+            "Live App Store version: 1.0 (build 9)",
+            "App Store 1.1 (build none): READY_FOR_REVIEW; release AFTER_APPROVAL",
+            f"Review submission {review}: READY_FOR_REVIEW",
+            "Uploaded builds of 1.0, newest first:",
+            "  10: VALID, expired",
+            "  9: VALID",
+            'Testers in "Everyone" have 0.9.1 (8).',
+            'Build 1.0.1 (11) hasn\'t reached "Everyone": WAITING_FOR_BETA_REVIEW, submitted for review 2026-12-15 '
+            "08:00 UTC."])
+        self.assertEqual(len(self.asc.requests("GET", "/v1/apps")), 2)
+        self.asc.fail("GET", "/v1/apps", 403, "The API key can't read apps")
+        result = self.run_command("bin/appstore", "--status", code=1)
+        self.assertEqual(result.stderr, "error: App Store Connect GET /v1/apps failed with 403: Refused: The API key "
+                                        "can't read apps\n")
+        self.assertEqual(self.writes(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

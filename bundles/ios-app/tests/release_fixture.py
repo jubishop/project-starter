@@ -1,0 +1,288 @@
+"""A fixture adopter for the ios-app bundle's release commands, with fakes at every boundary.
+
+setUpClass syncs the bundle into a template adopter with release tags, a committed release gate, and a bare origin
+that stands in for GitHub, and each test copies it. Fake xcodebuild, dwarfdump, sentry, gh, and llm commands come
+first on PATH and append each call, as JSON, to the file FAKE_EVENTS names; the gate does too. asc_fake serves App
+Store Connect, real openssl signs and verifies its tokens, and real Git pushes to the bare origin.
+
+The template's history, oldest first: the app at 0.9.1, tagged v0.9.1b8, the build its TestFlight group's testers
+have; a version change to 1.0, tagged v1.0b9, the live App Store build; an app change; and a documentation change.
+"""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import asc_fake  # noqa: E402
+import ios_fixture  # noqa: E402
+
+ROOT = ios_fixture.ROOT
+BUNDLE_ID = "com.example.App"
+VERSION_FILE = "ios/Config/Version.xcconfig"
+SETTINGS = {**ios_fixture.SETTINGS, "sentryOrg": "example-org", "sentryProjects": ["app-ios", "app-server"],
+            "sentryLabels": {}, "sentryIntakePriority": "p2", "bundleId": BUNDLE_ID, "versionFile": VERSION_FILE,
+            "releaseGate": ["bin/release-gate", "--fast"], "appBinary": "App", "tagPrefix": "v",
+            "testflightGroup": "Everyone", "buildSecrets": "",
+            "versionTrailers": {"App-Deploy": "skip", "App-Deploy-Reason": "Only the app's version changed."}}
+KEY_ID, ISSUER_ID = "KEY123", "issuer-1"
+SEARCH = "✨ feat(ios): Add search\n\nPeople can search their saved items."
+GATE = r'''#!/usr/bin/env python3
+import json, os, re, subprocess, sys
+head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+text = open("ios/Config/Version.xcconfig").read()
+with open(os.environ["FAKE_EVENTS"], "a") as stream:
+    stream.write(json.dumps({"tool": "gate", "args": sys.argv[1:], "head": head,
+                             "version": re.search(r"MARKETING_VERSION = (\S+)", text)[1]}) + "\n")
+sys.exit(int(os.environ.get("FAKE_GATE_STATUS", "0")))
+'''
+FAKES = r'''
+import json, os, plistlib, re, subprocess, sys, urllib.request, uuid
+from pathlib import Path
+tool, args = Path(sys.argv[0]).name, sys.argv[1:]
+event = {"tool": tool, "args": args}
+
+
+def setting(name, default=""):
+    return os.environ.get("FAKE_" + name, default)
+
+
+def option(name):
+    return args[args.index(name) + 1]
+
+
+def debug_id(path):
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, Path(path).name)).upper()
+
+
+def state(name):
+    path = Path(setting(name))
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def save(name, value):
+    Path(setting(name)).write_text(json.dumps(value))
+
+
+def finish(status=0):
+    with open(setting("EVENTS"), "a") as stream:
+        stream.write(json.dumps(event) + "\n")
+    sys.exit(status)
+
+
+if tool == "xcodebuild" and "archive" in args:
+    archive = Path(option("-archivePath"))
+    build = next(arg.split("=", 1)[1] for arg in args if arg.startswith("CURRENT_PROJECT_VERSION="))
+    if "-xcconfig" in args:
+        event["xcconfig"] = Path(option("-xcconfig")).read_text()
+    version = re.search(r"MARKETING_VERSION = (\S+)", Path(setting("VERSION_FILE")).read_text())[1]
+    if setting("TOUCH"):
+        Path(setting("TOUCH")).write_text("changed during the archive\n")
+    app = archive / "Products/Applications/App.app"
+    (app / "PlugIns/Widget.appex").mkdir(parents=True)
+    (app / "App").write_text("binary")
+    (app / "PlugIns/Widget.appex/Widget").write_text("binary")
+    (archive / "Info.plist").write_bytes(plistlib.dumps({"ApplicationProperties": {
+        "CFBundleIdentifier": "com.example.App", "CFBundleShortVersionString": version, "CFBundleVersion": build,
+        "Team": "TEAM1234"}}))
+    print("** ARCHIVE SUCCEEDED **" if not setting("ARCHIVE_STATUS") else "error: Signing failed\n** ARCHIVE FAILED **")
+    finish(int(setting("ARCHIVE_STATUS", "0")))
+if tool == "xcodebuild" and "-exportArchive" in args:
+    event["options"] = plistlib.loads(Path(option("-exportOptionsPlist")).read_bytes())
+    event["path"] = os.environ["PATH"].split(os.pathsep)[0]
+    details = plistlib.loads((Path(option("-archivePath")) / "Info.plist").read_bytes())["ApplicationProperties"]
+    body = json.dumps({"version": details["CFBundleShortVersionString"], "build": details["CFBundleVersion"],
+                       "polls": int(setting("UPLOAD_POLLS", "1"))})
+    urllib.request.urlopen(urllib.request.Request(setting("ASC_URL") + "/fake/upload", data=body.encode(),
+                                                  method="POST", headers={"Content-Type": "application/json"}))
+    print("** EXPORT SUCCEEDED **")
+    finish()
+if tool == "dwarfdump":
+    for path in args[1:]:
+        print(f"UUID: {debug_id(path)} (arm64) {path}")
+    finish()
+if tool == "sentry":
+    found = state("SENTRY_STATE")
+    if args[:2] == ["auth", "status"]:
+        finish(0 if found.get("auth", True) else 1)
+    if args[:2] == ["debug-files", "upload"]:
+        event["env"] = {name: os.environ.get(name) for name in ("SENTRY_ORG", "SENTRY_PROJECT", "SENTRY_NO_CACHE")}
+        if not found.get("skip"):
+            binaries = Path(args[2]).glob("Products/Applications/*.app/**/*")
+            found.setdefault("uploaded", []).extend(debug_id(path).lower() for path in binaries
+                                                    if path.is_file() and not path.suffix)
+            save("SENTRY_STATE", found)
+        finish()
+    if args[0] == "api":
+        wanted = args[1].rpartition("=")[2]
+        body = [{"debugId": wanted, "data": {"type": "dbg", "features": ["debug", "symtab"]}}] \
+            if wanted in found.get("uploaded", []) else []
+        print(json.dumps({"status": 200, "statusText": "OK", "body": body}))
+        finish()
+    if args[0] == "release":
+        event["head"] = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        finish()
+if tool == "gh":
+    found = state("GH_STATE")
+    if args[:2] == ["auth", "status"]:
+        finish()
+    if args[:2] == ["release", "view"]:
+        finish(0 if args[2] in found.get("releases", {}) else 1)
+    if args[:2] == ["release", "create"]:
+        if found.get("fail_create"):
+            found["fail_create"] -= 1
+            save("GH_STATE", found)
+            print("HTTP 502: Bad Gateway", file=sys.stderr)
+            finish(1)
+        found.setdefault("releases", {})[args[2]] = option("--notes")
+        save("GH_STATE", found)
+        finish()
+if tool == "llm":
+    event["prompt"], event["input"] = option("-s"), sys.stdin.read()
+    print(setting("LLM_OUTPUT", "Try the new 🎉 search screen."))
+    finish()
+event["unexpected"] = True
+finish(97)
+'''
+TOOLS = ("xcodebuild", "dwarfdump", "sentry", "gh", "llm")
+
+
+class Fixture(unittest.TestCase):
+    """A copy of the template adopter at self.repo with its bare origin, a fake App Store Connect in self.asc, and
+    fakes in self.env."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.template = tempfile.TemporaryDirectory(prefix="ios-app release ")
+        base = Path(cls.template.name).resolve()
+        cls.template_base = base
+        repo, tools, home = base / "app", base / "tools", base / "home"
+        for folder in (repo, tools, home):
+            folder.mkdir()
+        for name in TOOLS:
+            ios_fixture.write_tool(tools, name, FAKES)
+        (tools / "python3").symlink_to(sys.executable)
+        gitconfig = base / "gitconfig"
+        gitconfig.write_text("[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n"
+                             "[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n")
+        cls.base_env = {key: value for key, value in os.environ.items()
+                        if not key.startswith(("GIT_", "FAKE_", "IOS_APP_", "ASC_", "SENTRY_")) and key != "SDKROOT"}
+        cls.base_env.update(PATH=os.pathsep.join([str(tools), "/usr/bin", "/bin"]), HOME=str(home),
+                            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(gitconfig), PYTHONDONTWRITEBYTECODE="1",
+                            ASC_KEY_ID=KEY_ID, ASC_ISSUER_ID=ISSUER_ID, ASC_KEY_PATH=str(base / "AuthKey.p8"),
+                            IOS_APP_RELEASE_POLL_SECONDS="0.01", FAKE_VERSION_FILE=VERSION_FILE)
+        for command in (["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", "ec.pem"],
+                        ["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", "ec.pem", "-out", "AuthKey.p8"],
+                        ["openssl", "ec", "-in", "ec.pem", "-pubout", "-out", "public.pem"]):
+            subprocess.run(command, cwd=base, check=True, capture_output=True)
+
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=repo, env=cls.base_env, check=True, capture_output=True,
+                                  text=True).stdout.strip()
+
+        git("init", "--quiet")
+        subprocess.run([str(ROOT / "bin/sync"), "--init", "--ref", "WORKTREE", "--bundle", "ios-app", str(repo)],
+                       env=cls.base_env, check=True, capture_output=True, timeout=120)
+        manifest = json.loads((repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"] = dict(SETTINGS)
+        (repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        for relative, text in {**ios_fixture.APP_FILES, VERSION_FILE: "MARKETING_VERSION = 0.9.1\n",
+                               "bin/release-gate": GATE}.items():
+            (repo / relative).parent.mkdir(parents=True, exist_ok=True)
+            (repo / relative).write_text(text)
+        (repo / "bin/release-gate").chmod(0o755)
+        git("add", "--all")
+        git("commit", "--quiet", "--message", "Start the app")
+        git("tag", "--annotate", "--message", "The first build for testers.", "v0.9.1b8")
+        (repo / VERSION_FILE).write_text("MARKETING_VERSION = 1.0\n")
+        git("commit", "--quiet", "--all", "--message", "🔧 chore(ios): Set the app version to 1.0")
+        git("tag", "--annotate", "--message", "• The first App Store release.", "v1.0b9")
+        (repo / "ios/App/App.swift").write_text("struct App { let search = true }\n")
+        git("commit", "--quiet", "--all", "--message", SEARCH)
+        (repo / "ios/README.md").write_text("# App\n\nSearch is new.\n")
+        git("commit", "--quiet", "--all", "--message", "📝 docs(ios): Describe search")
+        subprocess.run(["git", "init", "--quiet", "--bare", str(base / "origin.git")], env=cls.base_env, check=True)
+        git("remote", "add", "origin", str(base / "origin.git"))
+        git("push", "--quiet", "origin", "main", "--tags")
+        git("fetch", "--quiet", "origin")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.template.cleanup()
+
+    def setUp(self):
+        work = tempfile.TemporaryDirectory(prefix="run ", dir=self.template_base)
+        self.addCleanup(work.cleanup)
+        self.base = Path(work.name)
+        self.repo, self.origin = self.base / "app", self.base / "origin.git"
+        shutil.copytree(self.template_base / "app", self.repo, symlinks=True)
+        shutil.copytree(self.template_base / "origin.git", self.origin, symlinks=True)
+        self.asc = asc_fake.AppStoreConnect(str(self.template_base / "public.pem"), KEY_ID, ISSUER_ID, BUNDLE_ID)
+        self.addCleanup(self.asc.close)
+        self.events_file = self.base / "events.jsonl"
+        self.env = dict(self.base_env, FAKE_EVENTS=str(self.events_file), FAKE_ASC_URL=self.asc.url,
+                        ASC_API_URL=self.asc.url, FAKE_SENTRY_STATE=str(self.base / "sentry.json"),
+                        FAKE_GH_STATE=str(self.base / "gh.json"))
+        self.git("remote", "set-url", "origin", str(self.origin))
+        self.group = self.asc.add_group("Everyone")
+        self.asc.add_build("0.9.1", 8, external="IN_BETA_TESTING", internal="IN_BETA_TESTING", groups=[self.group])
+        self.asc.add_version("1.0", "READY_FOR_DISTRIBUTION", self.asc.add_build("1.0", 9), "• The first release.")
+
+    def run_command(self, *args, code=0, env=None):
+        result = subprocess.run([str(self.repo / args[0]), *args[1:]], cwd=self.repo, env={**self.env, **(env or {})},
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        if code is not None:
+            self.assertEqual(result.returncode, code, (args, result.stdout, result.stderr))
+        return result
+
+    def git(self, *args, git_dir=None):
+        command = ["git", *(["--git-dir", str(git_dir)] if git_dir else []), *args]
+        return subprocess.run(command, cwd=self.repo, env=self.env, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def origin_git(self, *args):
+        return self.git(*args, git_dir=self.origin)
+
+    def commit(self, message, files):
+        for relative, text in files.items():
+            (self.repo / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / relative).write_text(text)
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--message", message)
+        self.git("push", "--quiet", "origin", "main")
+        return self.git("rev-parse", "HEAD")
+
+    def events(self, tool=None):
+        if not self.events_file.exists():
+            return []
+        found = [json.loads(line) for line in self.events_file.read_text().splitlines()]
+        return [event for event in found if tool is None or event["tool"] == tool]
+
+    def calls(self, tool, *prefix):
+        return [event for event in self.events(tool) if event["args"][:len(prefix)] == list(prefix)]
+
+    def archives(self):
+        return [event for event in self.events("xcodebuild") if "archive" in event["args"]]
+
+    def uploads(self):
+        return [event for event in self.events("xcodebuild") if "-exportArchive" in event["args"]]
+
+    def gh_state(self):
+        path = self.base / "gh.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def write_state(self, name, value):
+        (self.base / name).write_text(json.dumps(value))
+
+    def version(self, revision="HEAD"):
+        return self.git("show", f"{revision}:{VERSION_FILE}").split("=")[1].strip()
+
+    def writes(self):
+        """The requests that changed App Store Connect."""
+        return [f"{call['method']} {call['path']}" for call in self.asc.calls if call["method"] != "GET"]

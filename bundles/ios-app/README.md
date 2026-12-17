@@ -83,8 +83,9 @@ gives the choices, such as what the bundle took from each app.
 
 An adopter records these in `.project-starter.json` under `bundles.ios-app`,
 as [bundle settings](../../docs/releases.md#bundle-settings) describes.
-`_ios_app.py` checks their form and names each wrong one, and the release
-commands share `project` and `scheme`.
+`_ios_app.py` checks their form and names each wrong one, and the
+[release commands](#testflight-and-app-store-releases) share `project`,
+`scheme`, and `checkedPaths`.
 
 | Setting | What it holds |
 | --- | --- |
@@ -163,3 +164,78 @@ Besides recording the settings, an adopter:
 the slots and locks, the push gate, and the lane: a pass and a failure
 there, each refusal, a busy lane, a wait for whichever frees first, and a
 lost connection.
+
+## TestFlight and App Store releases
+
+The bundle syncs four release commands into `bin/`, on
+`bin/_app_store_connect.py`, a client of the App Store Connect API that
+signs its tokens with `openssl`, and `bin/_ios_release.py`, what they share.
+Each command's `--help` gives its steps and options, and the
+[design record](../../docs/template-design.md#ios-app-release-commands--2026-12-16)
+gives what the bundle took from PodHaven and Screenr.
+
+- `bin/testflight`, and its alias `bin/shipit`, releases the next build to
+  the TestFlight group, submitting it for Beta App Review when the group is
+  external, and with `--add-tester`, `--remove-tester`, or `--testers`
+  changes or lists the group's testers instead.
+- `bin/appstore` releases the next minor version, or `--release`'s, to the
+  App Store for automatic release after approval, replacing an older version
+  still pending, and with `--status` only reads App Store Connect.
+- `bin/version` prints the version, or sets it in a pushed commit.
+
+They share these rules:
+
+- TestFlight versions have two dots, such as `1.0.1`, and App Store
+  versions zero or one, such as `1.1`. A version change is a commit of
+  `versionFile` alone, with `versionTrailers`, that `releaseGate` passes
+  before it is pushed straight to `main`. Releases start from a clean
+  `origin/main`.
+- `llm` drafts the notes from the app commits, those that change
+  `checkedPaths` other than version changes, since the build the testers
+  or the App Store has. In a terminal the person releasing uses, edits, or
+  declines them, and `--notes` replaces them.
+- Builds are numbered after the newest `<tagPrefix><version>b<build>` tag.
+  Each archive and its logs go in `.build/xcode/releases/<tag>/`, which keeps
+  the newest three. Before the upload, `sentry debug-files upload` sends the
+  archive's debug files, and the release stops unless Sentry lists a DWARF
+  file for the app's binary and each extension's.
+- After an upload, the commit is tagged with the notes, the tag is pushed
+  with a GitHub release, and the Sentry release `<bundleId>@<version>+<build>`,
+  the name AppTelemetry reports, lists the commits since the previous tag.
+  An upload receipt in the clone's Git directory lets a retry tag and finish
+  an upload a failure left untagged, so no retry uploads again, and one lock
+  there lets one release command run at a time.
+- With `buildSecrets`, the archive gets the file's `NAME=value` lines as
+  build settings through an xcconfig that lives under `.build/` only for the
+  archive. The file must sit outside the repository or be ignored and
+  untracked.
+
+Every command needs `ASC_KEY_PATH`, `ASC_KEY_ID`, and `ASC_ISSUER_ID` for an
+App Store Connect API key, which Xcode also signs with; releasing needs a
+role that can upload and submit builds, such as App Manager. A release also
+needs `sentry` and `gh` signed in, and `llm` unless `--notes` is given.
+
+### Release settings
+
+Besides `project`, `scheme`, `checkedPaths`, `sentryOrg`, and the first of
+`sentryProjects`, the release commands read these.
+
+| Setting | What it holds |
+| --- | --- |
+| `bundleId` | The app's bundle ID in App Store Connect |
+| `appBinary` | The app's executable name inside its `.app` bundle |
+| `versionFile` | The file that sets `MARKETING_VERSION`, such as an xcconfig or the `.pbxproj`; every configuration it sets must agree |
+| `releaseGate` | The command, as a list, that must pass on a commit before a release pushes or uploads it, such as `["bin/check-ios", "--reuse"]` |
+| `tagPrefix` | What release tags start with, such as `v` |
+| `testflightGroup` | The TestFlight group's name; App Store Connect says whether it is external or internal |
+| `buildSecrets` | A local file of build-time secrets, such as `~/.config/app/build.env`, or `""` |
+| `versionTrailers` | Trailers for version commits, such as a deploy skip, or `{}` |
+
+### Release tests
+
+`tests/release_fixture.py` syncs the bundle into a fixture adopter with a
+bare origin, fake `xcodebuild`, `dwarfdump`, `sentry`, `gh`, and `llm`, and
+`tests/asc_fake.py`, a fake App Store Connect that checks each token's
+signature. `tests/test_testflight.py` and `tests/test_appstore.py` run each
+command, and each module fails unless its tests reach every route of the
+fake that its command uses.

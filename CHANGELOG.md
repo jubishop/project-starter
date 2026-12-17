@@ -3,6 +3,68 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.16.0 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle now also carries the release commands PodHaven and
+  Screenr each built
+  ([issue #116](https://github.com/jubishop/project-starter/issues/116)):
+  `bin/testflight` and its alias `bin/shipit`, which release the next build
+  to the TestFlight group or change and list its testers; `bin/appstore`,
+  which submits the next App Store version for automatic release after
+  approval, or with `--status` reports App Store and TestFlight state;
+  `bin/version`; and their modules, `bin/_app_store_connect.py`, a
+  standard-library client of the App Store Connect API,
+  `bin/_ios_release.py`, and `bin/_ios_testflight.py`. New settings,
+  `bundleId`, `appBinary`, `versionFile`, `releaseGate`, `tagPrefix`,
+  `testflightGroup`, `buildSecrets`, and `versionTrailers`, configure them
+  with `project`, `scheme`, `checkedPaths`, and the Sentry settings, and
+  the bundle's [README](bundles/ios-app/README.md#testflight-and-app-store-releases)
+  describes them. The
+  [design record](docs/template-design.md#ios-app-release-commands--2026-12-16)
+  gives what the bundle took from each app. An adopter that doesn't enable
+  `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The new
+`bin/` files reach only an adopter that enables the bundle.
+
+An adopter that enables `ios-app` for its releases, as jubishop/podhaven#1264,
+jubishop/screenr#897, and jubishop/groceries#15 plan:
+
+- Records the new settings. PodHaven's `tagPrefix` is `v` and Screenr's
+  `ios-v`, so their build numbers keep counting; Screenr's
+  `versionTrailers` hold its `Screenr-Deploy` trailers; and Groceries'
+  `buildSecrets` names its app-key file in `~/.config/groceries`, with an
+  internal `testflightGroup`.
+- Deletes its own copies of the bundle's paths before syncing, since sync
+  refuses a new managed file where an unmanaged one sits: PodHaven's
+  `bin/testflight`, `bin/shipit`, `bin/appstore`, and `bin/version`, with
+  what only they used, such as its fastlane lanes, `bin/deploy.sh`,
+  `bin/release-notes`, `bin/_release_lock.py`, `ExportOptions.plist`, and
+  their tests; and Screenr's `bin/testflight` and `bin/shipit`, with
+  `scripts/testflight.ts`, `scripts/app-store-connect.ts`, and their tests.
+- For Screenr, may delete `bin/upload-ios-symbols` and the archive build
+  phase that runs it, which the command's own upload makes redundant;
+  Sentry keeps one file per debug ID, so both uploads together do no harm.
+- Runs `bin/check --full`, since its tests may run the scripts it replaces.
+
+### Verified
+
+`bin/check` passed 194 tests, the bundle's 77 among them, on macOS 27.0.1
+with Python 3.15.3 and Git 2.56.1, and the bundle's tests passed on
+Linux under Python 3.12. They sync the bundle into a fixture adopter with a
+bare origin and run each command against fake `xcodebuild`, `dwarfdump`,
+`sentry`, `gh`, and `llm` and a fake App Store Connect that verifies each
+token's signature with `openssl`, and each test module fails unless its
+tests reach every Apple call its command makes. Live, with the App Store
+Connect key agents use, `bin/appstore --status` read PodHaven's record, and
+the client's other reads found its app, group, testers, builds, processing
+state, App Store versions, localizations, and review submissions.
+
 ## 4.15.0 — 2026-12-16
 
 ### Synced
