@@ -36,8 +36,8 @@ managed modules or tests that run managed scripts need rechecking.
 new descriptions in its missing-settings note. Settings built from the
 descriptions' examples passed the kit's validation, which refused
 `tide-api`, a 33-character `service`, a `service` that starts with a digit,
-`root`, a `publicUrl` with a trailing slash, port 80, and a `30d`
-retention.
+`root`, a `publicUrl` with a trailing slash, port 80, a `30d` retention, a
+hyphenated PostgreSQL database, and a PostgreSQL unit without `.service`.
 
 ## 4.18.1 — 2026-12-16
 
