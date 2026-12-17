@@ -1511,8 +1511,9 @@ second-Mac test lane that PodHaven's `bin/test-all` and Screenr's
 `bin/check-ios` each built in their own way
 ([issue #118](https://github.com/jubishop/project-starter/issues/118)). Its
 [README](../bundles/ios-app/README.md#swift-checks-and-the-second-mac-lane)
-gives the commands, settings, and an adopter's wiring; these choices shaped
-them:
+gives the commands, and its
+[adopter page](../bundles/ios-app/files/docs/ios-app/README.md) the settings
+and an adopter's wiring; these choices shaped them:
 
 - Settings are named for the whole bundle, so the release commands share
   `project` and `scheme`. `testPlan` is required, so Screenr adds a test
@@ -1575,7 +1576,9 @@ fastlane and Screenr on its own TypeScript client, `bin/testflight` with its
 Store Connect client
 ([issue #116](https://github.com/jubishop/project-starter/issues/116)). Its
 [README](../bundles/ios-app/README.md#testflight-and-app-store-releases)
-gives the commands and settings; these choices shaped them:
+gives the commands, and its
+[adopter page](../bundles/ios-app/files/docs/ios-app/README.md#releases)
+their settings; these choices shaped them:
 
 - They keep what the apps shared, per Screenr's release decision of
   2026-11-09: two-dot TestFlight and zero- or one-dot App Store versions,
@@ -1688,6 +1691,28 @@ check, though only one linked the page.
   a link to its folder reached.
 - A link to a folder doesn't count as one to its README, since pages link
   files, as the docs index asks.
+
+### ios-app adopter page — 2026-12-17
+
+The `ios-app` bundle syncs
+[`docs/ios-app/README.md`](../bundles/ios-app/files/docs/ios-app/README.md),
+which gives an adopter its steps beyond recording settings, such as running
+`bin/check-ios` and `bin/pre-push-ios` from its extension points, and the
+settings, as `vps-service`'s page does. The steps had lived only in the
+bundle's maintainer README, which doesn't sync, so jubishop/zshrc#845's setup
+agent found them only by reading this repository
+([issue #135](https://github.com/jubishop/project-starter/issues/135)).
+
+- The steps got a page of their own rather than a section of a page the
+  bundle already synced. The Sentry helpers' README and AppTelemetry's each
+  cover one part of the bundle, outside the docs collection an adopter's
+  knowledge search reads, while a page under `docs/` is searched and the
+  docs index must link it.
+- The page holds only what no other synced file tells an adopter: what the
+  bundle syncs, the steps, and the settings. What each command does stays in
+  its `--help`, the Sentry setup in the helpers' README, and AppTelemetry's
+  use in its own, which the page links. The maintainer README keeps the
+  bundle's choices and tests.
 
 ### Unchanged choices — 2026-10-09
 

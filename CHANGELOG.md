@@ -3,6 +3,43 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.19.1 — 2026-12-17
+
+### Synced
+
+- The `ios-app` bundle syncs `docs/ios-app/README.md`, which gives an
+  adopter its steps beyond recording settings: running
+  `bin/check-ios --reuse` from `bin/check-application` and
+  `bin/pre-push-ios "$@"` from `bin/pre-push-application`, setting the Git
+  config value `testHostConfig` names to use a second Mac, the Sentry and
+  AppTelemetry setup, and what releasing needs
+  ([issue #135](https://github.com/jubishop/project-starter/issues/135)).
+  It also holds the settings tables. Before, the steps and tables lived only
+  in the bundle's maintainer README, which doesn't sync. The Sentry
+  helpers' and AppTelemetry's READMEs link the page, and the
+  [design record](docs/template-design.md#ios-app-adopter-page--2026-12-17)
+  gives the choices. An adopter that doesn't enable `ios-app` receives only
+  the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Nothing
+under `starter/bin` or a bundle's `files/bin` changed, so no adopter's
+imports of managed modules or tests that run managed scripts need
+rechecking.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1. The new fixture-adopter test
+failed on 4.19.0's bundle, which synced no page. In a fresh
+`bin/sync --init --bundle ios-app` adopter, `bin/check` passed once
+`docs/README.md` linked the page, QMD 2.9.0's search found it for
+`pre-push-ios`, and the page's `bin/pre-push-application` refused, through
+the managed pre-push hook, a push of checked files without a pass, and let
+through one that changed none.
+
 ## 4.19.0 — 2026-12-16
 
 ### Synced

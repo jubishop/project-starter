@@ -1,9 +1,10 @@
 # Sentry intake and triage
 
 Project Starter's `ios-app` bundle manages these files; improve them there.
-They track every unresolved Sentry error issue and feedback item of the
-app's Sentry projects in one GitHub issue, and triage each with an analysis
-skill:
+The bundle's [page](../../../docs/ios-app/README.md) gives the rest of its
+setup. These files track every unresolved Sentry error issue and feedback
+item of the app's Sentry projects in one GitHub issue, and triage each with
+an analysis skill:
 
 - `.github/workflows/sentry-intake.yml` runs `bin/sentry-intake` each morning.
   It files a tracking issue for each untracked item, labeled `sentry-issue` or

@@ -2,7 +2,10 @@
 
 Shared tooling and Swift code for iOS apps built with Xcode and Swift
 packages. An adopter enables it with `bin/sync --bundle ios-app`, as
-[bundles](../../docs/releases.md#bundles) describes. This page records the
+[bundles](../../docs/releases.md#bundles) describes, and follows the synced
+[adopter page](files/docs/ios-app/README.md), which gives the steps and
+settings; [its test](tests/test_adopter_page.py) checks that the adopter's
+`bin/check` requires its docs index to link the page. This page records the
 bundle's choices for its maintainers; sync doesn't install it.
 
 ## Xcode output
@@ -64,8 +67,9 @@ files. [`tests/test-swift`](tests/test-swift) runs its tests, in
 ## Swift checks and the second-Mac lane
 
 The bundle syncs `.swift-format`, the identical rules PodHaven and Screenr
-kept, and four commands into `bin/`, which its other settings configure;
-each command's docstring gives its options. The
+kept, and four commands into `bin/`, which the adopter page's
+[settings](files/docs/ios-app/README.md#swift-checks) configure; each
+command's docstring gives its options. The
 [design record](../../docs/template-design.md#ios-app-swift-checks-and-second-mac-lane--2026-12-16)
 gives the choices, such as what the bundle took from each app.
 
@@ -84,26 +88,6 @@ gives the choices, such as what the bundle took from each app.
 - `bin/pre-push-ios` refuses a push whose checked files no recorded pass
   covers, at once, without running the check.
 
-### Settings
-
-An adopter records these in `.project-starter.json` under `bundles.ios-app`,
-as [bundle settings](../../docs/releases.md#bundle-settings) describes.
-`_ios_app.py` checks their form and names each wrong one, and the
-[release commands](#testflight-and-app-store-releases) share `project`,
-`scheme`, and `checkedPaths`.
-
-| Setting | What it holds |
-| --- | --- |
-| `project` | The Xcode project's path, such as `ios/App.xcodeproj` |
-| `scheme` | The app's shared scheme |
-| `testPlan` | The scheme's test plan that `bin/check-ios` runs |
-| `destinations` | Where the test plan runs: `iPhone`, `iPad`, or `My Mac`, each at most once |
-| `packageTests` | Swift package folders whose tests run with `swift test` on the Mac; may be `[]` |
-| `lintRoots` | Folders whose Swift files `bin/format-swift` formats and checks |
-| `checkedPaths` | Git pathspecs, magic included, of the files a pass covers |
-| `testHostConfig` | The Git config key that holds the second Mac's SSH destination, such as `app.testHost` |
-| `testLane` | The adopter's lane in home-infra's lane lock helper on the second Mac |
-
 ### Evidence
 
 Each run keeps its logs, result bundles, and `run.json` report in a folder
@@ -111,12 +95,13 @@ under `.build/xcode/check/`, and `bin/check-ios` keeps the newest three. A
 pass on a checkout whose checked files and `.project-starter.json` match
 `HEAD` is recorded in `ios-app-checks/` in the clone's Git directory, for 7
 days. Its key covers the commit's checked files, `.swift-format`, and the
-settings the check reads, from `project` to `checkedPaths` in the table, for
-the selected Xcode, and the macOS version too when a destination is My Mac.
-So a change outside the checked files, such as to docs, the Sentry
-settings, or the bundle's own scripts, keeps the pass. `--reuse` skips a
-recorded check, and `--verify` with `--revision` lets a release command
-require a pass for the exact commit it ships.
+settings the check reads, from `project` to `checkedPaths` in the
+[table](files/docs/ios-app/README.md#swift-checks), for the selected Xcode,
+and the macOS version too when a destination is My Mac. So a change outside
+the checked files, such as to docs, the Sentry settings, or the bundle's own
+scripts, keeps the pass. `--reuse` skips a recorded check, and `--verify`
+with `--revision` lets a release command require a pass for the exact commit
+it ships.
 
 ### Slots and locks
 
@@ -149,17 +134,6 @@ when the host is unreachable, has no one at its desktop, refuses commands
 there, runs another Xcode, or another macOS for My Mac, or lacks the helper
 or the lane, and when the connection fails mid-run.
 
-### Adopting
-
-Besides recording the settings, an adopter:
-
-- Runs `bin/pre-push-ios "$@"` from its `bin/pre-push-application`, passing
-  Git's standard input on, so its pushes need a pass.
-- Runs `bin/check-ios --reuse` from its `bin/check-application`, or
-  otherwise runs `bin/check-ios` before it pushes.
-- Sets the Git config value `testHostConfig` names to use a second Mac, once
-  home-infra's helper lists its `testLane`.
-
 ### Tests
 
 `tests/ios_fixture.py` syncs the bundle into a fixture adopter with fake
@@ -175,7 +149,9 @@ lost connection.
 The bundle syncs four release commands into `bin/`, on
 `bin/_app_store_connect.py`, a client of the App Store Connect API that
 signs its tokens with `openssl`, and `bin/_ios_release.py`, what they share.
-Each command's `--help` gives its steps and options, and the
+Each command's `--help` gives its steps and options, the adopter page gives
+what releasing needs and the
+[settings](files/docs/ios-app/README.md#releases), and the
 [design record](../../docs/template-design.md#ios-app-release-commands--2026-12-16)
 gives what the bundle took from PodHaven and Screenr.
 
@@ -216,28 +192,6 @@ They share these rules:
   build settings through an xcconfig that lives under `.build/` only for the
   archive. The file must sit outside the repository or be ignored and
   untracked.
-
-Every command but `bin/version` needs `ASC_KEY_PATH`, `ASC_KEY_ID`, and
-`ASC_ISSUER_ID` for an App Store Connect API key, which Xcode also signs
-with; releasing needs a role that can upload and submit builds, such as App
-Manager. A release also needs `sentry` and `gh` signed in, and `llm` unless
-`--notes` is given.
-
-### Release settings
-
-Besides `project`, `scheme`, `checkedPaths`, `sentryOrg`, and the first of
-`sentryProjects`, the release commands read these.
-
-| Setting | What it holds |
-| --- | --- |
-| `bundleId` | The app's bundle ID in App Store Connect |
-| `appBinary` | The app's executable name inside its `.app` bundle |
-| `versionFile` | The file that sets `MARKETING_VERSION`, such as an xcconfig or the `.pbxproj`; every configuration it sets must agree |
-| `releaseGate` | The command, as a list, that must pass on a commit before a release pushes or uploads it, such as `["bin/check-ios", "--reuse"]` |
-| `tagPrefix` | What release tags start with, such as `v` |
-| `testflightGroup` | The TestFlight group's name; App Store Connect says whether it is external or internal |
-| `buildSecrets` | A local file of build-time secrets, such as `~/.config/app/build.env`, or `""` |
-| `versionTrailers` | Trailers for version commits, such as a deploy skip, or `{}` |
 
 ### Release tests
 

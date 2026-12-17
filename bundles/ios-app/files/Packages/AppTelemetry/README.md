@@ -6,8 +6,10 @@ policy. The app keeps its own logging stack and capture calls, which reach
 Sentry through the SDK as before.
 
 Project Starter's `ios-app` bundle syncs this package into each app that
-enables it, at `Packages/AppTelemetry`. Its files are managed, and what
-builds into the app is production code there, so improve the package in
+enables it, at `Packages/AppTelemetry`, and the bundle's
+[page](../../docs/ios-app/README.md) gives the rest of what it syncs. Its
+files are managed, and what builds into the app is production code there, so
+improve the package in
 [Project Starter](https://github.com/jubishop/project-starter), whose
 `bundles/ios-app/tests` holds its tests.
 

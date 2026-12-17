@@ -35,8 +35,10 @@ commands run in the target.
    scanning or push protection, enable both as
    [secret scanning](docs/releases.md#secret-scanning) describes. Record
    each bundle setting it names in `.project-starter.json`, as
-   [bundle settings](docs/releases.md#bundle-settings) describes, and remove
-   the project's own `.gitignore` lines that the bundle lines it names cover.
+   [bundle settings](docs/releases.md#bundle-settings) describes, take the
+   other adoption steps of each page an enabled bundle syncs under `docs/`,
+   such as wiring `ios-app`'s checks, and remove the project's own
+   `.gitignore` lines that the bundle lines it names cover.
 3. **Merge project-owned pages.** Fold starter guidance into an existing
    README and knowledge indexes, keep useful existing content, and link
    `foundation/README.md` and each page an enabled bundle syncs under `docs/`

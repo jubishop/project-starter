@@ -622,6 +622,9 @@ class SyncTests(unittest.TestCase):
                  if relative == "Package.swift" or relative.startswith("Sources/")}
         self.assertEqual({path for path in manifest["production"] if path.startswith("Packages/AppTelemetry/")}, built)
         self.assertIn("production: Packages/AppTelemetry/Package.swift", adopted)
+        # An adopter links the bundle's page, as its documents check requires.
+        index = repo / "docs/README.md"
+        index.write_text(index.read_text() + "- [iOS app tooling](ios-app/README.md): the bundle's steps.\n")
         self.check_documents(repo)
         self.commit(repo, "Adopt with the ios-app bundle")
 

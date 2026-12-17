@@ -74,6 +74,9 @@ class AdopterTests(unittest.TestCase):
         manifest = json.loads(manifest_path.read_text())
         manifest["bundles"]["ios-app"] = SETTINGS
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+        # The adopter links the bundle's page, as its documents check requires.
+        index = cls.adopter / "docs/README.md"
+        index.write_text(index.read_text() + "- [iOS app tooling](ios-app/README.md): the bundle's steps.\n")
         subprocess.run(["git", "remote", "add", "origin", f"git@github.com:{REPO}.git"], cwd=cls.adopter, env=env,
                        check=True)
         for command in (["git", "add", "-A"], ["git", "commit", "-q", "-m", "Adopt with ios-app"]):
