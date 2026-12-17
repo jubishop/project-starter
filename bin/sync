@@ -28,8 +28,9 @@ PROJECT_OWNED = {"README.md", "docs/README.md", "memory/README.md", "docs/develo
 EXTRAS = {".github/workflows/check.yml": "extras/github/.github/workflows/check.yml"}
 # Opt-in bundles: bundles/<name>/bundle.json describes one, and bundles/<name>/files holds what it syncs. The manifest
 # maps each enabled bundle to its settings and lists the managed files that are production code, and those that are
-# checked: files outside production that the project's checks read, such as a formatter's rules. A bundle's .gitignore
-# lines join the end of the managed .gitignore block, under a comment naming it.
+# checked: files outside production that decide whether the project's checks pass, whose change makes those checks run
+# again rather than reuse an earlier pass, such as a formatter's rules or the scripts that apply them. A bundle's
+# .gitignore lines join the end of the managed .gitignore block, under a comment naming it.
 BUNDLES = "bundles"
 PRODUCTION = "production"
 CHECKED = "checked"
@@ -63,9 +64,9 @@ PRODUCTION_UPDATED = ("No commits were made. Review git diff and the changelog's
                       " (docs/releases.md#production-files-in-bundles).")
 # Advice when a sync adds, changes, or removes a bundle's checked files, and none of its production files.
 CHECKED_UPDATED = ("No commits were made. Review git diff and the changelog's manual follow-up for each release synced.\n"
-                   "This sync changes files the project's checks read, the files listed under checked, so it is never"
-                   " sync-only: commit the synced files without [skip ci], run bin/check --full, commit any fix it"
-                   " needs, push, and confirm CI (docs/releases.md#checked-files-in-bundles).")
+                   "This sync changes files that decide whether the project's checks pass, the files listed under"
+                   " checked, so it is never sync-only: commit the synced files without [skip ci], run bin/check"
+                   " --full, commit any fix it needs, push, and confirm CI (docs/releases.md#checked-files-in-bundles).")
 
 
 def git(*args, cwd=ROOT, check=True):

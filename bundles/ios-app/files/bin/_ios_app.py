@@ -2,9 +2,9 @@
 
 An adopter's .project-starter.json holds the bundle's settings under bundles.ios-app, which settings() reads and
 checks. bin/check-ios records a pass for the exact checked files it tested, the files checkedPaths names at a commit
-and the bundle's own .swift-format and AppTelemetry package, with the commit's CHECKED_SETTINGS and the toolchain, in
-the clone's Git directory, so every worktree shares the records. bin/check-ios --reuse and --verify and the pre-push
-gate read them.
+and the bundle's own .swift-format and AppTelemetry package, with the commit's CHECKED_SETTINGS and the toolchain,
+which names the CHECK_SCRIPTS' content too, in the clone's Git directory, so every worktree shares the records.
+bin/check-ios --reuse and --verify and the pre-push gate read them.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -27,6 +27,10 @@ FORMAT_CONFIGURATION = ".swift-format"
 # The bundle's AppTelemetry package files that build into the app, its production files in bundle.json, so the app's
 # files include them whatever checkedPaths holds; the package's README doesn't build into it.
 PACKAGE_FILES = ("Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources")
+# The bundle's scripts whose rules decide whether a check passes, which bundle.json lists as checked files beside
+# .swift-format. A pass depends on their content, as on the Xcode version, so a sync that changes one makes the next
+# check run again; the push gate compares only files_key, which leaves them out, so it lets that sync's commit through.
+CHECK_SCRIPTS = ("bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py")
 MANIFEST = ".project-starter.json"
 DESTINATIONS = {
     "iPhone": "an iPhone Simulator the check creates and deletes",
@@ -72,8 +76,8 @@ CHECKS = {
 }
 
 
-# The settings that decide what a check checks, so a pass covers them; the rest, such as the second Mac's lane,
-# the bundle's Sentry settings, and its own scripts, don't change its result.
+# The settings that decide what a check checks, so a pass covers them; the rest, such as the second Mac's lane and
+# the bundle's Sentry settings, don't change its result.
 CHECKED_SETTINGS = ("project", "scheme", "testPlan", "destinations", "packageTests", "lintRoots", "checkedPaths")
 
 
@@ -121,13 +125,25 @@ def run_text(*command):
     return " ".join(result.stdout.split()) or None if result.returncode == 0 else None
 
 
+def scripts_digest():
+    """Identify the content of this checkout's CHECK_SCRIPTS, the ones a check here runs, naming a missing one."""
+    parts = []
+    for name in CHECK_SCRIPTS:
+        try:
+            parts.append(hashlib.sha256((ROOT / name).read_bytes()).hexdigest())
+        except OSError:
+            parts.append(f"no {name}")
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:12]
+
+
 def toolchain(found):
-    """Name what a pass depends on: the selected Xcode, and the macOS version when the check runs on My Mac."""
+    """Name what a pass depends on besides its files: the selected Xcode, the macOS version when the check runs on My
+    Mac, and the check scripts' content; or None when a version can't be read."""
     xcode = run_text("xcodebuild", "-version")
     if xcode and MY_MAC in found["destinations"]:
         macos = run_text("sw_vers", "-productVersion")
-        return f"{xcode}; macOS {macos}" if macos else None
-    return xcode
+        xcode = f"{xcode}; macOS {macos}" if macos else None
+    return f"{xcode}; check scripts {scripts_digest()}" if xcode else None
 
 
 def app_pathspecs(found):

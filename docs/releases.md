@@ -115,9 +115,19 @@ the [fleet sync](#sync-the-fleet) steps on the path above.
 ### Checked files in bundles
 
 Some bundle files run nowhere in production but decide whether an adopter's
-checks pass, such as the `ios-app` bundle's `.swift-format`: `bin/check-ios`
-applies its rules, which can fail the adopter's Swift files, and
-`bin/pre-push-ios` refuses to push a change to it without a new pass.
+checks pass, and a change to one makes those checks run again rather than
+reuse an earlier pass. In the `ios-app` bundle, `bin/check-ios` applies
+`.swift-format`'s rules, which can fail the adopter's Swift files, and a pass
+covers that file as it covers the app's, so `bin/pre-push-ios` refuses to
+push a change to it without a new pass. The bundle's check scripts,
+`bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`, and
+`bin/_ios_app.py`, decide which warnings, skipped tests, and diagnostics fail
+an unchanged app, and a pass records their content as it records the Xcode
+version, so `bin/check-ios --reuse` runs the check again after one changes,
+while the push gate, which compares only the app's files, `.swift-format`,
+and the check's settings, lets the change through. A file whose change would
+keep an earlier pass doesn't belong under `checked`, since the checks its
+sync takes would test nothing new.
 `bundle.json` lists them under `checked`, and the adopter's manifest records
 them, so removing or dropping the bundle still counts them. A sync that adds,
 changes, or removes one lists it under `checked` and is never sync-only:
@@ -125,7 +135,7 @@ commit the synced files without `[skip ci]`, run `bin/check --full`, which
 records `ios-app`'s pass only for committed files, commit any fix it needs,
 push, and confirm CI. A fix to production code, such as reformatted Swift
 files, takes the adopter's path for production code, with the sync's commit,
-since the push gate refuses that commit without the fix. That commit keeps
+since that commit fails the checks without the fix. That commit keeps
 the [sync commit trailers](#sync-commit-trailers), since nothing it changes
 runs in production. A production file needs no `checked` entry, since its own
 path runs the checks.

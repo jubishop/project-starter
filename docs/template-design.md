@@ -1529,9 +1529,12 @@ and an adopter's wiring; these choices shaped them:
   the lane, which each app's lane script had hard-coded.
 - A pass is keyed by the commit's checked files, `.swift-format`, and the
   settings the check reads, for the selected Xcode, and the macOS version
-  when a destination is My Mac. Unlike Screenr's records, the key leaves out
-  the bundle's own scripts, so a sync that changes only them keeps every
-  adopter's pass; the bundle's tests stand in for rechecking each app.
+  when a destination is My Mac. The key leaves out the bundle's own scripts,
+  so a sync that changes only them passes the push gate. The pass itself
+  records the check scripts' content, as Screenr's records did, so a
+  stricter script runs each adopter's check again; it first left them out
+  too, with the bundle's tests standing in for rechecking each app
+  ([issue #143](https://github.com/jubishop/project-starter/issues/143)).
 - The key, the push gate, and release notes add AppTelemetry's production
   files to `checkedPaths` themselves, since a sync that changes them is the
   adopter's production change, which its `bin/check --full` must check, and
@@ -1764,6 +1767,21 @@ decided from that evidence on 2026-12-17:
   manages, since a sync-only commit may change one, and a bundle test
   changes every file that is neither production nor checked and passes the
   push gate.
+- Only a file whose change makes the checks run again belongs under
+  `checked`; otherwise its sync's checks would reuse the earlier pass and
+  test nothing new
+  ([issue #143](https://github.com/jubishop/project-starter/issues/143)).
+  The coordinator decided from evidence on 2026-12-17 that `ios-app` lists
+  `bin/check-ios`, `bin/check-swift-results`, and `bin/format-swift`, whose
+  rules decide a pass, and that a pass records their content as it records
+  the Xcode version: a rule for maintainers to rerun the adopters' checks
+  would depend on someone noticing, and narrowing the definition alone would
+  leave the earlier pass approving release builds until an unrelated app
+  change. `bin/_ios_app.py` joins them, since its warning patterns decide
+  which build-log lines fail. The push gate still compares only the app's
+  files, `.swift-format`, and the check's settings, so a sync that changes
+  only the scripts passes it, and the adopter's `bin/check --full` runs the
+  check again.
 
 ### Unchanged choices — 2026-10-09
 

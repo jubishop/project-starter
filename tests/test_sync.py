@@ -669,7 +669,8 @@ class SyncTests(unittest.TestCase):
                                                    "docs/releases.md#sync-commit-trailers"})
         self.assertIn("bin/check --full", synced)
         self.assertTrue(synced.endswith("\nDeploy: skip\n"))
-        self.assertEqual(self.manifest(repo)["checked"], [".swift-format"])
+        self.assertEqual(self.manifest(repo)["checked"], [".swift-format", "bin/_ios_app.py", "bin/check-ios",
+                                                          "bin/check-swift-results", "bin/format-swift"])
 
     def test_the_ios_app_bundle_syncs_its_telemetry_package_as_production_code(self):
         package = ROOT / "bundles/ios-app/files/Packages/AppTelemetry"

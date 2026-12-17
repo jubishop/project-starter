@@ -76,8 +76,9 @@ class PrePushTests(Fixture):
         self.assertEqual(self.push(self.branch(commit)).returncode, 0)
 
     def test_a_sync_only_change_to_every_bundle_file_but_its_production_and_checked_ones_passes(self):
-        # A sync-only commit runs no check, so it must change nothing the gate covers; bin/sync routes a sync of the
-        # bundle's production and checked files through the adopter's checks instead.
+        # A sync-only commit runs no check, so it must change nothing the gate or a pass covers; bin/sync routes a sync
+        # of the bundle's production and checked files through the adopter's checks instead.
+        self.check(check=0)
         manifest = json.loads((self.repo / ".project-starter.json").read_text())
         routed = set(manifest["production"]) | set(manifest.get("checked", []))
         synced = [path for path in manifest["managed"]
@@ -88,6 +89,7 @@ class PrePushTests(Fixture):
         commit = self.commit("Sync Project Starter [skip ci]")
         result = self.push(self.branch(commit, self.base_commit, "main"))
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.check("--verify", check=0)
 
     def test_a_new_branch_counts_its_changes_from_where_it_left_the_default_branch(self):
         self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")

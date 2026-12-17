@@ -1,6 +1,7 @@
 """Exercise bin/check-ios and bin/check-swift-results in a fixture adopter with fake Xcode, Swift, and Simulator
 tools."""
 
+import hashlib
 import json
 import os
 import unittest
@@ -51,8 +52,9 @@ class CheckIOSTests(Fixture):
                                                   "tests on iPhone"])
         self.assertTrue((run / "Tests-iPhone.validation/problems.json").is_file())
         (record,) = self.records()
-        self.assertEqual((record["toolchain"], record["commit"], record["evidence"], record["host"]),
-                         ("Xcode 27.0 Build version 27A266a", self.git("rev-parse", "HEAD"), str(run), None))
+        self.assertEqual((record["commit"], record["evidence"], record["host"]),
+                         (self.git("rev-parse", "HEAD"), str(run), None))
+        self.assertRegex(record["toolchain"], r"^Xcode 27\.0 Build version 27A266a; check scripts [0-9a-f]{12}$")
         self.assertIn(f"Check evidence: {run}\n", result.stdout)
 
         # A reuse and a verification accept the recorded pass without running anything.
@@ -102,6 +104,45 @@ class CheckIOSTests(Fixture):
         self.write("Packages/AppTelemetry/README.md", "# AppTelemetry, documented\n")
         self.commit("Document AppTelemetry")
         self.check("--verify", check=0)
+
+    def test_each_checked_file_of_the_bundle_needs_a_new_pass(self):
+        # bin/sync routes a sync of these files through the adopter's checks, which then must not reuse a pass that
+        # an earlier version of the rules or the scripts that apply them gave.
+        self.check(check=0)
+        checked = json.loads((self.repo / ".project-starter.json").read_text())["checked"]
+        self.assertLessEqual({".swift-format", "bin/check-ios", "bin/check-swift-results", "bin/format-swift"},
+                             set(checked))
+        for path in checked:
+            with self.subTest(path):
+                self.write(path, (self.repo / path).read_text() + ("\n" if path == ".swift-format" else "# Changed\n"))
+                self.commit(f"Change {path}")
+                self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
+                self.git("reset", "--quiet", "--hard", "HEAD^")
+                self.check("--verify", check=0)
+
+    def test_a_sync_that_changes_a_check_script_runs_the_check_again_past_the_push_gate(self):
+        # The adopter stands in for one on an earlier release, whose bin/check-swift-results let more through, so its
+        # pass says nothing of whether the app meets the stricter script a sync brings.
+        script = self.repo / "bin/check-swift-results"
+        script.write_text(script.read_text() + "# An earlier release\n")
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["managed"]["bin/check-swift-results"] = hashlib.sha256(script.read_bytes()).hexdigest()
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        earlier = self.commit("Adopt an earlier release")
+        self.check(check=0)
+        synced = self.sync().stdout
+        commit = self.commit("Sync Project Starter")
+        self.clear_events()
+        self.assertIn("iOS checks passed", self.check("--reuse", check=0).stdout)
+        self.assertIn("xcodebuild build", self.steps())
+        self.assertIn("already passed for these checked files", self.check("--reuse", check=0).stdout)
+        self.assertIn("  updated: bin/check-swift-results\n  checked: bin/check-swift-results\n", synced)
+        self.assertIn("bin/check --full", synced)
+        # The push gate compares only the app's files, .swift-format, and the check's settings, which the sync left
+        # alone.
+        gate = self.run_command(str(self.repo / "bin/pre-push-ios"), "origin", "git@example.invalid:app.git",
+                                input=f"refs/heads/main {commit} refs/heads/main {earlier}\n", check=False)
+        self.assertEqual(gate.returncode, 0, gate.stderr)
 
     def test_an_uncommitted_change_runs_the_check_but_records_no_pass(self):
         self.write("ios/App/New.swift", "struct New {}\n")
@@ -296,7 +337,8 @@ class MyMacTests(Fixture):
         self.assertNotIn("simctl create", self.steps())
         self.assertNotIn("swift", self.steps())
         (record,) = self.records()
-        self.assertEqual(record["toolchain"], "Xcode 27.0 Build version 27A266a; macOS 27.0")
+        self.assertRegex(record["toolchain"],
+                         r"^Xcode 27\.0 Build version 27A266a; macOS 27\.0; check scripts [0-9a-f]{12}$")
         self.check("--verify", check=0)
         self.assertIn("No bin/check-ios pass", self.check("--verify", check=1, FAKE_MACOS="27.1").stderr)
         self.assertEqual((self.home / ".cache/ios-app/my-mac-tests.lock").read_text(), "")

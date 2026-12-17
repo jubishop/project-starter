@@ -8,10 +8,11 @@ Git passes one line per ref on standard input: local ref, local commit, remote r
 changes the checked files, those the ios-app bundle's checkedPaths setting names and the bundle's .swift-format and
 AppTelemetry Package.swift and sources, when they or the settings bin/check-ios reads differ from the remote branch's
 commit, or, for a new branch, from where it left the remote's default branch. The gate accepts them only with a
-bin/check-ios pass recorded for them with this Xcode, and otherwise refuses the push at once, saying how to record
-one. It never runs the check itself: Git connects to the remote before it runs the hook, and a host such as GitHub
-closes an idle SSH connection long before a full check finishes. Tag pushes, branch deletions, and hosts without
-xcodebuild, such as Linux and CI, pass.
+bin/check-ios pass recorded for them with this Xcode and this checkout's check scripts, and otherwise refuses the push
+at once, saying how to record one. A push that changes only the check scripts changes none of those files or
+settings, so it passes, and the next bin/check-ios --reuse runs the check again. The gate never runs the check itself:
+Git connects to the remote before it runs the hook, and a host such as GitHub closes an idle SSH connection long
+before a full check finishes. Tag pushes, branch deletions, and hosts without xcodebuild, such as Linux and CI, pass.
 """
 
 from pathlib import Path

@@ -3,6 +3,48 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.21.1 — 2026-12-17
+
+### Synced
+
+- The `ios-app` bundle lists its check scripts, `bin/check-ios`,
+  `bin/check-swift-results`, `bin/format-swift`, and `bin/_ios_app.py`, as
+  checked files beside `.swift-format`, and a recorded `bin/check-ios` pass
+  now depends on their content as it depends on the Xcode version
+  ([issue #143](https://github.com/jubishop/project-starter/issues/143)).
+  Before, a release that tightened one went out sync-only, and
+  `bin/check-ios --reuse`, which the adopter page's `bin/check-application`
+  and the `releaseGate` example run, kept approving the earlier pass until
+  an unrelated app change. A sync that changes one now gives the
+  checked-files advice, and the adopter's `bin/check --full` runs the check
+  again, while `bin/pre-push-ios`, which compares only the app's files,
+  `.swift-format`, and the check's settings, lets that sync's commit
+  through. No pass recorded before this release counts, so an adopter's
+  first check after it runs in full. The
+  [engineering policy](starter/docs/foundation/engineering-policy.md#project-starter-bundles)
+  and [releases](docs/releases.md#checked-files-in-bundles) now define
+  checked files as those whose change makes the checks run again, and the
+  [design record](docs/template-design.md#checked-bundle-files--2026-12-17)
+  gives the choices. An adopter that doesn't enable `ios-app` receives only
+  the policy's text.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The
+foundation's change is to the engineering policy's text, and the changed
+scripts reach only an adopter that enables the bundle, so no adopter's
+imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.21.0's bundle, the new
+check test found only `.swift-format` among the adopter's checked files, and
+the new sync test's `bin/check-ios --reuse` reused the pass that an earlier
+`bin/check-swift-results` had recorded.
+
 ## 4.21.0 — 2026-12-17
 
 ### Synced

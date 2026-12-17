@@ -75,12 +75,15 @@ kept, and four commands into `bin/`, which the adopter page's
 command's docstring gives its options. The
 [design record](../../docs/template-design.md#ios-app-swift-checks-and-second-mac-lane--2026-12-16)
 gives the choices, such as what the bundle took from each app.
-`bundle.json` lists `.swift-format` as a
-[checked file](../../docs/releases.md#checked-files-in-bundles), so a sync
-that changes it runs the adopter's checks rather than taking the sync-only
-path, which the push gate would refuse;
-[a push gate test](tests/test_pre_push.py) changes every bundle file that is
-neither production nor checked and passes the gate.
+`bundle.json` lists `.swift-format` and the scripts whose rules decide a
+pass, `bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`, and
+`bin/_ios_app.py`, as
+[checked files](../../docs/releases.md#checked-files-in-bundles), so a sync
+that changes one runs the adopter's checks rather than taking the sync-only
+path. [A check test](tests/test_check_ios.py) changes each checked file and
+needs a new pass, and [a push gate test](tests/test_pre_push.py) changes
+every bundle file that is neither production nor checked and keeps both the
+pass and the gate's approval.
 
 - `bin/format-swift` formats the Swift files Git lists under `lintRoots`, and
   with `--check` reports each difference once and fails.
@@ -106,11 +109,14 @@ pass on a checkout whose checked files and `.project-starter.json` match
 days. Its key covers the commit's checked files, those `checkedPaths` names,
 `.swift-format`, and [AppTelemetry](#apptelemetry)'s production files, and
 the settings the check reads, from `project` to `checkedPaths` in the
-[table](files/docs/ios-app/README.md#swift-checks), for the selected Xcode,
-and the macOS version too when a destination is My Mac. So a change outside
-the checked files, such as to docs, AppTelemetry's README, the Sentry
-settings, or the bundle's own scripts, keeps the pass. `--reuse` skips a
-recorded check, and `--verify` runs nothing and fails without one.
+[table](files/docs/ios-app/README.md#swift-checks). The pass also records the
+selected Xcode, the macOS version too when a destination is My Mac, and the
+content of the check scripts above, so a sync that changes one makes the next
+check run again, though the push gate, which compares only the key, lets
+that sync's commit through. A change outside these, such as to docs,
+AppTelemetry's README, the Sentry settings, or the bundle's other scripts,
+keeps the pass. `--reuse` skips a recorded check, and `--verify` runs nothing
+and fails without one.
 
 ### Slots and locks
 

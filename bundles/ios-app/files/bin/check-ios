@@ -11,9 +11,9 @@ names in a "Check evidence: " line, and it keeps the newest RETAINED_RUNS of tho
 
 A pass on a checkout whose checked files, those the checkedPaths setting names and the bundle's .swift-format and
 AppTelemetry Package.swift and sources, match HEAD is recorded in the clone's Git directory for those files, the
-CHECKED_SETTINGS that _ios_app.py names, and this Xcode, with this macOS for My Mac. With --reuse, the check skips
-itself when such a pass is under 7 days old, and --verify only reports whether one exists. bin/pre-push-ios refuses a
-push of checked files without one.
+CHECKED_SETTINGS and the content of the CHECK_SCRIPTS that _ios_app.py names, this script among them, and this Xcode,
+with this macOS for My Mac. With --reuse, the check skips itself when such a pass is under 7 days old, and --verify
+only reports whether one exists. bin/pre-push-ios refuses a push of checked files without one.
 
 One check at a time runs in a checkout; another waits. Then, where the Git config key that testHostConfig names
 holds a second Mac's SSH destination, a check of a commit whose checked files and scripts match HEAD runs there in
@@ -538,7 +538,7 @@ def main():
     with ExitStack() as held:
         place = slots.Place(holder)
         held.callback(place.leave)
-        macos = tools.rpartition("; macOS ")[2] if app.MY_MAC in found["destinations"] else None
+        macos = tools.partition("; macOS ")[2].partition(";")[0] if app.MY_MAC in found["destinations"] else None
         lane = second_mac(found, args, key, xcode, macos)
         finished = run_on_second_mac(found, args, lane, place, xcode) if lane else None
         if finished:

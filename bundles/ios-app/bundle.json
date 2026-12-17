@@ -24,6 +24,6 @@
     "versionTrailers": "Trailers for the release commands' version commits, such as {\"App-Deploy\": \"skip\"}; {} for none"
   },
   "production": ["Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources/*"],
-  "checked": [".swift-format"],
+  "checked": [".swift-format", "bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py"],
   "gitignore": [".build/", ".swiftpm/", "xcuserdata/", "/Packages/AppTelemetry/Package.resolved"]
 }
