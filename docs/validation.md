@@ -26,18 +26,20 @@ a commit, `HEAD` by default, in a Docker container set up as the workflow's
 Ubuntu leg is, and exits with its status. Commits that land on `main` without
 a pull request get their first hosted Ubuntu run only after landing, so run
 it on them first. The container runs Docker's `ubuntu:latest`, the newest
-Ubuntu LTS, with Ubuntu's Python, Git, and ShellCheck, the newest actionlint,
-a non-root `runner` user, and `GITHUB_ACTIONS=true`, which skips the Mac-only
-QMD and Simulator checks. It receives the commit, origin's branches, and the
-tags as a Git bundle on its standard input, so uncommitted files and macOS
-file metadata never reach it, and Docker needs no shared folder. Its image,
+Ubuntu LTS, with Ubuntu's Python and ShellCheck, Git from the git-core PPA as
+GitHub's runner image installs it, the newest actionlint, a non-root `runner`
+user, and `GITHUB_ACTIONS=true`, which skips the Mac-only QMD and Simulator
+checks. It receives the commit, origin's branches, and the tags as a Git
+bundle on its standard input, so uncommitted files and macOS file metadata
+never reach it, and Docker needs no shared folder. Its image,
 `project-starter-check-linux`, is rebuilt, in about a minute, only when a
-run's pull of `ubuntu:latest` brings a new one, and replaces the old image.
+run's pull of `ubuntu:latest` brings a new one or its setup changes, and
+replaces the old image, so its Git and actionlint are those of its build.
 It runs on the Docker host's architecture, arm64 on Apple silicon, where
 hosted runners are x86-64, and for some months after each LTS release
 GitHub's `ubuntu-latest` keeps the previous one. On 2026-12-16 both ran
-Ubuntu 26.04 with Python 3.14.4, and `bin/check-linux` passed all three
-suites here with no manual setup.
+Ubuntu 26.04 with Python 3.14.4 and Git 2.56.1, and `bin/check-linux` passed
+all three suites here with no manual setup.
 
 Since 2.0.0, the behavior suite runs only here, against copies of the bundle
 itself, so adopter documents never become test fixtures. It covers:

@@ -2,8 +2,9 @@
 """Run bin/check, or one of the test suites it runs, for a commit on Linux, as the Ubuntu leg of the starter checks
 runs it, and exit with its status.
 
-The commit runs in a Docker container of the newest Ubuntu LTS, as a user named runner, with Ubuntu's Python, Git, and
-ShellCheck, the newest actionlint, and GITHUB_ACTIONS=true, so bin/check skips the Mac's real-QMD and Simulator checks.
+The commit runs in a Docker container of the newest Ubuntu LTS, as a user named runner, with Ubuntu's Python and
+ShellCheck, Git from the git-core PPA, the newest actionlint, and GITHUB_ACTIONS=true, so bin/check skips the Mac's
+real-QMD and Simulator checks.
 The container gets the commit and origin's branches and the tags, never uncommitted files, on its standard input
 rather than through a mount, so the checkout can be anywhere Docker's virtual machine can't see.
 """
@@ -25,11 +26,14 @@ from _knowledge import git
 # Docker's ubuntu:latest takes each new LTS at its release; GitHub's ubuntu-latest follows some months later.
 BASE = "ubuntu:latest"
 REPOSITORY = "project-starter-check-linux"
-# What the workflow's Ubuntu leg has: Ubuntu's Python and Git, the ShellCheck it installs from Ubuntu, the newest
-# actionlint, and a user named runner.
+# What the workflow's Ubuntu leg has: Ubuntu's Python, the ShellCheck it installs from Ubuntu, the git-core PPA's Git,
+# which GitHub's runner image installs, the newest actionlint, and a user named runner.
 SETUP = r"""set -e
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ca-certificates curl git python3 shellcheck
+DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ca-certificates curl python3 shellcheck \
+  software-properties-common
+add-apt-repository --yes ppa:git-core/ppa
+DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends git
 rm -rf /var/lib/apt/lists/*
 release=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/rhysd/actionlint/releases/latest)
 version=${release##*/v}
