@@ -3,6 +3,38 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.21.3 — 2026-12-17
+
+### Synced
+
+- The `vps-service` bundle's adopter page ends provisioning with one step
+  that registers the app with every jubishop/vps-infra host job that checks
+  apps once its first deployment's public check passes, pointing to the list
+  in vps-infra's `vps-mgmt` skill and naming the deploy lock,
+  `/opt/SERVICE/deploy.lock`
+  ([issue #146](https://github.com/jubishop/project-starter/issues/146)).
+  Before, its step 5 named only the Node updater, so an app provisioned from
+  the page alone left its site unchecked after Caddy upgrades and reboots,
+  and a nightly reboot could land while a deployment held its lock. That
+  step also came before the first deployment, when those jobs' checks of
+  the app fail. The page points to vps-infra's list rather than copying it,
+  since vps-infra keeps it and changes it without this page. An adopter that
+  doesn't enable `vps-service` receives only the new version.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `vps-service`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Only a
+Markdown page under a bundle's `files/` changed, so no adopter's imports of
+managed modules or tests that run managed scripts need rechecking.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1. The page's link to
+vps-infra's `Add a new app` section resolves on its `main`, whose step 5
+lists the registrations.
+
 ## 4.21.2 — 2026-12-17
 
 ### Synced

@@ -109,9 +109,7 @@ leaves out because adopters can be public.
 4. Put the app's secrets in `/etc/SERVICE/app.env`, and when the settings
    enable backups, set them up as [backup provisioning](#backup-provisioning)
    describes; deployments refuse until they are.
-5. For a Node app, add its units to jubishop/vps-infra's Node updater
-   services, so a Node update restarts and checks them.
-6. Create the GitHub Actions environment `production`, allowing only the
+5. Create the GitHub Actions environment `production`, allowing only the
    branch `main`, with these secrets:
 
    | Secret | Value |
@@ -125,14 +123,20 @@ leaves out because adopters can be public.
    The federated identity, which jubishop/vps-infra's Tailscale page
    describes, has the `auth_keys` scope and `tag:ci`, limited to the subject
    `repo:OWNER@OWNER_ID/NAME@REPOSITORY_ID:environment:production`.
-7. Add the key's public half to the host's `/root/.ssh/authorized_keys` with
+6. Add the key's public half to the host's `/root/.ssh/authorized_keys` with
    the receiver as its forced command:
 
    ```text
    restrict,command="/usr/local/sbin/SERVICE-receive-release" ssh-ed25519 PUBLIC_KEY SERVICE-github-actions-production
    ```
 
-8. Wire the check workflow as [deployment](#deployment) shows and push.
+7. Wire the check workflow as [deployment](#deployment) shows and push.
+8. Once the first deployment's public check passes, register the app with
+   every jubishop/vps-infra host job that checks apps, as step 5 of
+   vps-infra's `vps-mgmt` skill's
+   [Add a new app](https://github.com/jubishop/vps-infra/blob/main/.agents/skills/vps-mgmt/SKILL.md#add-a-new-app)
+   lists, giving `/opt/SERVICE/deploy.lock` as the app's deploy lock. Those
+   jobs fail on an app that doesn't serve yet, so register it no earlier.
 
 ## Releases
 
