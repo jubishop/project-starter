@@ -57,10 +57,12 @@ def main():
     if (root / "bundles").is_dir():
         subprocess.run([str(root / "bin/sync"), "--list-bundles", "--ref", "WORKTREE"], check=True,
                        stdout=subprocess.DEVNULL)
+    # A bundle may hold Python anywhere, such as host scripts that run as #!/usr/bin/python3.
     python = [path for folder in (root / "bin", root / "tests", root / "starter/bin") for path in folder.iterdir()]
     python += [path for path in sorted(root.glob("bundles/*/**/*")) if "__pycache__" not in path.parts]
     for path in python:
-        if path.is_file() and (path.suffix == ".py" or path.read_bytes().startswith(b"#!/usr/bin/env python3")):
+        if path.is_file() and (path.suffix == ".py" or path.read_bytes().startswith((b"#!/usr/bin/env python3",
+                                                                                      b"#!/usr/bin/python3"))):
             ast.parse(path.read_text(), filename=str(path))
     if (root / "starter/.envrc").is_file():
         subprocess.run(["shellcheck", "--shell=bash", str(root / "starter/.envrc")], check=True)

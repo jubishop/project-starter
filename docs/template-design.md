@@ -1480,6 +1480,29 @@ gives the setup; these choices shaped it:
   [issue #114](https://github.com/jubishop/project-starter/issues/114) keeps
   out of the bundles, stay in that app.
 
+### vps-service bundle — 2026-12-16
+
+The `vps-service` bundle deploys an app to the shared VPS the way Screenr
+does, generalized to a static binary or the host's Node LTS, so Groceries
+and later apps share one deployment instead of copying Screenr's
+([issue #120](https://github.com/jubishop/project-starter/issues/120)).
+
+- The list of hosted apps whose paths each app's units hide lives on the
+  host, installed by jubishop/vps-infra from its inventory, not in each
+  adopter, so adding an app protects every other app without a release of
+  each one (decided from evidence, 2026-12-16). A systemd generator in each
+  app's kit applies it at every reload, and the units refuse to start without
+  its drop-in, so a missing list stops an app instead of running it
+  unisolated.
+- The kit renders units and journal settings from the bundle's settings on
+  the host, so the kit's digest depends only on Git content and a settings
+  change installs like any other kit change.
+- Only the deploy kit, `ops/vps-service/`, is production code: it runs as
+  root on the host. The CI tools and workflow that hand it a release are
+  development code, as Screenr's are.
+- The bundle's [README](../bundles/vps-service/README.md) records the rest
+  for its maintainers.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

@@ -1,0 +1,16 @@
+{
+  "description": "Deploy an app to the shared VPS: a forced-command release receiver, activation with health checks and rollback, generated systemd units that hide every other hosted app, and GitHub Actions deployment over Tailscale",
+  "settings": {
+    "service": "The app's lowercase name, for /opt/SERVICE, its SERVICE-UNIT.service units, and its deploy kit",
+    "user": "The unprivileged system user its units run as",
+    "repository": "The GitHub OWNER/NAME that deploys it",
+    "publicUrl": "Its public https:// origin, which the deployment checks",
+    "port": "The loopback port its web unit listens on, as PORT",
+    "healthPath": "The path that answers 2xx when it is healthy, such as /health",
+    "runtime": "static for a static binary, or node for the host's shared Node LTS",
+    "units": "Each unit's name mapped to its command, memoryMax, cpuQuota, and optional environment; web serves the port",
+    "activation": "Release commands, such as migrations, that run in the sandbox before the switch; [] for none",
+    "journal": "Its journal namespace, retention, and maxUse"
+  },
+  "production": ["ops/vps-service/*"]
+}

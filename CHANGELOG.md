@@ -3,6 +3,58 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.12.0 — 2026-12-16
+
+### Synced
+
+- The new `vps-service` bundle deploys an app to the shared VPS, as a static
+  binary or on the host's Node LTS, generalizing Screenr's deployment
+  ([issue #120](https://github.com/jubishop/project-starter/issues/120)). Its
+  settings name the service, user, loopback port, health path, runtime,
+  units with their memory and CPU limits, activation commands, and journal
+  namespace and retention. It syncs `bin/install-deploy-kit`,
+  `bin/package-release`, `bin/deployment-decision`, `bin/deploy-ci`, the
+  reusable `.github/workflows/vps-deploy.yml` with its Tailscale SSH action,
+  the deploy kit in `ops/vps-service/`, which the bundle marks as production
+  code, and the page `docs/vps-service/README.md`, which gives the
+  provisioning and check workflow wiring. The kit's forced-command receiver
+  checks each release archive; deployment renders the units and journal
+  settings from the settings, checks the host's Caddy site, runs activation
+  commands in the sandbox, and rolls back a release that fails its health
+  checks or restarts, restoring the previous release's units. Each unit
+  hides every other hosted app's paths, which a systemd generator writes
+  from the host's hosted-apps list at every reload, and refuses to start
+  without them.
+  [jubishop/vps-infra#67](https://github.com/jubishop/vps-infra/issues/67)
+  installs that list. `bin/sync --list-bundles` now lists `vps-service`.
+
+### Manual follow-up
+
+None at release: no adopter enables `vps-service` yet, so every adopter takes
+the [sync-only](docs/releases.md#sync-only-releases) path. Groceries enables
+it for its first deployment
+([jubishop/groceries#13](https://github.com/jubishop/groceries/issues/13)),
+which also needs jubishop/vps-infra#67's list on the host; the synced page's
+provisioning steps give the rest. Nothing under `starter/bin` changed, so no
+adopter's imports of managed modules or tests that run managed scripts need
+rechecking.
+
+### Verified
+
+`bin/check`, which now also parses bundle scripts that start with
+`#!/usr/bin/python3`, such as the deploy kit's host scripts, passed 121
+tests on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1; the 16
+`vps-service` tests also passed under Python 3.12.15, the host's minor
+version. They sync the bundle into fixture adopters and deploy
+them to a fake host whose `ssh`, `systemctl`, `systemd-run`, and `gh` are
+fakes: a static and a Node app install, deploy, redeploy, roll back failed
+releases and their units, report production down, refuse unsafe archives,
+kit and Caddy drift, and invalid settings, and skip deployments by trailer.
+Two apps on one host each hide every other app on the hosted-apps list and
+never themselves, an app added to the list is hidden after a reload with no
+release, and an app missing from it never runs. GitHub Actions doesn't run
+the reusable workflow here; `actionlint` checks it.
+
 ## 4.11.1 — 2026-12-16
 
 ### Synced
