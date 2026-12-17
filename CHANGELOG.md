@@ -41,7 +41,7 @@ changed, but `bin/sync --status` lists no adopter that imports or names them.
 
 ### Verified
 
-`bin/check` passed the 93 maintainer tests, `ios-app`'s 56, and
+`bin/check` passed the 93 maintainer tests, `ios-app`'s 59, and
 `vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1; the
 `vps-service` tests also passed under Python 3.12.15, the host's minor
 version. Eight new tests deploy fixture adopters whose settings enable
