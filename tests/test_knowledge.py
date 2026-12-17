@@ -13,6 +13,9 @@ import time
 import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / "starter"
+# Seconds to wait for a step that takes a few seconds even on a heavily loaded Mac, so that only a hang fails the wait.
+# It exceeds bin/knowledge's own 60-second refresh limit, which a lookup reaches before this guard does.
+HANG_GUARD = 120
 
 
 class KnowledgeTests(unittest.TestCase):
@@ -150,7 +153,7 @@ else:
 
     def run_command(self, *args, root=None, extra=None, check=True, input=None):
         result = subprocess.run(args, cwd=root or self.repo, env=self.env | (extra or {}),
-                                text=True, capture_output=True, input=input, timeout=30)
+                                text=True, capture_output=True, input=input, timeout=HANG_GUARD)
         if check:
             self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
         return result
@@ -192,7 +195,7 @@ else:
         self.drain()
 
     def wait_for_command(self, count):
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD
         while len(self.records()) < count:
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.02)
@@ -461,7 +464,7 @@ else:
                 process.communicate(timeout=0.5)
         finally:
             gate.unlink()
-            stdout, stderr = process.communicate(timeout=10)
+            stdout, stderr = process.communicate(timeout=HANG_GUARD)
         self.assertEqual(process.returncode, 0, (stdout, stderr))
         self.assertEqual(json.loads(stdout)["command"], "search")
         self.assertEqual([r["command"] for r in self.records()[initial:]], ["update", "embed", "cleanup", "search"])
@@ -1074,7 +1077,7 @@ sys.exit(int(os.environ.get("OLD_HOOK_EXIT", "0")))
         processes = [subprocess.Popen([str(self.repo / "bin/qmd-index"), "--background"], cwd=self.repo,
                                       env=self.env | {"QMD_TEST_DELAY": "0.2"}, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(8)]
         for process in processes:
-            output = process.communicate(timeout=20)
+            output = process.communicate(timeout=HANG_GUARD)
             self.assertEqual(process.returncode, 0, output)
         self.drain()
         self.assertEqual([r["command"] for r in self.records()], ["update", "embed", "cleanup"])
@@ -1105,7 +1108,7 @@ fcntl.flock = flock
         process = subprocess.Popen(["bin/knowledge", "search", "reference"], cwd=self.repo, env=env,
                                    text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + HANG_GUARD
             while not ready.exists():
                 self.assertLess(time.monotonic(), deadline, "Worker never reached the unlock boundary")
                 time.sleep(0.01)
@@ -1113,7 +1116,7 @@ fcntl.flock = flock
                 process.communicate(timeout=0.5)
         finally:
             gate.unlink(missing_ok=True)
-            stdout, stderr = process.communicate(timeout=10)
+            stdout, stderr = process.communicate(timeout=HANG_GUARD)
         self.assertEqual(process.returncode, 0, (stdout, stderr))
         self.assertEqual(json.loads(stdout)["command"], "search")
 
