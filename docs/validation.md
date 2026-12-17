@@ -12,7 +12,12 @@ Version 1.0.0 passed its initial local macOS validation on September 4, 2026
 
 The [maintainer workflow](../.github/workflows/check.yml) runs `bin/check` on
 the latest Ubuntu and macOS runner images for pull requests and pushes to `main`. It records
-tool versions in each run. See the
+tool versions in each run. `bin/check` runs the maintainer suite and each
+bundle's suite at once, so a run takes about as long as its slowest suite,
+and a failure in any suite fails the check after all of them finish. Run one
+after another, the three suites outgrew the macOS job's former 10-minute cap
+in December 2026: the first two took 208 and 222 seconds there, and the cap
+stopped the third. See the
 [workflow runs](https://github.com/jubishop/project-starter/actions/workflows/check.yml)
 for results tied to exact commits.
 

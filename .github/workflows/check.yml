@@ -23,7 +23,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    # bin/check runs its test suites at once, so its slowest suite sets a run's time; the cap only stops a hung run.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:

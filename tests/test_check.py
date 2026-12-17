@@ -1,4 +1,4 @@
-"""Test the maintainer bin/check's command line."""
+"""Test the maintainer bin/check's command line and how it runs the test suites."""
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +8,20 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# A suite whose one test marks that it started, waits for every suite to start, and fails in the suite FAIL_SUITE names.
+SUITE = '''import os, time, unittest
+from pathlib import Path
+
+class SuiteTests(unittest.TestCase):
+    def test_every_suite_runs_at_once(self):
+        markers = Path(os.environ["SUITE_MARKERS"])
+        (markers / "{name}").touch()
+        deadline = time.monotonic() + 20
+        while len(list(markers.iterdir())) < 3:
+            self.assertLess(time.monotonic(), deadline, "{name} waited alone")
+            time.sleep(0.05)
+        self.assertNotEqual(os.environ["FAIL_SUITE"], "{name}", "{name} failed")
+'''
 
 
 class CheckCommandLineTests(unittest.TestCase):
@@ -69,6 +83,45 @@ class CheckCommandLineTests(unittest.TestCase):
                                             capture_output=True, timeout=60)
                     self.assertEqual(result.returncode, 1)
                     self.assertEqual(result.stderr, expected)
+
+
+class CheckSuiteTests(unittest.TestCase):
+    def test_suites_run_at_once_and_each_failure_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "starter checkout"
+            (repo / "bin").mkdir(parents=True)
+            for name in ("bin/check", "bin/sync", ".github/workflows/check.yml"):
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, repo / name)
+            shutil.copytree(ROOT / "starter", repo / "starter", ignore=shutil.ignore_patterns("__pycache__", ".cache"))
+            (repo / "docs").mkdir()
+            (repo / "docs/README.md").write_text("# Design\n")
+            # The maintainer suite and two bundles' suites, whose test modules share a name.
+            for suite, name in (("tests", "maintainer"), ("bundles/one/tests", "one"), ("bundles/two/tests", "two")):
+                (repo / suite).mkdir(parents=True)
+                (repo / suite / "test_suite.py").write_text(SUITE.format(name=name))
+                if suite.startswith("bundles/"):
+                    (repo / suite).parent.joinpath("bundle.json").write_text(
+                        '{"description": "A sample bundle.", "gitignore": ["/' + name + '/"]}\n')
+            markers = repo.parent / "markers"
+            markers.mkdir()
+            env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
+            # As on a hosted runner, so a check that wrongly went on past the failed suite would skip the real-QMD smoke
+            # check, which this copy's untracked knowledge tools would start.
+            env.update(GITHUB_ACTIONS="true", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                       SUITE_MARKERS=str(markers), FAIL_SUITE="one")
+            subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+            result = subprocess.run([str(repo / "bin/check")], cwd=repo, env=env, text=True, capture_output=True,
+                                    timeout=120)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertTrue(result.stdout.startswith("Running tests, bundles/one/tests, bundles/two/tests at once.\n"),
+                            result.stdout)
+            for suite in ("tests", "bundles/one/tests", "bundles/two/tests"):
+                self.assertEqual(result.stdout.count("\n" + suite + ":\n"), 1, result.stdout)
+            self.assertEqual(result.stdout.count("\nOK\n"), 2, result.stdout)
+            self.assertIn("AssertionError: 'one' == 'one' : one failed", result.stdout)
+            self.assertNotIn("waited alone", result.stdout)
+            self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
 
 
 if __name__ == "__main__":

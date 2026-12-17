@@ -3,11 +3,12 @@
 
 Validate the guide, the starter's documents, the bundles as bin/sync reads them, and this repository's skills, check
 Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, and
-each bundle's tests, on the current platform. Outside GitHub Actions, a change to the knowledge tools also runs
-bin/smoke-qmd with this machine's real QMD, and a change to the ios-app bundle's Swift packages runs their tests in the
-iOS Simulator. The check has no modes: it always runs everything.
+each bundle's tests, all at once, on the current platform. Outside GitHub Actions, a change to the knowledge tools also
+runs bin/smoke-qmd with this machine's real QMD, and a change to the ios-app bundle's Swift packages runs their tests in
+the iOS Simulator. The check has no modes: it always runs everything.
 """
 import ast
+from concurrent.futures import as_completed, ThreadPoolExecutor
 import os
 from pathlib import Path
 import shutil
@@ -35,6 +36,30 @@ def changed(paths):
     return any(git(*command, "--", *paths, root=root) for command in (
         ("diff", "--name-only", *since), ("diff", "--cached", "--name-only", *since),
         ("ls-files", "--others", "--exclude-standard")))
+
+
+def run_suites():
+    """Run this repository's tests and each bundle's tests at once, printing each suite's output whole as it ends.
+
+    Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. No
+    two suites write the same files, so running them at once keeps the check near its slowest suite's time.
+    """
+    suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
+    # A log cut off mid-run still names the suites that never printed.
+    print("Running " + ", ".join(suites) + " at once.", flush=True)
+    failed = set()
+    with ThreadPoolExecutor(len(suites)) as pool:
+        runs = {pool.submit(subprocess.run, [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"],
+                            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT): tests for tests in suites}
+        for run in as_completed(runs):
+            result = run.result()
+            print("\n" + runs[run] + ":", flush=True)
+            sys.stdout.buffer.write(result.stdout)
+            sys.stdout.buffer.flush()
+            if result.returncode:
+                failed.add(runs[run])
+    if failed:
+        raise RuntimeError("Tests failed in " + ", ".join(tests for tests in suites if tests in failed) + ".")
 
 
 def main():
@@ -71,10 +96,7 @@ def main():
     workflows += sorted((root / "extras/github/.github/workflows").glob("*.yml"))
     workflows += sorted(root.glob("bundles/*/files/.github/workflows/*.yml"))
     subprocess.run(["actionlint", *map(str, workflows)], cwd=root, check=True)
-    # Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name.
-    for tests in (root / "tests", *sorted(root.glob("bundles/*/tests"))):
-        subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(tests), "-v"], cwd=root,
-                       check=True)
+    run_suites()
     check_whitespace(root)
     # Only the Mac runs real QMD; hosted runners test the knowledge tools with fakes. See docs/qmd-maintenance.md.
     if os.environ.get("GITHUB_ACTIONS") != "true" and changed(KNOWLEDGE_TOOLS):
