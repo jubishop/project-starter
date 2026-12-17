@@ -38,16 +38,18 @@ never touched.
 
 ### Verified
 
-`bin/check` passed the 94 maintainer tests, `ios-app`'s 93, and
-`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
-the summarizer's tests passed under Python 3.12. They run a fixture
-adopter's copy on synthetic crash diagnostics in both forms and an iOS 27
-memory exception, which failed before the fix, and on every other kind,
-whose stacks stay as MetricKit roots them. Live, a fixture adopter's copy set to
-PodHaven's binary and Sentry project summarized two real crash diagnostics
-PodHaven attached: each crashed thread's heaviest path ran from `dyld` and
-PodHaven's `main` to the frame that crashed, which held the own sample, and
-a logging thread listed each caller before its callee.
+`bin/check` passed the 100 maintainer tests, `ios-app`'s 93, and
+`vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1,
+`bin/check-linux` passed all three suites on Ubuntu 26.04.1 with Python
+3.14.4 and Git 2.56.1, and the summarizer's tests passed under Python 3.12.
+They run a fixture adopter's copy on synthetic crash diagnostics in both
+forms and an iOS 27 memory exception, which failed before the fix, and on
+every other kind, whose stacks stay as MetricKit roots them. Live, a fixture
+adopter's copy set to PodHaven's binary and Sentry project summarized two
+real crash diagnostics PodHaven attached: each crashed thread's heaviest
+path ran from `dyld` and PodHaven's `main` to the frame that crashed, which
+held the own sample, and a logging thread listed each caller before its
+callee.
 
 ## 4.17.0 — 2026-12-16
 
