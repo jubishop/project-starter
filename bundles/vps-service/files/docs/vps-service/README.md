@@ -69,7 +69,9 @@ The adopter's `.project-starter.json` holds the settings under
   [backups](#backups) describe:
   - `sqlite`, the database file's path in `/var/lib/SERVICE`, the app's
     state directory, and optionally `files`, the paths of data files or
-    directories there to back up beside it, such as photos;
+    directories there to back up beside it, such as photos. A backup fails
+    while one is missing, so have the app create each when it starts, even
+    empty;
   - or `postgresql`, a PostgreSQL server the app runs: its `database`, the
     `user` that owns the server and connects over its Unix `socket` and
     `port`, the `role` that owns the app's tables, its major `version`, and
