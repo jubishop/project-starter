@@ -54,7 +54,7 @@ jubishop/screenr#897, and jubishop/groceries#15 plan:
 
 ### Verified
 
-`bin/check` passed the 93 maintainer tests, `ios-app`'s 83, and
+`bin/check` passed the 94 maintainer tests, `ios-app`'s 83, and
 `vps-service`'s 24 on macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and
 `ios-app`'s tests passed on Linux under Python 3.12. They sync the bundle
 into a fixture adopter with a bare origin and run each command against fake
