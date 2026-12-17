@@ -13,7 +13,7 @@ and what needs manual follow-up. The decisions behind this process are in the
 
 | Category | Files | Sync behavior |
 | --- | --- | --- |
-| Managed | Everything in `starter/` not listed below | Replaced each release; hashes recorded in `.project-starter.json` and verified by every `bin/check` mode. |
+| Managed | The foundation, everything in `starter/` not listed below, and `bundles/<name>/files/` for each [bundle](#bundles) the adopter enables | Replaced each release; hashes recorded in `.project-starter.json` and verified by every `bin/check` mode. |
 | Managed blocks | The marked sections of `AGENTS.md` and `.gitignore` | Only the text between the `project-starter:begin` and `project-starter:end` markers is replaced and hashed. |
 | Project-owned | `README.md`, `docs/README.md`, `memory/README.md`, `docs/development-workflow.md`, `docs/git-remotes.md`, `.config/knowledge.json`, `.github/workflows/check.yml` | Copied by `--init` when missing, then never changed. |
 
@@ -27,10 +27,76 @@ them. Add a new extension point once a second repository needs the same
 override. A new managed file whose path holds a file sync does not manage is
 a conflict too; move or delete that file first.
 
+## Bundles
+
+A bundle is an opt-in set of managed files that adopters of one kind share,
+such as iOS apps. `bundles/<name>/bundle.json` describes it, and
+`bundles/<name>/files/` holds what sync installs, at its paths in the
+adopter; the rest of the bundle's folder, such as its tests, stays here.
+`bundle.json` holds:
+
+- `description`: one line, which `bin/sync --list-bundles` prints.
+- `settings`: each [setting](#bundle-settings) the bundle needs, mapped to a
+  one-line description.
+- `production`: patterns, such as `Packages/Telemetry/*`, where `*` also
+  matches `/`, for its [production files](#production-files-in-bundles).
+
+`bin/sync --bundle <name>` enables a bundle, with `--init` or in a later sync,
+and later syncs keep it. `--remove-bundle <name>` removes its unchanged files
+and its settings. A bundle's files are managed files: hashes, conflicts,
+overrides, drift, and the scans for
+[imports of managed modules](#imports-of-managed-modules) and
+[tests that run managed scripts](#tests-that-run-managed-scripts) treat them
+as they treat the foundation's, and `bin/sync --status` names each adopter's
+bundles. Sync refuses a release in which a bundle takes a path the foundation
+or another bundle syncs, or breaks these rules, and `bin/check` here runs the
+same check. A release that drops a bundle refuses to sync an adopter that
+enables it until `--remove-bundle` removes it. An adopter that enables no
+bundle syncs as before.
+
+### Bundle settings
+
+An adopter's `.project-starter.json` maps each bundle it enables to that
+bundle's settings, such as an app's names:
+
+```json
+"bundles": {
+  "ios-app": {"scheme": "Groceries", "sentryProject": "groceries-ios"}
+}
+```
+
+Settings are tracked, so they never hold secrets; a setting may name an
+untracked file that does. Sync keeps them, and each sync and dry run,
+`--init` included, names each setting the bundle's `bundle.json` lists that
+the adopter lacks. A bundle's scripts read them through the managed
+`bin/_checks.py`:
+`bundle_settings("ios-app", "scheme")` returns the bundle's settings, or
+exits with a message naming each listed setting that is missing or null.
+
+### Production files in bundles
+
+Some bundle files run in production or ship inside an application, such as a
+deploy kit or a Swift package. In an adopter they are production code, so a
+sync that adds, changes, or removes one reaches the adopter as its production
+code does: through its pull request, or whatever path its rules give
+production code, with `bin/check --full`, its other checks, and its
+deployment rules, never as a sync-only `[skip ci]` commit. Sync it in a
+worktree on its own branch for a pull request. The adopter's manifest lists
+these files under `production`, which keeps counting one after its bundle is
+removed or dropped. A sync that touches one lists it under `production`,
+closes with this rule instead of the sync-only advice, and withholds the
+[sync commit trailers](#sync-commit-trailers).
+
+A release that changes a bundle's production file uses the
+[full process](#cut-a-release), and its manual follow-up names the adopters
+that enable the bundle, which `bin/sync --status` lists. Each of them takes
+the [fleet sync](#sync-the-fleet) steps on the path above.
+
 ## Imports of managed modules
 
 Some adopters' own code imports functions from the managed `bin/_checks.py`
-and `bin/_knowledge.py`, such as a `bin/pre-push-application` or its tests.
+and `bin/_knowledge.py`, or from a module a bundle installs in `bin/`, such
+as a `bin/pre-push-application` or its tests.
 A sync replaces those modules without checking that code, so
 `bin/sync --status` lists, under each adopter, each of its own files that
 imports from them and the names it imports. An adopter's own files are its
@@ -43,7 +109,7 @@ the module.
 
 Before writing a release's manual follow-up, read its diff of those modules
 from the previous release,
-`git diff <previous tag> -- starter/bin/_checks.py starter/bin/_knowledge.py`,
+`git diff <previous tag> -- starter/bin/_checks.py starter/bin/_knowledge.py ':(glob)bundles/*/files/bin/*.py'`,
 against the listed names. The list doesn't judge which names changed, since
 a function's behavior can change through a helper it calls. A release that
 renames or removes a listed name, or changes its parameters or behavior,
@@ -69,8 +135,9 @@ that runs no managed script, such as one that names a module in a list of
 paths, costs only a test run.
 
 When a release's diff from the previous tag changes anything under
-`starter/bin/`, as `git diff --quiet <previous tag> -- starter/bin` reports
-by exiting 1, run the listed files' tests before writing its manual
+`starter/bin/` or a bundle's `files/bin/`, as
+`git diff --quiet <previous tag> -- starter/bin ':(glob)bundles/*/files/bin/**'`
+reports by exiting 1, run the listed files' tests before writing its manual
 follow-up. For each adopter with a listed file, clone its current checkout
 into a disposable directory, sync the commit that holds the release's changes
 into the clone with `bin/sync --ref <commit>`, run the listed files' tests
@@ -130,8 +197,9 @@ commits from deploying.
 Each adopter takes the path its own manual follow-up gives it. An adopter that
 no follow-up applies to, because the release has none or its follow-up applies
 only to other adopters, receives only what `bin/sync` writes. An adopter that
-a follow-up applies to, through an override or its own files,
-takes the [fleet sync](#sync-the-fleet) steps. A follow-up step for every
+a follow-up applies to, through an override, its own files, or a bundle's
+[production files](#production-files-in-bundles), takes the
+[fleet sync](#sync-the-fleet) steps. A follow-up step for every
 adopter, even an optional one, applies to every adopter, so that release, the
 starter included, uses the [full process](#cut-a-release). Ship any other
 release without checks, CI waits, deployments, or validation records, except
@@ -204,6 +272,8 @@ Enable [secret scanning](#secret-scanning) where sync warns about it. Apply
 the changelog's manual follow-up, run `bin/check --full` there (only
 `bin/check --documents-only` when it changes only text), commit
 on its default branch, push, and confirm CI for the pushed
-commit. When GitHub refuses to start CI or an adopter's self-hosted runners
+commit. A sync that changes a bundle's
+[production files](#production-files-in-bundles) takes that section's path
+instead. When GitHub refuses to start CI or an adopter's self-hosted runners
 stay down, follow
 [hosted CI](../starter/docs/foundation/engineering-policy.md#hosted-ci). Rerun `bin/sync --status` to confirm that no adopter reports drift.

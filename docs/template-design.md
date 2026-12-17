@@ -1386,6 +1386,36 @@ changelog was rejected: it would tie the tool to the changelog's prose, and
 follow-up for only some overrides or features would still need judgment.
 After `--init`, the advice keeps the guide's adoption checks.
 
+### Opt-in bundles — 2026-12-16
+
+Adopters of one kind share tooling through opt-in bundles of managed files,
+which each enables in `.project-starter.json`, so an improvement made once
+reaches each of them through `bin/sync`. The user chose bundles on
+2026-12-16 for PodHaven, Screenr, and Groceries, whose release, Sentry,
+test-lane, and deployment tooling had drifted apart in separate copies,
+rejecting a separate kit repository and continued manual parity
+([issue #114](https://github.com/jubishop/project-starter/issues/114)).
+[Releases](releases.md#bundles) gives the mechanism
+([issue #115](https://github.com/jubishop/project-starter/issues/115)); these
+choices shaped it:
+
+- A bundle's files join the manifest's `managed` hashes, so overrides,
+  drift, `bin/check`, and the scans of managed modules apply unchanged, and
+  an adopter that enables no bundle gets a manifest with no new fields.
+- Settings sit in the manifest under the bundle's name, not in a file it
+  points to, so one file records a bundle and its configuration. One reader,
+  `bundle_settings` in the managed `_checks.py`, serves every bundle's
+  scripts with the same message for a missing setting, where a reader in
+  each bundle would repeat it. Sync names missing settings but doesn't
+  refuse them, since `--init` runs before anyone has filled them in.
+- `bundle.json` marks production files by pattern, and the adopter's
+  manifest records them, so removing a bundle, or a release dropping one,
+  still counts what it removes. A sync that touches one gives the production
+  advice and withholds the sync commit trailers, but it still writes:
+  whether a checkout suits the adopter's pull request is that adopter's rule.
+- Bundles hold only managed files, with no project-owned pages or
+  managed-block text, which no bundle needs yet.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)

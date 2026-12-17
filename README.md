@@ -6,16 +6,18 @@ engineering policy. The repository is public, but it is not a general-purpose
 template; its defaults reflect those projects.
 
 - [Guide](GUIDE.md): adopt or update a repository.
-- [Starter bundle](starter/): the files `bin/sync` installs.
+- [Starter foundation](starter/): the files `bin/sync` installs in every
+  adopter; `bundles/` holds the [opt-in bundles](docs/releases.md#bundles).
 - [Changelog](CHANGELOG.md): releases and their manual follow-up.
 - [Design and validation](docs/README.md): decisions, releases, and evidence.
 
 ## Use
 
 ```sh
-bin/sync --init /path/to/project   # adopt the latest release
-bin/sync /path/to/project          # update an adopter
-bin/sync --status                  # versions, drift, overrides, managed imports, and script tests under ~/projects
+bin/sync --init /path/to/project   # adopt the latest release; add --bundle NAME for each bundle
+bin/sync /path/to/project          # update an adopter; --bundle or --remove-bundle NAME changes its bundles
+bin/sync --list-bundles            # the latest release's bundles
+bin/sync --status                  # versions, drift, overrides, bundles, managed imports, and script tests under ~/projects
 ```
 
 Sync copies managed files, records their hashes in `.project-starter.json`,
@@ -32,7 +34,7 @@ setup installs them all.
 
 `bin/check` runs the maintainer suite: document checks, ShellCheck,
 [actionlint](https://github.com/rhysd/actionlint/blob/main/docs/install.md),
-and behavior tests against copies of the bundle.
+and behavior tests against copies of the starter.
 [CI](.github/workflows/check.yml) runs it on Ubuntu and macOS. Outside CI,
 it also runs `bin/smoke-qmd`, a smoke test with the Mac's real QMD, when a
 change touches the knowledge tools. See [releases](docs/releases.md) for

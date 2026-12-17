@@ -19,7 +19,9 @@ target.
    `~/AGENTS.md`, plus its README, setup and check commands, CI, hooks
    (including local and global `core.hooksPath`), environment files,
    toolchain declarations, and issue tracker.
-2. **Run sync** from a checkout of this repository:
+2. **Run sync** from a checkout of this repository, adding
+   `--bundle <name>` for each [bundle](docs/releases.md#bundles) the project
+   enables, from those `bin/sync --list-bundles` prints:
 
    ```sh
    bin/sync --init --dry-run /path/to/project
@@ -31,7 +33,9 @@ target.
    yet. It keeps and reports existing project-owned files, and it never
    commits. When it warns that a public GitHub repository lacks secret
    scanning or push protection, enable both as
-   [secret scanning](docs/releases.md#secret-scanning) describes.
+   [secret scanning](docs/releases.md#secret-scanning) describes. Record
+   each bundle setting it names in `.project-starter.json`, as
+   [bundle settings](docs/releases.md#bundle-settings) describes.
 3. **Merge project-owned pages.** Fold starter guidance into an existing
    README and knowledge indexes, keep useful existing content, and link
    `foundation/README.md` from `docs/README.md`. The copied
@@ -92,7 +96,9 @@ target.
 ## Update an adopter
 
 On a clean checkout, run `bin/sync --dry-run /path/to/project`, then
-`bin/sync /path/to/project`. A conflict means a managed file has local
+`bin/sync /path/to/project`, adding `--bundle <name>` or
+`--remove-bundle <name>` to enable or remove a
+[bundle](docs/releases.md#bundles) and recording any setting sync names. A conflict means a managed file has local
 changes, or that a new file would replace one sync does not manage. Move the change into an extension point (`bin/check-application`,
 `bin/setup-application`, `bin/pre-push-application`, project pages, or the project section of `AGENTS.md`), record an override with
 its reason in `.project-starter.json`, or discard it with `--force`. Apply the
@@ -105,9 +111,13 @@ when no manual follow-up applies to it; see
 Its sync-only commit carries `[skip ci]` and, in the message's final trailer
 paragraph, any deploy-skip trailers the adopter records as its
 [sync commit trailers](docs/releases.md#sync-commit-trailers) in
-`.project-starter.json`, which `bin/sync` prints after the sync.
+`.project-starter.json`, which `bin/sync` prints after the sync. A sync that
+lists files under `production` changes a bundle's production code, so it is
+never sync-only; deliver it as
+[production files in bundles](docs/releases.md#production-files-in-bundles)
+describes.
 `bin/sync --status` reports each adopter's
-version, drift, overrides,
+version, drift, overrides, bundles,
 [imports of managed modules](docs/releases.md#imports-of-managed-modules),
 and [tests that run managed scripts](docs/releases.md#tests-that-run-managed-scripts).
 

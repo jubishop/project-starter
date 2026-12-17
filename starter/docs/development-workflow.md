@@ -46,6 +46,8 @@ the [deployment policy](foundation/engineering-policy.md#deployment-decisions).
 
 ## Project Starter
 
-`.project-starter.json` records the installed Project Starter release and the
-hashes of its managed files. Update them with Project Starter's `bin/sync`,
-and record any intentional local change as an override with its reason.
+`.project-starter.json` records the installed Project Starter release, the
+hashes of its managed files, and any
+[bundles](foundation/engineering-policy.md#project-starter-bundles) the
+project enables, with their settings. Update them with Project Starter's
+`bin/sync`, and record any intentional local change as an override with its reason.

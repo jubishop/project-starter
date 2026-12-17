@@ -3,6 +3,57 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.8.0 — 2026-12-16
+
+### Synced
+
+- Adopters can enable opt-in bundles of managed files that projects of one
+  kind share, such as iOS apps
+  ([issue #115](https://github.com/jubishop/project-starter/issues/115)).
+  `bin/sync --bundle <name>`, with `--init` or in a later sync, enables one,
+  which later syncs keep; `--remove-bundle <name>` removes its files and
+  settings; and `bin/sync --list-bundles` lists a release's bundles.
+  `.project-starter.json` maps each enabled bundle under `bundles` to its
+  settings, which sync keeps, naming any the bundle lists that the adopter
+  lacks. A bundle's scripts read them through the new `bundle_settings` in
+  `bin/_checks.py`, which exits naming each missing setting. A bundle's files
+  are managed files, so hashes, overrides, drift, and the scans of managed
+  modules apply to them, and `bin/sync --status` names each adopter's
+  bundles. The files a bundle marks as production code, which the manifest
+  lists under `production`, never take the sync-only path: a sync that
+  touches one lists it, gives the production advice, and withholds the sync
+  commit trailers. The
+  [engineering policy](starter/docs/foundation/engineering-policy.md#project-starter-bundles)
+  gives adopters these rules, and [releases](docs/releases.md#bundles) gives
+  the release steps. This release ships no bundle; the sub-issues of
+  [issue #114](https://github.com/jubishop/project-starter/issues/114) add
+  `ios-app` and `vps-service`. An adopter that enables no bundle syncs as
+  before.
+
+### Manual follow-up
+
+None. Adopters take the [sync-only](docs/releases.md#sync-only-releases)
+path. In the managed modules, `_checks.py` only adds `bundle_settings`, which
+no adopter imports; the names health, home-infra, and podhaven import are
+unchanged. Disposable clones of health, podhaven, and trading, synced to this
+change, passed health's `tests/test_pre_push.py`, podhaven's
+`bin/tests/test_pre_push_application.py`, `bin/tests/test_setup_application.py`,
+`bin/tests/test_simulator_check.py`, `bin/tests/test_test_all.py`, and
+`bin/tests/test_worktrees.py`, and trading's `tests/test_ci_workflow.py`, and
+health's and trading's `bin/check --documents-only`. artisanalsoftware.com's
+`test/deployment.test.js` and screenr's `bin/check-application` name a
+managed module without running a managed script.
+
+### Verified
+
+`bin/check` passed 91 tests on macOS 27.0.1 with Python 3.15.3 and Git
+2.56.1. The two new tests add a sample `service` bundle to a disposable
+source, holding a script that reads its settings through `bundle_settings`
+and a production file. One takes an adopter through enabling, configuring,
+updating, overriding, status, and removal beside one that enables no bundle,
+and the other checks the bundle choices and releases sync refuses. Both
+failed on 4.7.4's sync, which rejected `--bundle` and `--list-bundles`.
+
 ## 4.7.4 — 2026-12-13
 
 ### Synced

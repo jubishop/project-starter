@@ -22,6 +22,18 @@ def snapshot(repo):
     return {p: p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git" not in p.parts}
 
 
+# A sample bundle: a script that reads its settings through the managed helper, and a production file.
+SERVICE = {
+    "bin/service-address": "#!/usr/bin/env python3\n"
+                           "from _checks import bundle_settings\n"
+                           "settings = bundle_settings('service', 'name', 'port')\n"
+                           "print(settings['name'] + ' listens on ' + str(settings['port']))\n",
+    "ops/service.conf": "Restart=always\n",
+}
+SERVICE_DETAILS = {"description": "A sample service", "production": ["ops/*"],
+                   "settings": {"name": "The service's name", "port": "Its loopback port"}}
+
+
 class SyncTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="project starter sync ")
@@ -94,6 +106,38 @@ class SyncTests(unittest.TestCase):
 
     def manifest(self, repo):
         return json.loads((repo / ".project-starter.json").read_text())
+
+    def write_manifest(self, repo, manifest, message):
+        (repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        self.commit(repo, message)
+
+    def references(self, output):
+        """Return each page#anchor the output names, after checking that its heading exists here."""
+        found = re.findall(r"([\w./-]+\.md)#([\w-]+)", output)
+        for page, anchor in found:
+            headings = re.findall(r"^#+ (.+)$", (ROOT / page).read_text(), re.M)
+            self.assertIn(anchor, {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}, page)
+        return {page + "#" + anchor for page, anchor in found}
+
+    def add_bundle(self, source, name, files, details, tag=None):
+        """Write a bundle into a disposable source, with files that start with #! executable, and commit it."""
+        folder = source / "bundles" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        for relative, text in files.items():
+            path = folder / "files" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            path.chmod(0o755 if text.startswith("#!") else 0o644)
+        (folder / "bundle.json").write_text(json.dumps(details))
+        self.commit(source, "Bundle " + name)
+        if tag:
+            self.run_command("git", "tag", tag, cwd=source)
+
+    def edit_bundle(self, source, name, relative, text, tag):
+        path = source / "bundles" / name / "files" / relative
+        path.write_text(path.read_text() + text)
+        self.commit(source, tag)
+        self.run_command("git", "tag", tag, cwd=source)
 
     def test_init_copies_bundle_records_hashes_and_never_commits(self):
         repo = self.target()
@@ -288,27 +332,200 @@ class SyncTests(unittest.TestCase):
                     self.assertEqual(snapshot(repo), before)
 
     def test_closing_advice_gives_adoption_checks_after_init_and_the_sync_only_path_after_an_update(self):
-        def references(output):
-            """Return each page#anchor the advice names, after checking that its heading exists here."""
-            found = re.findall(r"([\w./-]+\.md)#([\w-]+)", output)
-            for page, anchor in found:
-                headings = re.findall(r"^#+ (.+)$", (ROOT / page).read_text(), re.M)
-                self.assertIn(anchor, {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}, page)
-            return {page + "#" + anchor for page, anchor in found}
-
         repo = self.target()
         adopted = self.sync("--init", "--ref", "WORKTREE", str(repo)).stdout
-        self.assertEqual(references(adopted), {"GUIDE.md#adopt-a-repository"})
+        self.assertEqual(self.references(adopted), {"GUIDE.md#adopt-a-repository"})
         for command in ("bin/setup", "bin/check --full", "bin/doctor"):
             self.assertIn(command, adopted)
         self.assertNotIn("[skip ci]", adopted)
 
         self.commit(repo, "Adopt")
         updated = self.sync("--ref", "WORKTREE", str(repo)).stdout
-        self.assertEqual(references(updated), {"docs/releases.md#sync-only-releases"})
+        self.assertEqual(self.references(updated), {"docs/releases.md#sync-only-releases"})
         for text in ("manual follow-up", "[skip ci]", "bin/check --full", "bin/check --documents-only"):
             self.assertIn(text, updated)
         self.assertNotIn("bin/doctor", updated)
+
+    def test_an_adopter_enables_updates_overrides_and_removes_a_bundle(self):
+        source = self.source()
+        tests = source / "bundles/service/tests/test_service.py"
+        tests.parent.mkdir(parents=True)
+        tests.write_text("# A bundle's own tests stay in Project Starter.\n")
+        self.add_bundle(source, "service", SERVICE, SERVICE_DETAILS, tag="v2.1.0")
+        plain, repo = self.target("plain"), self.target()
+
+        # An adopter that enables no bundle syncs as before.
+        plain_output = self.sync("--init", str(plain), source=source).stdout
+        self.assertNotIn("service", plain_output)
+        self.assertNotIn("production", plain_output)
+        self.assertEqual(set(self.manifest(plain)), {"version", "source", "ref", "managed", "blocks", "overrides"})
+        self.assertFalse((plain / "bin/service-address").exists())
+
+        adopted = self.sync("--init", "--bundle", "service", str(repo), source=source).stdout
+        self.assertIn("  production: ops/service.conf\n", adopted)
+        self.assertIn("bundles.service: name (The service's name), port (Its loopback port)\n", adopted)
+        self.assertEqual(self.references(adopted),
+                         {"GUIDE.md#adopt-a-repository", "docs/releases.md#production-files-in-bundles"})
+        manifest = self.manifest(repo)
+        self.assertEqual(manifest["bundles"], {"service": {}})
+        self.assertEqual(manifest["production"], ["ops/service.conf"])
+        for relative, text in SERVICE.items():
+            self.assertEqual((repo / relative).read_text(), text)
+            self.assertEqual(manifest["managed"][relative], digest(repo / relative))
+        self.assertTrue(os.access(repo / "bin/service-address", os.X_OK))
+        self.assertFalse((repo / "tests/test_service.py").exists())
+        self.assertFalse((repo / "bundle.json").exists())
+        self.commit(repo, "Adopt with the service bundle")
+
+        # A bundle script names the settings it needs and lacks, then reads them once they are recorded.
+        missing = self.run_command(str(repo / "bin/service-address"), cwd=repo, check=False)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn(".project-starter.json lacks the service bundle's settings name, port", missing.stderr)
+        self.assertIn("docs/foundation/engineering-policy.md#project-starter-bundles", missing.stderr)
+        self.assertNotIn("Traceback", missing.stderr)
+        manifest["bundles"]["service"] = {"name": "api", "port": 8080}
+        manifest["syncCommitTrailers"] = {"Deploy": "skip"}
+        self.write_manifest(repo, manifest, "Configure the service bundle")
+        self.assertEqual(self.run_command(str(repo / "bin/service-address"), cwd=repo).stdout, "api listens on 8080\n")
+        self.check_documents(repo)
+
+        # A release that changes only a bundle's development files takes the sync-only path; one that changes a
+        # production file doesn't, and withholds the deploy-skip trailers.
+        self.edit_bundle(source, "service", "bin/service-address", "# upstream change\n", "v2.1.1")
+        updated = self.sync(str(repo), source=source).stdout
+        self.assertIn("  updated: bin/service-address\n", updated)
+        self.assertNotIn("production", updated)
+        self.assertNotIn("bundles.service", updated)
+        self.assertEqual(self.references(updated), {"docs/releases.md#sync-only-releases",
+                                                    "docs/releases.md#sync-commit-trailers"})
+        self.assertTrue(updated.endswith("\nDeploy: skip\n"))
+        self.assertEqual(self.manifest(repo)["bundles"], {"service": {"name": "api", "port": 8080}})
+        self.commit(repo, "Sync")
+        self.edit_bundle(source, "service", "ops/service.conf", "MemoryMax=256M\n", "v2.1.2")
+        for args in (("--dry-run",), ()):
+            with self.subTest(args=args):
+                production = self.sync(*args, str(repo), source=source).stdout
+                self.assertIn("  updated: ops/service.conf\n  production: ops/service.conf\n", production)
+                self.assertEqual(self.references(production), {"docs/releases.md#production-files-in-bundles"})
+                self.assertIn("pull request", production)
+                self.assertNotIn("Deploy: skip", production)
+        self.commit(repo, "Sync a production change")
+
+        # A bundle file takes an override like a foundation file, and sync names its upstream source.
+        script = repo / "bin/service-address"
+        script.write_text(script.read_text() + "# local change\n")
+        self.assertIn("bin/service-address: managed file differs", self.check_documents(repo, check=False).stderr)
+        manifest = self.manifest(repo)
+        manifest["overrides"] = {"bin/service-address": "Local logging"}
+        self.write_manifest(repo, manifest, "Override the service script")
+        self.check_documents(repo)
+        self.edit_bundle(source, "service", "bin/service-address", "# second upstream change\n", "v2.1.3")
+        overridden = self.sync(str(repo), source=source).stdout
+        self.assertIn("bin/service-address is overridden (Local logging); upstream changed since v2.1.2", overridden)
+        self.assertIn("diff v2.1.2 v2.1.3 -- bundles/service/files/bin/service-address\n", overridden)
+        self.assertTrue(script.read_text().endswith("# local change\n"))
+        self.commit(repo, "Sync")
+
+        status = self.sync("--status", "--root", str(self.base), source=source).stdout
+        lines = {line.split()[0]: line for line in status.splitlines() if line.strip() and line[0] != " "}
+        self.assertEqual(set(lines), {"plain", "adopter"})
+        self.assertIn("  overrides 1  bundles service", lines["adopter"])
+        self.assertNotIn("bundles", lines["plain"])
+
+        # Removing a bundle removes its unchanged files, its settings, and its production record.
+        script.write_bytes((source / "bundles/service/files/bin/service-address").read_bytes())
+        manifest = self.manifest(repo)
+        manifest["overrides"] = {}
+        self.write_manifest(repo, manifest, "Drop the override")
+        removed = self.sync("--remove-bundle", "service", str(repo), source=source).stdout
+        self.assertIn("  removed: bin/service-address, ops/service.conf\n  production: ops/service.conf\n", removed)
+        self.assertFalse(script.exists())
+        self.assertFalse((repo / "ops").exists())
+        manifest = self.manifest(repo)
+        self.assertNotIn("bundles", manifest)
+        self.assertNotIn("production", manifest)
+        self.assertFalse(set(SERVICE) & set(manifest["managed"]))
+        self.check_documents(repo)
+
+    def test_sync_refuses_unknown_bundle_choices_and_bundles_that_could_not_sync(self):
+        source = self.source()
+        self.assertEqual(self.sync("--list-bundles", source=source).stdout, "")
+        self.add_bundle(source, "service", SERVICE, SERVICE_DETAILS, tag="v2.1.0")
+        self.assertEqual(self.sync("--list-bundles", source=source).stdout, "service  A sample service\n")
+        repo = self.target()
+        self.sync("--init", str(repo), source=source)
+        self.commit(repo, "Adopt")
+
+        before = snapshot(repo)
+        for args, message in ((("--bundle", "missing"), "v2.1.0 has no bundle missing; it has service"),
+                              (("--remove-bundle", "service"), "service is not an enabled bundle"),
+                              (("--bundle", "service", "--remove-bundle", "service"), "both enable and remove")):
+            with self.subTest(args=args):
+                result = self.sync(*args, str(repo), source=source, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(snapshot(repo), before)
+        manifest = self.manifest(repo)
+        manifest["bundles"] = ["service"]
+        self.write_manifest(repo, manifest, "Malformed bundles")
+        malformed = self.sync(str(repo), source=source, check=False)
+        self.assertIn(".project-starter.json: bundles must map", malformed.stderr)
+        del manifest["bundles"]
+        self.write_manifest(repo, manifest, "Restore the manifest")
+
+        # A later sync enables a bundle, which stays enabled.
+        self.assertIn("added: bin/service-address, ops/service.conf",
+                      self.sync("--bundle", "service", str(repo), source=source).stdout)
+        self.commit(repo, "Enable the service bundle")
+        self.assertNotIn("added", self.sync(str(repo), source=source).stdout)
+        self.assertEqual(self.manifest(repo)["bundles"], {"service": {}})
+
+        # A bundle that could not sync safely fails every sync and listing of its release.
+        cases = {
+            "the foundation already syncs bin/doctor": ({"bin/doctor": "# doctor\n"}, {"description": "Broken"}),
+            "the foundation already syncs README.md": ({"README.md": "# Readme\n"}, {"description": "Broken"}),
+            "bundles/broken and bundles/service both sync bin/service-address": (
+                {"bin/service-address": "# again\n"}, {"description": "Broken"}),
+            "holds only description, settings, and production": (
+                {"bin/broken": "# broken\n"}, {"description": "Broken", "productoin": ["bin/*"]}),
+            "production pattern deploy/* matches none of its files": (
+                {"bin/broken": "# broken\n"}, {"description": "Broken", "production": ["deploy/*"]}),
+            "needs a one-line description": ({"bin/broken": "# broken\n"}, {"settings": {}}),
+            "settings must map each setting to its description": (
+                {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": 8080}}),
+            "files: holds no files": ({}, {"description": "Broken"}),
+        }
+        for message, (files, details) in cases.items():
+            with self.subTest(message=message):
+                self.add_bundle(source, "broken", files, details)
+                listed = self.sync("--list-bundles", "--ref", "HEAD", source=source, check=False)
+                self.assertNotEqual(listed.returncode, 0)
+                self.assertIn("bundles/broken", listed.stderr)
+                self.assertIn(message, listed.stderr)
+                synced = self.sync("--dry-run", "--ref", "HEAD", str(repo), source=source, check=False)
+                self.assertNotEqual(synced.returncode, 0)
+                self.assertIn(message, synced.stderr)
+                shutil.rmtree(source / "bundles/broken")
+                self.commit(source, "Drop the broken bundle")
+        self.add_bundle(source, "my_service", {"bin/mine": "# mine\n"}, {"description": "Misnamed"})
+        misnamed = self.sync("--list-bundles", "--ref", "HEAD", source=source, check=False)
+        self.assertIn("bundles/my_service: a bundle's name is lowercase words joined by hyphens", misnamed.stderr)
+        shutil.rmtree(source / "bundles/my_service")
+
+        # A release that drops an enabled bundle refuses to sync until the adopter removes it, and removing it still
+        # counts its production files.
+        shutil.rmtree(source / "bundles/service")
+        self.commit(source, "Drop the service bundle")
+        self.run_command("git", "tag", "v2.2.0", cwd=source)
+        before = snapshot(repo)
+        dropped = self.sync(str(repo), source=source, check=False)
+        self.assertNotEqual(dropped.returncode, 0)
+        self.assertIn("v2.2.0 has no bundle service; it has none. Remove one it dropped with --remove-bundle",
+                      dropped.stderr)
+        self.assertEqual(snapshot(repo), before)
+        removed = self.sync("--remove-bundle", "service", str(repo), source=source).stdout
+        self.assertIn("  removed: bin/service-address, ops/service.conf\n  production: ops/service.conf\n", removed)
+        self.assertNotIn("bundles", self.manifest(repo))
 
     def test_sync_warns_when_a_public_github_adopter_lacks_secret_scanning(self):
         def repository(visibility, scanning, protection):
