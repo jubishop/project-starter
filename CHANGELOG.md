@@ -3,6 +3,35 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.11.1 — 2026-12-16
+
+### Synced
+
+- The `ios-app` bundle's `.gitignore` lines now also ignore
+  `/Packages/AppTelemetry/Package.resolved`, which SourceKit-LSP or SwiftPM
+  writes beside the bundle's `AppTelemetry` package when it resolves it on
+  its own, so the file no longer leaves an adopter's checkout dirty
+  ([issue #123](https://github.com/jubishop/project-starter/issues/123)).
+  The line names only that path, so an app's own `Package.resolved` files
+  stay tracked. An adopter that enables no bundle syncs as before.
+
+### Manual follow-up
+
+None. No adopter enables `ios-app` yet, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Nothing under
+`starter/bin` or a bundle's `files/bin` changed, so no adopter's imports of
+managed modules or tests that run managed scripts need rechecking.
+
+### Verified
+
+`bin/check` passed the 93 maintainer tests and the bundle's 12 on macOS
+27.0.1 with Python 3.15.3 and Git 2.56.1. `ios-app`'s `.gitignore` test now
+writes a `Package.resolved` beside the synced package, which Git ignores,
+and two of the app's own, which it lists, and it failed on 4.11.0's bundle.
+This repository's `.gitignore` now ignores a stray `Package.resolved` beside
+the bundle's package, so `bin/sync --ref WORKTREE` and `bin/check` no longer
+read it as a bundle file.
+
 ## 4.11.0 — 2026-12-16
 
 ### Synced

@@ -25,6 +25,13 @@ source folders named `build`.
   Xcode creates. Git keeps tracking a file already committed there, but a new
   shared package scheme needs `git add -f`.
 - `xcuserdata/`: Xcode's per-user state.
+- `/Packages/AppTelemetry/Package.resolved`: the file SourceKit-LSP or SwiftPM
+  writes when it resolves the [AppTelemetry](#apptelemetry) package on its
+  own. The bundle syncs none there, since the package pins `sentry-cocoa`
+  exactly and a managed copy could drift from what a newer SwiftPM writes.
+  The line names only that path, so the app's own `Package.resolved` files
+  stay tracked. This repository's `.gitignore` ignores the same file in
+  `files/`, but not the test package's, which is committed.
 
 [Its test](tests/test_gitignore.py) syncs the bundle into a fixture adopter
 and checks which output and source files Git then lists as untracked.

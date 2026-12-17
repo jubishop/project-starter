@@ -7,14 +7,19 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-# Output that Swift packages, SourceKit-LSP, Xcode, and the bundle's xcodebuild commands write.
+# Output that Swift packages, SourceKit-LSP, Xcode, and the bundle's xcodebuild commands write, including the
+# Package.resolved that resolving the bundle's AppTelemetry package writes beside it.
 OUTPUT = [".build/index-build/index.db", ".build/xcode/Build/Products/Debug-iphonesimulator/App.app/App",
           "ios/AppKit/.build/debug/AppKit.build/output", "ios/AppKit/.swiftpm/xcode/package.xcworkspace/contents",
           "ios/App.xcodeproj/xcuserdata/me.xcuserdatad/xcschemes/xcschememanagement.plist",
-          "ios/App.xcodeproj/project.xcworkspace/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate"]
-# Source an app keeps, including a folder named build that an unanchored build/ line would hide.
+          "ios/App.xcodeproj/project.xcworkspace/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate",
+          "Packages/AppTelemetry/Package.resolved"]
+# Source an app keeps, including a folder named build that an unanchored build/ line would hide and the app's own
+# Package.resolved files, which an unanchored Package.resolved line would hide.
 SOURCE = ["ios/App.xcodeproj/project.pbxproj", "ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme",
-          "ios/AppKit/Package.swift", "ios/AppKit/Sources/AppKit/build/Builder.swift", "build/notes.txt"]
+          "ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
+          "ios/AppKit/Package.swift", "ios/AppKit/Package.resolved", "ios/AppKit/Sources/AppKit/build/Builder.swift",
+          "build/notes.txt"]
 
 
 class GitignoreTests(unittest.TestCase):

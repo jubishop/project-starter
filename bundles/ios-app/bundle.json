@@ -7,5 +7,5 @@
     "sentryIntakePriority": "The priority label each Sentry intake issue starts at, such as p2"
   },
   "production": ["Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources/*"],
-  "gitignore": [".build/", ".swiftpm/", "xcuserdata/"]
+  "gitignore": [".build/", ".swiftpm/", "xcuserdata/", "/Packages/AppTelemetry/Package.resolved"]
 }
