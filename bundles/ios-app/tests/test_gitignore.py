@@ -26,6 +26,8 @@ class GitignoreTests(unittest.TestCase):
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, PYTHONDONTWRITEBYTECODE="1",
                         GIT_AUTHOR_NAME="Bundle test", GIT_AUTHOR_EMAIL="test@example.invalid",
                         GIT_COMMITTER_NAME="Bundle test", GIT_COMMITTER_EMAIL="test@example.invalid")
+        # Only the adopter's own ignore rules: without a global config, Git still reads ~/.config/git/ignore.
+        self.env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull)
 
     def run_command(self, *args):
         result = subprocess.run(args, cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=60)
