@@ -303,7 +303,7 @@ class SyncTests(unittest.TestCase):
         self.assertNotIn("syncCommitTrailers", self.manifest(repo))
 
         trailers = {"Screenr-Deploy": "skip",
-                    "Screenr-Deploy-Reason": "Project Starter sync with no manual follow-up; nothing it changes runs in production."}
+                    "Screenr-Deploy-Reason": "Project Starter sync; nothing it changes runs in production."}
         manifest = self.manifest(repo)
         manifest["syncCommitTrailers"] = trailers
         (repo / ".project-starter.json").write_text(json.dumps(manifest))

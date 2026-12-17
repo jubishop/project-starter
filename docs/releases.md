@@ -225,7 +225,7 @@ mapping each trailer name to a one-line value:
 ```json
 "syncCommitTrailers": {
   "Screenr-Deploy": "skip",
-  "Screenr-Deploy-Reason": "Project Starter sync with no manual follow-up; nothing it changes runs in production."
+  "Screenr-Deploy-Reason": "Project Starter sync; nothing it changes runs in production."
 }
 ```
 
