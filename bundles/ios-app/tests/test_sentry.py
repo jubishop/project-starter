@@ -130,7 +130,9 @@ class InstallTests(AdopterTests):
                          ".agents/skills/analyze-sentry-feedback/SKILL.md",
                          ".agents/scripts/sentry-cli/close_sentry_issue.py"):
             self.assertIn(relative, manifest["managed"])
-        self.assertNotIn("production", manifest)
+        # Only the AppTelemetry package builds into the app; the Sentry tooling runs beside it.
+        self.assertEqual([path for path in manifest.get("production", [])
+                          if not path.startswith("Packages/AppTelemetry/")], [])
         check = ("import sys; sys.path.insert(0, 'bin'); from pathlib import Path; "
                  "from _checks import validate, skill_errors; root = Path('.').resolve(); "
                  "print('\\n'.join(validate(root) + skill_errors(root)))")
