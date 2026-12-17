@@ -11,9 +11,11 @@ import ast
 from concurrent.futures import as_completed, ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True
 root = Path(__file__).resolve().parents[1]
@@ -27,6 +29,8 @@ KNOWLEDGE_TOOLS = ("bin/smoke-qmd", "starter/.config/knowledge.json", "starter/b
 # The ios-app bundle's Swift packages, their tests, and the command that runs those tests in the Simulator.
 SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
 SWIFT_PACKAGES = (SWIFT_TESTS, ":(glob)bundles/ios-app/**/*.swift", ":(glob)bundles/ios-app/**/Package.resolved")
+# The summary line unittest prints once a suite's tests finish.
+TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
 
 
 def changed(paths):
@@ -39,15 +43,17 @@ def changed(paths):
 
 
 def run_suites():
-    """Run this repository's tests and each bundle's tests at once, printing each suite's output whole as it ends.
+    """Run this repository's tests and each bundle's tests at once, printing each suite's output whole as it ends, then
+    their total in unittest's format.
 
     Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. No
-    two suites write the same files, so running them at once keeps the check near its slowest suite's time.
+    two suites write the same files, so running them at once keeps the check near its slowest suite's time. A reader
+    of the last unittest summary, as a suite runner records a suite's test count, gets the total.
     """
     suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
     # A log cut off mid-run still names the suites that never printed.
     print("Running " + ", ".join(suites) + " at once.", flush=True)
-    failed = set()
+    failed, total, started = set(), 0, time.monotonic()
     with ThreadPoolExecutor(len(suites)) as pool:
         runs = {pool.submit(subprocess.run, [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"],
                             cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT): tests for tests in suites}
@@ -58,6 +64,12 @@ def run_suites():
             sys.stdout.buffer.flush()
             if result.returncode:
                 failed.add(runs[run])
+            # A test's own output can quote another run's summary, so the suite's is its last.
+            counts = TEST_COUNT.findall(result.stdout)
+            total += int(counts[-1]) if counts else 0
+    print("\nRan " + str(total) + " test" + ("" if total == 1 else "s") + " in "
+          + format(time.monotonic() - started, ".3f") + "s across " + str(len(suites)) + " suite"
+          + ("" if len(suites) == 1 else "s") + ".", flush=True)
     if failed:
         raise RuntimeError("Tests failed in " + ", ".join(tests for tests in suites if tests in failed) + ".")
 

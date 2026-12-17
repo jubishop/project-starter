@@ -1,6 +1,7 @@
 """Test the maintainer bin/check's command line and how it runs the test suites."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -86,7 +87,7 @@ class CheckCommandLineTests(unittest.TestCase):
 
 
 class CheckSuiteTests(unittest.TestCase):
-    def test_suites_run_at_once_and_each_failure_fails_the_check(self):
+    def test_suites_run_at_once_end_with_their_total_and_each_failure_fails_the_check(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary).resolve() / "starter checkout"
             (repo / "bin").mkdir(parents=True)
@@ -121,6 +122,9 @@ class CheckSuiteTests(unittest.TestCase):
             self.assertEqual(result.stdout.count("\nOK\n"), 2, result.stdout)
             self.assertIn("AssertionError: 'one' == 'one' : one failed", result.stdout)
             self.assertNotIn("waited alone", result.stdout)
+            # A reader of the last unittest summary, as a suite runner records a suite's test count, gets the total.
+            totals = re.findall(r"(?m)^Ran \d+ tests? in .*$", result.stdout)
+            self.assertRegex(totals[-1], r"^Ran 3 tests in \d+\.\d{3}s across 3 suites\.$", result.stdout)
             self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
 
 

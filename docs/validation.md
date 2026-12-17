@@ -50,6 +50,9 @@ code change to an agent, which then ran `bin/check` anyway
 ([issue #131](https://github.com/jubishop/project-starter/issues/131)).
 Per-folder unittest suites were rejected: they would skip the document,
 ShellCheck, and actionlint checks that every batch of changes needs.
+`bin/check` ends its suites' output with their total in unittest's format,
+since merge preparation records a suite's test count from its last unittest
+summary, which had been one suite's alone.
 
 Since 2.0.0, the behavior suite runs only here, against copies of the bundle
 itself, so adopter documents never become test fixtures. It covers:
