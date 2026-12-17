@@ -93,15 +93,18 @@ public final class Telemetry: Sendable {
     options.enableLogs = true
     // Failed-request events would carry full URLs and repeat what the app's own logs say.
     options.enableCaptureFailedRequests = false
+    hooks.configureOptions(options)
+
+    // An initial scope the app sets runs after Telemetry's, so it adds to the commit tag and empty
+    // user rather than replacing them.
     let gitCommit = configuration.gitCommit
     let userID = configuration.userID
+    let appScope = options.initialScope
     options.initialScope = { scope in
       scope.setTag(value: gitCommit, key: "git-commit-hash")
       scope.setUser(Self.user(userID))
-      return scope
+      return appScope(scope)
     }
-    hooks.configureOptions(options)
-
     options.sendDefaultPii = false
     #if canImport(UIKit)
     options.attachScreenshot = false

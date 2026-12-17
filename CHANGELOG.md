@@ -3,6 +3,34 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.13.1 — 2026-12-16
+
+### Synced
+
+- `AppTelemetry` keeps its initial scope, the `git-commit-hash` tag and the
+  empty user, when an app sets `options.initialScope` in its
+  `configureOptions` hook
+  ([issue #125](https://github.com/jubishop/project-starter/issues/125)).
+  Before, the app's initial scope replaced Telemetry's, so its events lost
+  the commit tag, and Sentry filled in its installation ID as the user, which
+  the scrub keeps. Telemetry's now runs first and the app's after it, so the
+  app can add tags or set its own user, which the scrub cuts to its ID.
+
+### Manual follow-up
+
+None. No adopter enables `ios-app` yet, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The release changes no
+managed module or script.
+
+### Verified
+
+`bin/check` passed 165 tests on macOS 27.0.1 with Python 3.15.3 and Git
+2.56.1, and `bundles/ios-app/tests/test-swift` passed the package's 9 tests,
+10 runs, on an iPhone 18 Pro Simulator with iOS 27.0 and Xcode 27.3. The new
+test, whose app sets a tag in `initialScope`, failed on 4.13.0's package,
+unchanged since 4.11.0: its event had no commit tag and carried Sentry's
+installation ID as its user.
+
 ## 4.13.0 — 2026-12-16
 
 ### Synced

@@ -85,6 +85,23 @@ struct TelemetryTests {
     #expect(integrations.contains("MetricKit"), "Integrations: \(integrations)")
   }
 
+  @Test func anAppsInitialScopeAddsToTelemetrysCommitTagAndEmptyUser() async throws {
+    defer { capture.close() }
+    _ = start(configureOptions: { options in
+      options.initialScope = { scope in
+        scope.setTag(value: "session-42", key: "log-session-id")
+        return scope
+      }
+    })
+
+    SentrySDK.capture(error: Failure())
+
+    let json = try #require(try await capture.items(ofType: "event").only).json
+    #expect(Self.tags(json)["git-commit-hash"] == "0123abc")
+    #expect(Self.tags(json)["log-session-id"] == "session-42")
+    #expect(json["user"] == nil)
+  }
+
   @Test func sendsOnlyTheOpaqueUserIDAndNoPersonalData() async throws {
     defer { capture.close() }
     let telemetry = start(userID: "user-7f3a")

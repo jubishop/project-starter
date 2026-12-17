@@ -68,7 +68,8 @@ public struct TelemetryHooks: Sendable {
   /// the hang policy and before the privacy scrub, so the scrub sees what it adds.
   public var processEvent: @Sendable (Event) -> Event?
   /// Sets other Sentry options, such as tracing. Telemetry applies its privacy settings and
-  /// callbacks afterward, so this can't turn them off.
+  /// callbacks afterward, so this can't turn them off, and runs an `initialScope` set here after
+  /// its own, which sets the commit tag and user.
   public var configureOptions: @Sendable (Options) -> Void
 
   public init(

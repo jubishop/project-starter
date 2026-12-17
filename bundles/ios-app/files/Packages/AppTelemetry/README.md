@@ -45,7 +45,9 @@ that writes them imports `Sentry` too.
   user feedback, or returns `.unavailable` from a build that doesn't report.
 - `TelemetryHooks` adds the app's attachments to every event, changes or drops
   events in `processEvent`, and sets other Sentry options, such as tracing, in
-  `configureOptions`.
+  `configureOptions`. An `initialScope` set there runs after Telemetry's, so
+  it can add tags or set the user, which the scrub cuts to its ID, while
+  events keep the commit tag.
 
 ## Decisions
 
