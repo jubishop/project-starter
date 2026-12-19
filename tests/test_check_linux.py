@@ -20,12 +20,14 @@ args = sys.argv[1:]
 state["calls"].append(args)
 status = 0
 if args[0] == "version":
-    if state["daemon"]:
-        print("29.0.0")
-    else:
+    # Each check fails while "unreachable" counts any left, as during a restart of Docker's virtual machine.
+    if state["unreachable"]:
+        state["unreachable"] -= 1
         print("Cannot connect to the Docker daemon at unix:///fake.sock. Is the docker daemon running?",
               file=sys.stderr)
         status = 1
+    else:
+        print("29.0.0")
 elif args[0] == "pull":
     if state["pull_error"]:
         print(state["pull_error"], file=sys.stderr)
@@ -102,6 +104,9 @@ class PublishedTests(unittest.TestCase):
         self.assertEqual(os.environ["GITHUB_ACTIONS"], "true")
 '''
 BUILD = ["run", "--name"]
+VERSION = ["version", "--format", "{{.Server.Version}}"]
+WAITING = ("No Docker daemon is reachable yet; waiting up to {:g} seconds for one, in case Docker's virtual machine is "
+           "restarting.\n")
 
 
 class CheckLinuxTests(unittest.TestCase):
@@ -124,11 +129,12 @@ class CheckLinuxTests(unittest.TestCase):
         (tools / "docker").write_text(FAKE_DOCKER)
         (tools / "docker").chmod(0o755)
         self.state = self.base / "docker.json"
-        self.write_state(daemon=True, pull_error="", ubuntu="sha256:ubuntu-1", images={}, containers=[], calls=[],
+        self.write_state(unreachable=0, pull_error="", ubuntu="sha256:ubuntu-1", images={}, containers=[], calls=[],
                          build_status=0, home=str(self.base / "container home"))
         self.env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
         self.env |= {"PATH": str(tools) + os.pathsep + self.env["PATH"], "FAKE_DOCKER_STATE": str(self.state),
-                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "CHECK_LINUX_DOCKER_WAIT": "30",
+                     "CHECK_LINUX_DOCKER_POLL": "0.01"}
         self.git("init", "-q", "-b", "main")
         self.git("add", ".")
         self.git("commit", "-qm", "Publish")
@@ -259,13 +265,27 @@ class CheckLinuxTests(unittest.TestCase):
                 self.assertTrue(result.stderr.endswith(message), result.stderr)
         self.assertEqual(self.read_state()["calls"], [])
 
-    def test_says_when_docker_or_its_daemon_is_missing(self):
-        self.write_state(daemon=False)
+    def test_waits_for_a_daemon_that_answers_after_a_restart(self):
+        self.write_state(unreachable=3)
         result = self.check_linux()
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("hosted=true", result.stdout)
+        self.assertTrue(result.stderr.startswith(WAITING.format(30)), result.stderr)
+        self.assertEqual(result.stderr.count("waiting"), 1, result.stderr)
+        calls = self.read_state()["calls"]
+        self.assertEqual(calls[:4], [VERSION] * 4)
+        self.assertNotIn(VERSION, calls[4:])
+
+    def test_says_when_docker_or_its_daemon_is_missing(self):
+        self.write_state(unreachable=1000)
+        result = self.check_linux(env=self.env | {"CHECK_LINUX_DOCKER_WAIT": "0.5"})
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(result.stderr, "No Docker daemon is reachable, so bin/check-linux can't run: Cannot connect "
-                                        "to the Docker daemon at unix:///fake.sock. Is the docker daemon running?\n")
-        self.assertEqual(self.read_state()["calls"], [["version", "--format", "{{.Server.Version}}"]])
+        self.assertEqual(result.stderr, WAITING.format(0.5) + "No Docker daemon is reachable, so bin/check-linux "
+                                        "can't run: Cannot connect to the Docker daemon at unix:///fake.sock. Is the "
+                                        "docker daemon running?\n")
+        calls = self.read_state()["calls"]
+        self.assertGreater(len(calls), 1)
+        self.assertEqual(calls, [VERSION] * len(calls))
         tools = self.base / "without docker"
         tools.mkdir()
         for name, target in (("git", shutil.which("git")), ("python3", sys.executable)):

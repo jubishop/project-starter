@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.dont_write_bytecode = True
 root = Path(__file__).resolve().parents[1]
@@ -26,6 +27,10 @@ from _knowledge import git
 # Docker's ubuntu:latest takes each new LTS at its release; GitHub's ubuntu-latest follows some months later.
 BASE = "ubuntu:latest"
 REPOSITORY = "project-starter-check-linux"
+# Docker's daemon is unreachable for some seconds while its virtual machine restarts, as a Mac's Colima may when idle,
+# so the daemon check waits this long for it, asking this often. Tests shorten both through the environment.
+DAEMON_WAIT_SECONDS = float(os.environ.get("CHECK_LINUX_DOCKER_WAIT", 120))
+DAEMON_POLL_SECONDS = float(os.environ.get("CHECK_LINUX_DOCKER_POLL", 2))
 # What the workflow's Ubuntu leg has: Ubuntu's Python, the ShellCheck it installs from Ubuntu, the git-core PPA's Git,
 # which GitHub's runner image installs, the newest actionlint, and a user named runner.
 SETUP = r"""set -e
@@ -71,6 +76,25 @@ def docker(*args, optional=False):
     if optional:
         return None
     raise RuntimeError("docker " + " ".join(args[:2]) + " failed: " + (result.stderr or result.stdout).strip())
+
+
+def unreachable():
+    """Return None once Docker's daemon answers, or why it doesn't once DAEMON_WAIT_SECONDS have passed since it first
+    failed to."""
+    deadline = None
+    while True:
+        server = subprocess.run(["docker", "version", "--format", "{{.Server.Version}}"], text=True,
+                                capture_output=True)
+        if not server.returncode:
+            return None
+        now = time.monotonic()
+        if deadline is None:
+            deadline = now + DAEMON_WAIT_SECONDS
+            print(f"No Docker daemon is reachable yet; waiting up to {DAEMON_WAIT_SECONDS:g} seconds for one, in case "
+                  "Docker's virtual machine is restarting.", file=sys.stderr, flush=True)
+        elif now >= deadline:
+            return server.stderr.strip()
+        time.sleep(min(DAEMON_POLL_SECONDS, deadline - now))
 
 
 def image():
@@ -142,10 +166,9 @@ def main():
     if not shutil.which("docker"):
         print("bin/check-linux needs Docker, which is not on the PATH.", file=sys.stderr)
         return 1
-    server = subprocess.run(["docker", "version", "--format", "{{.Server.Version}}"], text=True, capture_output=True)
-    if server.returncode:
-        print("No Docker daemon is reachable, so bin/check-linux can't run: " + server.stderr.strip(),
-              file=sys.stderr)
+    reason = unreachable()
+    if reason is not None:
+        print("No Docker daemon is reachable, so bin/check-linux can't run: " + reason, file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory(prefix="project-starter-check-linux-") as temporary:
         checkout = bundle(commit, Path(temporary))

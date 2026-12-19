@@ -25,11 +25,13 @@ for results tied to exact commits.
 a commit, `HEAD` by default, in a Docker container set up as the workflow's
 Ubuntu leg is, and exits with its status. Commits that land on `main` without
 a pull request get their first hosted Ubuntu run only after landing, so run
-it on them first. The container runs Docker's `ubuntu:latest`, the newest
-Ubuntu LTS, with Ubuntu's Python and ShellCheck, Git from the git-core PPA as
-GitHub's runner image installs it, the newest actionlint, a non-root `runner`
-user, and `GITHUB_ACTIONS=true`, which skips the Mac-only QMD and Simulator
-checks. It receives the commit, origin's branches, and the tags as a Git
+it on them first. When it finds no Docker daemon reachable, as for the
+seconds Colima takes to restart its virtual machine, it waits up to two
+minutes for one before giving up. The container runs Docker's
+`ubuntu:latest`, the newest Ubuntu LTS, with Ubuntu's Python and ShellCheck,
+Git from the git-core PPA as GitHub's runner image installs it, the newest
+actionlint, a non-root `runner` user, and `GITHUB_ACTIONS=true`, which skips
+the Mac-only QMD and Simulator checks. It receives the commit, origin's branches, and the tags as a Git
 bundle on its standard input, so uncommitted files and macOS file metadata
 never reach it, and Docker needs no shared folder. Its image,
 `project-starter-check-linux`, is rebuilt, in about a minute, only when a
