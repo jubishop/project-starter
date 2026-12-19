@@ -31,17 +31,17 @@ minutes for one before giving up. The container runs Docker's
 `ubuntu:latest`, the newest Ubuntu LTS, with Ubuntu's Python and ShellCheck,
 Git from the git-core PPA as GitHub's runner image installs it, the newest
 actionlint, a non-root `runner` user, and `GITHUB_ACTIONS=true`, which skips
-the Mac-only QMD and Simulator checks. It receives the commit, origin's branches, and the tags as a Git
-bundle on its standard input, so uncommitted files and macOS file metadata
-never reach it, and Docker needs no shared folder. Its image,
-`project-starter-check-linux`, is rebuilt, in about a minute, only when a
-run's pull of `ubuntu:latest` brings a new one or its setup changes, and
-replaces the old image, so its Git and actionlint are those of its build.
-It runs on the Docker host's architecture, arm64 on Apple silicon, where
-hosted runners are x86-64, and for some months after each LTS release
-GitHub's `ubuntu-latest` keeps the previous one. On 2026-12-16 both ran
-Ubuntu 26.04 with Python 3.14.4 and Git 2.56.1, and `bin/check-linux` passed
-all three suites here with no manual setup.
+the Mac-only QMD and Simulator checks. It receives the commit, origin's
+branches, and the tags as a Git bundle on its standard input, so uncommitted
+files and macOS file metadata never reach it, and Docker needs no shared
+folder. Its image, `project-starter-check-linux`, is rebuilt, in about a
+minute, only when a run's pull of `ubuntu:latest` brings a new one or its
+setup changes, and replaces the old image, so its Git and actionlint are
+those of its build. It runs on the Docker host's architecture, arm64 on Apple
+silicon, where hosted runners are x86-64, and for some months after each LTS
+release GitHub's `ubuntu-latest` keeps the previous one. On 2026-12-16 both
+ran Ubuntu 26.04 with Python 3.14.4 and Git 2.56.1, and `bin/check-linux`
+passed all three suites here with no manual setup.
 
 `.agents/test-suites.json` declares `bin/check` as this repository's only
 test suite, and `.agents/test-coverage` maps every file to it, Markdown
