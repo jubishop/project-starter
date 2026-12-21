@@ -1486,6 +1486,14 @@ gives the setup; these choices shaped it:
   to one app's logging stack or server, which
   [issue #114](https://github.com/jubishop/project-starter/issues/114) keeps
   out of the bundles, stay in that app.
+- Sentry's AI feedback spam detection must be off in every listed project,
+  and the intake fails while one has it on
+  ([issue #151](https://github.com/jubishop/project-starter/issues/151),
+  the user's decision, 2026-12-21). It archives feedback it judges spam on
+  arrival, so a misjudged report would go untracked, and with a handful of
+  testers each report matters more than the rare spam that triage closes.
+  Reporting archived feedback instead was rejected, since archived feedback
+  seems to leave Sentry's issue search after about 30 days.
 
 ### vps-service bundle — 2026-12-16
 

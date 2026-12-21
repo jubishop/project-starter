@@ -203,6 +203,7 @@ class IntakeTests(AdopterTests):
         super().setUp()
         self.puts = {}
         self.failing = set()
+        self.spam_detection = {"app-ios": False, "app-server": False}
         self.api = fakes.SentryApi(self.respond)
         self.addCleanup(self.api.close)
         self.env.update(SENTRY_API_URL=self.api.url + "/api/0", SENTRY_AUTH_TOKEN="token", GH_REPO=REPO)
@@ -214,6 +215,10 @@ class IntakeTests(AdopterTests):
         if method == "PUT":
             self.puts[path] = body
             return 200, {"status": body["status"]}, None
+        project = path.removeprefix(f"/api/0/projects/{ORG}/").rstrip("/")
+        if project in self.spam_detection:
+            return 200, {"slug": project, "options": {
+                "feedback:branding": True, "sentry:feedback_ai_spam_detection": self.spam_detection[project]}}, None
         if path == "projects/":
             return 200, [{"slug": "other", "id": "33"}, {"slug": "app-ios", "id": "11"},
                          {"slug": "app-server", "id": "22"}], None
@@ -324,6 +329,25 @@ class IntakeTests(AdopterTests):
         self.assertIn("1 probe-only regression(s) stay unresolved", output.stdout)
         self.assertIn("SENTRY_AUTH_TOKEN is required",
                       self.run_command("bin/sentry-intake", env={"SENTRY_AUTH_TOKEN": ""}, code=1).stderr)
+
+    def test_spam_detection_left_on_fails_the_run_after_tracking(self):
+        self.spam_detection["app-server"] = True
+        summary = self.work / "summary.md"
+        output = self.run_command("bin/sentry-intake", env={"GITHUB_STEP_SUMMARY": str(summary)}, code=1)
+        self.assertIn("Filed 1 feedback issue(s), 2 error issue(s), and 1 recurrence issue(s)", output.stdout)
+        self.assertEqual(list(self.puts), ["issues/1006/"])
+        for text in (output.stderr, summary.read_text()):
+            self.assertIn("spam detection is on for app-server,", text)
+            self.assertIn(".agents/scripts/sentry-cli/README.md", text)
+
+    def test_unreadable_spam_detection_acts_on_nothing(self):
+        self.spam_detection["app-server"] = None
+        failed = self.run_command("bin/sentry-intake", code=1).stderr
+        self.assertIn("whether spam detection is on for app-server", failed)
+        self.failing.add(f"/api/0/projects/{ORG}/app-server/")
+        failed = self.run_command("bin/sentry-intake", code=1).stderr
+        self.assertIn("Sentry returned HTTP 500 for GET /api/0/projects/example-org/app-server/", failed)
+        self.assertEqual((self.calls(self.gh_state), self.puts), ([], {}))
 
 
 class TriageCommandTests(AdopterTests):

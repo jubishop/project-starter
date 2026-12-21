@@ -3,6 +3,54 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.22.0 — 2026-12-21
+
+### Synced
+
+- The `ios-app` bundle's `bin/sentry-intake` fails while a project in
+  `sentryProjects` has Sentry's AI feedback spam detection on, which is
+  Sentry's default
+  ([issue #151](https://github.com/jubishop/project-starter/issues/151)).
+  Detection archives feedback it judges spam on arrival, and the intake and
+  `bin/snfeedback` read only unresolved feedback, so a report it misjudged
+  went untracked with no sign of it. The intake first tracks everything it
+  found, then exits 1, naming each such project in its error and the
+  workflow run's summary. A project whose setting it can't read is a failed
+  read, so that run acts on nothing. The Sentry setup in
+  `.agents/scripts/sentry-cli/README.md` gains the step that turns detection
+  off, with its command, and names the scopes `SENTRY_AUTH_TOKEN` needs,
+  now including `project:read` for this setting. An adopter that doesn't
+  enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, which only Groceries does:
+
+1. Turn spam detection off in each project `sentryProjects` lists, and give
+   `SENTRY_AUTH_TOKEN` the `project:read` scope, as the setup describes.
+   Groceries has both: detection was turned off in its two projects on
+   2026-12-21, and its token was created with that scope.
+2. In Groceries, replace the paragraph under "Feedback" in
+   `docs/sentry-triage.md`, which says detection is on.
+3. After the sync, run the `sentry-intake.yml` workflow by hand and confirm
+   that it passes, which shows that its token can read the setting.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the bundle's changed, and Groceries has no file of its own that imports
+or names a managed module, so no adopter's imports or script tests can
+change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.21.5's bundle, the new intake
+tests failed: the intake exited 0 with detection on and with the setting
+unreadable. Sentry's API returned the setting as a boolean for a project of
+each of two adopters, and `sentry api --silent`, from the real `sentry` CLI,
+printed no response and exited nonzero for a missing project.
+
 ## 4.21.5 — 2026-12-21
 
 ### Synced
