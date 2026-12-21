@@ -3,6 +3,63 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.23.0 — 2026-12-21
+
+### Synced
+
+- The `vps-service` bundle takes optional settings and an app's own host
+  files, so Screenr can move onto it
+  ([jubishop/screenr#898](https://github.com/jubishop/screenr/issues/898)).
+  Its page, `docs/vps-service/README.md`, describes both:
+  - Beside the settings: `requires`, services the app's units need;
+    `stateDirectory`, `false` when another user owns files in
+    `/var/lib/SERVICE`; `healthChecks`, pages whose text a deployment
+    checks; `postgresqlConf`, a drift check of a PostgreSQL server's
+    settings; and `statusFiles`, files the deploy key may read.
+  - In a unit: `memoryHigh`, `successExitStatus`, `restartBackoff`,
+    `logMemoryPeak`, `writable`, and `cache`.
+  - Files in `ops/host/` join the deploy kit. A deployment installs, removes,
+    and rolls back the units among them, without restarting them, and one can
+    take the kit's sandbox and give its failure alert's words.
+- `bin/install-deploy-kit` and `bin/deploy-ci` refuse a `vps-service` setting
+  the bundle doesn't have, where they ignored one before.
+
+An app that uses none of this keeps the same units. An adopter that doesn't
+enable `vps-service` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `vps-service`, which only Groceries does: the
+sync changes the deploy kit, a
+[production file](docs/releases.md#production-files-in-bundles), so it goes
+through the adopter's pull request with `bin/check --full`. The deployment
+that follows is refused until its kit is on the host, so right after merging,
+run `bin/install-deploy-kit root@HOST <merge revision>`, then confirm the
+deployment, or **Re-run all jobs** if it failed first. Its settings need no
+change.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the bundle's changed, and Groceries has no file of its own that imports
+or names a managed module, so no adopter's imports or script tests can
+change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.22.0's bundle, the tests of
+the new settings and host files failed, each refused as an unknown setting,
+while the test that an app without them keeps its units passed on both.
+
+In a container running Ubuntu 24.04's systemd 255.4 with PostgreSQL 18 and
+restic, Screenr's settings and host files, with stub releases, moved a host
+from Screenr's own kit and hand-installed units: the kit installation, the
+first deployment, a backup, and a restore check passed; the database server
+never restarted and kept its files; and a first and a later deployment whose
+session check failed each rolled back to the previous release. There,
+`StateDirectory=` did give a directory's whole tree to the unit's user.
+
 ## 4.22.0 — 2026-12-21
 
 ### Synced

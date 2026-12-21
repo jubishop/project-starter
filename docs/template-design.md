@@ -1591,6 +1591,21 @@ PostgreSQL, as Screenr runs it, so neither keeps its own copy
 - The bundle's [README](../bundles/vps-service/README.md#backups) records the
   rest for its maintainers.
 
+### vps-service optional settings and host files — 2026-12-21
+
+The `vps-service` bundle covers what Screenr's own deploy kit did beyond it,
+so Screenr moves onto the bundle instead of keeping a second copy
+([jubishop/screenr#898](https://github.com/jubishop/screenr/issues/898), the
+user's decision to extend the bundle first, 2026-12-21).
+
+- What another app could use is an optional setting that changes nothing when
+  absent. What only Screenr has, its PostgreSQL server, updater, and checks,
+  stays in its repository, in `ops/host/`, which the kit installs from Git
+  like its own files.
+- The bundle's
+  [README](../bundles/vps-service/README.md#optional-settings-and-host-files)
+  records the rest for its maintainers.
+
 ### ios-app release commands — 2026-12-16
 
 The `ios-app` bundle also carries the release commands PodHaven built on

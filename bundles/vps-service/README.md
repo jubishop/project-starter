@@ -68,6 +68,37 @@ once-per-crossing size warning
   face health checks, and a deployment that turns backups off skips the
   backup it is about to remove.
 
+## Optional settings and host files
+
+Screenr's move onto the bundle
+([jubishop/screenr#898](https://github.com/jubishop/screenr/issues/898))
+needed more than Groceries does. What another app could use became an
+optional setting; the rest, its PostgreSQL server, updater, and checks, stays
+Screenr's, in `ops/host/`, which the kit carries (the owner's decision to
+extend the bundle first, 2026-12-21):
+
+- `bundle.json` lists only the settings every app needs, since `bin/sync`
+  names each one that an adopter lacks. The adopter page describes the
+  optional ones, and an unknown name fails, so a misspelled one can't quietly
+  change nothing.
+- `ops/host/` is a folder rather than a list in the settings, so a new file
+  can't be left out of the kit, and its units go through the same
+  installation, removal, and rollback as the generated ones. Deployment
+  restarts only the app's own `units`, never these: a restart of a database
+  server would take the app with it.
+- A unit's `# vps-service: sandbox` line expands on the host, since the copies
+  Screenr kept in seven units drifted, as the
+  [isolation list](#isolation-list) says.
+- `stateDirectory` exists because Screenr's PostgreSQL files are in
+  `/var/lib/screenr`, owned by another user. systemd changes the owner of a
+  `StateDirectory=` and everything in it when the directory isn't the unit's
+  user's, which would have stopped the server.
+- A `statusFiles` command reads only a file that root alone could have
+  written, since a compromised app could otherwise link its own state to a
+  secret that the deploy key would then print.
+- `tests/groceries-units.txt` holds the units Groceries had before the
+  optional settings, and `test_options.py` requires the same ones since.
+
 ## Tests
 
 The tests sync the bundle into a fixture adopter, then run its tools against

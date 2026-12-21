@@ -4,11 +4,12 @@
 Usage: deploy-release REVISION SHA256 KIT_DIGEST
 
 The receiver runs this from the deploy kit as the transient unit SERVICE-deploy-REVISION.service. It rechecks the kit
-and the archive, backs up an active release when the app has a SERVICE-backup.service, checks the host's Caddy sites,
-extracts the release and runs its activation commands, then installs the app's units, its backup jobs and their
-timers, journal settings, and isolation generator from the kit and switches to the release, restoring the previous
-release and its units when health checks fail. Root never runs or installs anything from the archive. Output names
-the app's files, units, and sites, never host values or other apps, because the deployment log is public.
+and the archive, backs up an active release when the app has a SERVICE-backup.service, checks the host's Caddy sites
+and any PostgreSQL settings, extracts the release and runs its activation commands, then installs the app's units, its
+backup jobs and their timers, the app's own units, journal settings, and isolation generator from the kit and switches
+to the release, restoring the previous release and its units when health checks fail. Root never runs or installs
+anything from the archive. Output names the app's files, units, sites, and settings, never host values or other apps,
+because the deployment log is public.
 
 Exit status 69 means activation failed and no healthy release is running. See docs/vps-service/README.md.
 """
@@ -34,6 +35,8 @@ import _vps_kit as kit  # noqa: E402
 # startup plus the units' 5-second RestartSec without restarting.
 STEADY_SECONDS = 15
 HEALTH_ATTEMPTS = 20
+# Far larger than a page that healthChecks reads, so a broken one can't exhaust the shared host's memory.
+PAGE_LIMIT = 4 * 1024 * 1024
 # Each retry message says Re-run all jobs: bin/deploy-ci deleted the release artifact before this step.
 RETRY = 'Then ' + kit.RETRY + '.'
 
@@ -41,7 +44,9 @@ RETRY = 'Then ' + kit.RETRY + '.'
 class Deployment:
     def __init__(self, host, settings):
         self.host, self.settings = host, settings
-        self.units = kit.unit_names(settings)
+        self.units, self.requires = kit.unit_names(settings), settings.get('requires', [])
+        # Every unit that the installed kit has deployment install.
+        self.rendered = host.units(settings)
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def systemctl(self, *args, check=True):
@@ -86,6 +91,25 @@ class Deployment:
                 f'and systemctl reload caddy. {RETRY}')
         print('The shared Caddyfile has the app\'s sites as ops/Caddyfile defines them.', flush=True)
 
+    def check_postgresql(self):
+        """Stop when the app's PostgreSQL server doesn't apply its settings as ops/host/postgresql.conf gives them."""
+        conf = self.settings.get('postgresqlConf')
+        if conf is None:
+            return
+        wanted = kit.postgresql_settings(self.host.own_file(kit.POSTGRESQL_CONF), strict=True)
+        try:
+            applied = kit.postgresql_settings(self.host.path(conf).read_text(), strict=False)
+        except OSError:
+            applied = {}
+        differ = sorted(name for name, value in wanted.items() if applied.get(name) != value)
+        source = f'{kit.HOST_FILES}/{kit.POSTGRESQL_CONF}'
+        if differ:
+            raise ValueError(
+                f'HOST CONFIGURATION DRIFT: {conf} does not match {source} for: {", ".join(differ)}. Deployment never '
+                f'changes PostgreSQL settings. Update them at the end of that file to match {source} at this '
+                f'revision, and restart the server. {RETRY}')
+        print(f'The PostgreSQL settings match {source}.', flush=True)
+
     def install(self, target, content):
         """Write content to target atomically with mode 0644, unless it matches or is a link.
 
@@ -127,12 +151,15 @@ class Deployment:
 
     def snapshot(self):
         """Record the unit and journal files that configure_host may replace, so restore() can put them back."""
-        directory = self.host.path(kit.UNIT_DIRECTORY)
-        names = sorted(set(kit.generated_units(self.host)) | set(kit.render_units(self.settings)))
+        directory, generated = self.host.path(kit.UNIT_DIRECTORY), kit.generated_units(self.host)
+        names = sorted(set(generated) | set(self.rendered))
         paths = [directory / name for name in names]
         # The previous release runs every one of the app's units that exists, including any installed by hand before
-        # the app adopted the bundle, which configure_host replaces. Backup jobs and timers aren't the app's units.
-        units = [name for name in names if os.path.lexists(directory / name) and kit.app_unit(self.host.service, name)]
+        # the app adopted the bundle, which configure_host replaces. Backup jobs, timers, and the app's own units, such
+        # as its database server, don't run the release.
+        own = {name for name, text in [*self.rendered.items(), *generated.items()] if text.startswith(kit.OWN_UNIT)}
+        units = [name for name in names if os.path.lexists(directory / name) and name not in own
+                 and kit.app_unit(self.host.service, name)]
         paths.append(self.host.path(f'{kit.JOURNALD_DIRECTORY}/{kit.journald_name(self.settings)}'))
         # A link, such as a masked unit, was set up by hand, and neither configure_host nor restore() changes it.
         files = {path: path.read_bytes() if path.is_file() else None for path in paths if not path.is_symlink()}
@@ -141,10 +168,11 @@ class Deployment:
     def configure_host(self, apps):
         """Install the app's units, journal settings, and isolation generator from the kit; return the retired units.
 
-        A unit or timer that an earlier deployment generated and the settings no longer name is disabled and removed;
-        it keeps running until the release switches. A new timer starts at once.
+        A unit or timer that an earlier deployment installed and the kit no longer has is disabled and removed; it
+        keeps running until the release switches. A new timer starts at once. A changed unit of the app's own, such as
+        its database server, keeps running as it was until it next starts.
         """
-        units, installed, enable = kit.render_units(self.settings), [], []
+        units, installed, enable = self.rendered, [], []
         directory = self.host.path(kit.UNIT_DIRECTORY)
         for name, content in sorted(units.items()):
             outcome = self.install(directory / name, content)
@@ -156,17 +184,17 @@ class Deployment:
         for name in retired:
             self.systemctl('disable', name, check=False)
             (directory / name).unlink()
-            print(f'Removed {name}, which the settings no longer name.', flush=True)
+            print(f'Removed {name}, which the deploy kit no longer has.', flush=True)
         extra = sorted(path.name for pattern in ('*.service', '*.timer')
                        for path in directory.glob(f'{self.host.service}-{pattern}') if path.name not in units)
         if extra:
-            print(f'Not generated from the settings, left installed: {", ".join(extra)}.', flush=True)
+            print(f'Not in the deploy kit, left installed: {", ".join(extra)}.', flush=True)
         journal = kit.journald_name(self.settings)
         journal_changed = self.install(self.host.path(f'{kit.JOURNALD_DIRECTORY}/{journal}'),
                                        kit.render_journald(self.settings)) in ('new', 'changed')
         generator_changed = self.link_generator()
         expected = kit.isolation_dropin(kit.hidden_paths(apps, self.host.service))
-        isolated = kit.isolated_units(self.settings)
+        isolated = kit.isolated_units(units)
         stale = [unit for unit in isolated if self.isolation(unit) != expected]
         if installed or retired or generator_changed or stale:
             # The reload also reruns the isolation generator, which reads the hosted-apps list.
@@ -234,6 +262,17 @@ class Deployment:
             raise ValueError(f'The release command {" ".join(words)} exited with status {result.returncode}; '
                              'the active release is unchanged.')
 
+    def create_directories(self, release):
+        """Create the directories that units write or mount a cache at in a new release, owned by the app's user."""
+        user, root = self.settings['user'], self.host.path(release).resolve()
+        for name in kit.written_directories(self.settings):
+            # A link there would give the app's user another part of the release.
+            if (root / name).resolve() != root / name:
+                raise ValueError(f'The release has a link at or above {name}, which its units write.')
+            subprocess.run([str(self.host.path(kit.INSTALL_PROGRAM)), '-d', '-m', '0755', '-o', user, '-g', user,
+                            str(self.host.path(f'{release}/{name}'))], env=kit.ENVIRONMENT, stdin=subprocess.DEVNULL,
+                           check=True)
+
     def switch(self, target):
         """Point the current link at target, a path relative to the app's directory, atomically."""
         current = self.host.path(self.host.current)
@@ -249,14 +288,16 @@ class Deployment:
         self.systemctl('restart', *self.units, check=False)
 
     def healthy(self):
-        url = f'http://127.0.0.1:{self.settings["port"]}{self.settings["healthPath"]}'
-        try:
-            with self.http.open(url, timeout=2) as response:
-                if not 200 <= response.status < 300:
-                    return False
-        except (OSError, urllib.error.URLError, ValueError, http.client.HTTPException):
-            return False
-        return self.all_active(self.units)
+        for check in ({'path': self.settings['healthPath']}, *self.settings.get('healthChecks', [])):
+            try:
+                with self.http.open(f'http://127.0.0.1:{self.settings["port"]}{check["path"]}', timeout=2) as response:
+                    if not 200 <= response.status < 300:
+                        return False
+                    if len(check) > 1 and kit.body_problem(check, response.read(PAGE_LIMIT).decode(errors='replace')):
+                        return False
+            except (OSError, urllib.error.URLError, ValueError, http.client.HTTPException):
+                return False
+        return self.all_active([*self.units, *self.requires])
 
     def stays_healthy(self):
         """Wait for health, then require every unit to stay up without restarting."""
@@ -294,6 +335,7 @@ class Deployment:
         Return 0, 1 after a verified rollback, or 69 when no healthy release is running.
         """
         release = f'{self.host.releases}/{revision}'
+        self.create_directories(release)
         for words in self.settings['activation']:
             self.run_release(release, words)
         snapshot = self.snapshot()
@@ -359,6 +401,10 @@ class Deployment:
         release = releases / revision
         if not releases.is_dir() or releases.is_symlink():
             raise ValueError(f'{host.releases} is missing. {kit.INSTALL} to provision it.')
+        stopped = [unit for unit in self.requires if not self.all_active([unit])]
+        if stopped:
+            raise ValueError(f'{", ".join(stopped)}, which the app\'s units require, is not active. Start it, then '
+                             f'{kit.RETRY}.')
         previous = os.readlink(current) if current.is_symlink() else None
         already_active = current.exists() and current.resolve() == release.resolve()
         if already_active:
@@ -383,6 +429,7 @@ class Deployment:
         else:
             print('No active release: this is the first deployment.', flush=True)
         self.check_caddy()
+        self.check_postgresql()
         status = self.verify_active(apps) if already_active else self.extract_and_activate(revision, release,
                                                                                           previous, apps)
         if status:

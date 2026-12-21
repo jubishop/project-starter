@@ -2,12 +2,13 @@
 
 The adopter is a Git repository that bin/sync set up from this checkout with the bundle enabled. The host is a
 directory standing in for the server's root: the kit's scripts find it from their own installed paths, and fakes
-stand in for systemctl, systemd-run, journalctl, useradd, restic, PostgreSQL's tools, and the host's python3, which
-runs the kit with sleeps skipped and answers Resend and R2 itself. Fake systemctl runs a oneshot unit's ExecStart= as
-systemd would, and its OnFailure= units when it fails. On the CI side, fake ssh runs the installed receiver as the
-forced command, or the installer's root script against the host directory; fake gh answers from the adopter's Git
-history; and fake curl answers the public check. A small HTTP server stands in for the app: it answers its health path
-while the app's units are active and the current release is not marked broken.
+stand in for systemctl, systemd-run, journalctl, useradd, install, restic, PostgreSQL's tools, and the host's python3,
+which runs the kit with sleeps skipped and answers Resend and R2 itself. Fake systemctl runs a oneshot unit's
+ExecStart= as systemd would, and its OnFailure= units when it fails. On the CI side, fake ssh runs the installed
+receiver as the forced command, or the installer's root script against the host directory; fake gh answers from the
+adopter's Git history; and fake curl answers the public checks. A small HTTP server stands in for the app: it answers
+its health path, and state/pages.json's pages, while the app's units are active and the current release is not marked
+broken.
 """
 import http.server
 import json
@@ -280,6 +281,16 @@ failing = host.parent / 'state' / 'failing-node'
 sys.exit(1 if failing.exists() and failing.read_text().strip() in sys.argv[1:] else 0)
 '''
 
+# install -d, without giving the directory to its user, whom only the host has.
+FAKE_INSTALL = r'''
+import json, sys
+from pathlib import Path
+state = Path(__file__).resolve().parents[2].parent / 'state'
+with (state / 'calls.jsonl').open('a') as log:
+    log.write(json.dumps(['install', *sys.argv[1:]]) + '\n')
+Path(sys.argv[-1]).mkdir(parents=True, exist_ok=True)
+'''
+
 # restic with a repository in state/restic: backup copies its paths there as a snapshot, and dump, snapshots, check,
 # and forget read it. state/restic-failures.json maps a command to how many of its next runs fail.
 FAKE_RESTIC = r'''
@@ -358,7 +369,8 @@ elif program == 'psql':
 '''
 
 # CI-side fakes. ssh runs the installed receiver as the forced command, or the installer's root script against the
-# host directory. gh answers from the adopter's Git history and the fixture's artifact. curl answers the public check.
+# host directory. gh answers from the adopter's Git history and the fixture's artifact. curl answers the public checks,
+# printing state/public-pages.json's page, or else state/pages.json's.
 FAKE_SSH = r'''
 import json, os, shlex, subprocess, sys
 from pathlib import Path
@@ -427,7 +439,14 @@ import json, os, sys
 from pathlib import Path
 with (Path(os.environ['FIXTURE_STATE']) / 'calls.jsonl').open('a') as log:
     log.write(json.dumps(['curl', *sys.argv[1:]]) + '\n')
-sys.exit(22 if os.environ.get('PUBLIC_DOWN') else 0)
+if os.environ.get('PUBLIC_DOWN'):
+    sys.exit(22)
+path = '/' + sys.argv[-1].split('/', 3)[3]
+for name in ('public-pages.json', 'pages.json'):
+    pages = Path(os.environ['FIXTURE_STATE']) / name
+    if '--output' not in sys.argv and pages.exists() and path in (listed := json.loads(pages.read_text())):
+        print(listed[path])
+        break
 '''
 
 
@@ -475,6 +494,13 @@ class AppServer(http.server.ThreadingHTTPServer):
         current = self.base / 'host/opt' / self.service / 'current/REVISION'
         return current.read_text().strip() if current.exists() else None
 
+    def page(self, path):
+        """Return a page's body, wrong for a misrendered release, or None."""
+        pages = self.base / 'state/pages.json'
+        body = json.loads(pages.read_text()).get(path) if pages.exists() else None
+        state = json.loads((self.base / 'state/systemd.json').read_text())
+        return 'misrendered' if body and self.revision() in state.get('misrendered', []) else body
+
     def garbled(self):
         state = json.loads((self.base / 'state/systemd.json').read_text())
         return self.revision() in state.get('garbled', [])
@@ -487,9 +513,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b'garbage\r\n\r\n')
             self.close_connection = True
             return
-        ok = self.path == '/health' and self.server.healthy()
+        body = '' if self.path == '/health' else self.server.page(self.path)
+        ok = body is not None and self.server.healthy()
         self.send_response(200 if ok else 503)
         self.end_headers()
+        self.wfile.write(body.encode() if ok else b'')
 
     def log_message(self, *args):
         pass
@@ -641,6 +669,7 @@ class Fixture(unittest.TestCase):
         for name in ('pg_dump', 'pg_restore', 'psql', 'createdb', 'dropdb'):
             executable(self.host / 'usr/lib/postgresql/18/bin' / name, FAKE_POSTGRESQL)
         executable(self.host / 'usr/sbin/useradd', FAKE_RECORDER.replace('{depth}', '2'))
+        executable(self.host / 'usr/bin/install', FAKE_INSTALL)
         executable(self.host / 'opt/node/current/bin/node', FAKE_RECORDER.replace('{depth}', '4'))
         self.write_host_list(HOSTED_APPS)
         self.add_caddy_site('other.example.com {\n    respond "other"\n}\n')

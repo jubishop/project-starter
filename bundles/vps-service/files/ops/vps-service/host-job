@@ -459,17 +459,24 @@ class Jobs:
         if state.get('Result') == 'timeout':
             details += 'It ran past its time limit, so systemd stopped it.\n'
         name = unit[len(self.service) + 1:-len('.service')]
+        # The app's own unit, which may bring its alert's words, or None for one that the settings generate.
+        own = self.host.own_file(unit)
+        words = kit.own_alert(own) if own else None
+        stays_up = kit.app_unit(self.service, unit) and 'Type=oneshot' not in (own or '').splitlines()
         guide = f'https://github.com/{self.settings["repository"]}/blob/main/docs/vps-service/README.md'
         recovery = f'After fixing the cause, rerun it: systemctl start {unit}'
-        if name in ALERTS:
+        if stays_up:
+            details += f'Automatic restarts: {state.get("NRestarts") or "unknown"}\n'
+            recovery = f'After fixing the cause, run: systemctl reset-failed {unit} && systemctl start {unit}'
+        if words:
+            subject, summary = words
+        elif name in ALERTS:
             subject, summary = ALERTS[name]
             summary += f' See {guide}#' + ('backup-storage' if name == 'backup-size' else 'backups')
-        elif kit.app_unit(self.service, unit):
+        elif stays_up:
             subject = f'{name} unit stopped'
             summary = (f'The {self.service} {name} unit ({unit}) failed, and systemd will not restart it again. '
                        'Usually it kept failing and reached its restart limit.')
-            details += f'Automatic restarts: {state.get("NRestarts") or "unknown"}\n'
-            recovery = f'After fixing the cause, run: systemctl reset-failed {unit} && systemctl start {unit}'
         else:
             subject, summary = f'{unit} failed', f'{unit} failed.'
         # The app's units log to its journal namespace; '+' adds the main journal's lines, such as systemd's.
