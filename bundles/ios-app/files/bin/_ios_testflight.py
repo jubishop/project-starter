@@ -16,7 +16,7 @@ import _ios_release as rel  # noqa: E402
 log = rel.log
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 RETRY = ("Run bin/testflight again from its commit to retry, or, once main has moved past it, bin/testflight "
-         "--distribute-only to distribute it without listing its commits.")
+         "--distribute-only to distribute it; the next release then lists its commits on Sentry.")
 DESCRIPTION = """\
 Release the next TestFlight build of the app from a clean origin/main to the TestFlight group that the
 testflightGroup setting names, submitting it for Beta App Review when the group is external:
@@ -30,9 +30,9 @@ testflightGroup setting names, submitting it for Beta App Review when the group 
    version instead.
 4. It archives, uploads the debug files to Sentry and confirms that Sentry has DWARF files for the app and its
    extensions, and uploads the build.
-5. It tags the commit <tagPrefix><version>b<build> with the notes, lists the commits since the previous tag on
-   the Sentry release, pushes the tag, creates its GitHub release, waits for processing, sets What to Test, and
-   adds the build to the group.
+5. It tags the commit <tagPrefix><version>b<build> with the notes, lists the build's commits on its Sentry
+   release, from after the newest earlier tag whose release lists commits, pushes the tag, creates its GitHub
+   release, waits for processing, sets What to Test, and adds the build to the group.
 
 Running it again on a tagged commit resumes that build's Sentry commits and distribution, without another
 upload. The tester options change or list the group's testers without a release, and may repeat; adding someone
@@ -52,7 +52,8 @@ def arguments(prog, argv):
     parser.add_argument("--notes", metavar="TEXT", help="use TEXT as What to Test instead of drafting it")
     parser.add_argument("--distribute-only", action="store_true",
                         help="skip the build; retry the newest TestFlight tag's push, GitHub release, processing "
-                             "wait, notes, group, and Beta App Review submission")
+                             "wait, notes, group, and Beta App Review submission, but not its Sentry commits; the "
+                             "next release lists any that the tag's Sentry release lacks")
     parser.add_argument("--add-tester", action="append", default=[], metavar="EMAIL",
                         help="add EMAIL to the group; TestFlight emails them an invitation")
     parser.add_argument("--remove-tester", action="append", default=[], metavar="EMAIL",

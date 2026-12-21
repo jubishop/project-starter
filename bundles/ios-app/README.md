@@ -204,10 +204,14 @@ They share these rules:
   file for the app's binary and each extension's.
 - After an upload, the commit is tagged with the notes, the tag is pushed
   with a GitHub release, and the Sentry release `<bundleId>@<version>+<build>`,
-  the name AppTelemetry reports, lists the commits since the previous tag.
-  An upload receipt in the clone's Git directory lets a retry tag and finish
-  an upload a failure left untagged, so no retry uploads again, and one lock
-  there lets one release command run at a time.
+  the name AppTelemetry reports, lists the commits since the newest earlier
+  tag whose release lists commits, or since the previous tag when none does.
+  So a build whose listing failed, then distributed with
+  `bin/testflight --distribute-only` or left for a fresh build, has its
+  commits on the next release. An upload receipt in the clone's Git
+  directory lets a retry tag and finish an upload a failure left untagged,
+  so no retry uploads again, and one lock there lets one release command run
+  at a time.
 - With `buildSecrets`, the archive gets the file's `NAME=value` lines as
   build settings through an xcconfig that lives under `.build/` only for the
   archive. The file must sit outside the repository or be ignored and

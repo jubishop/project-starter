@@ -56,7 +56,10 @@ ISSUES_QUERY = """query($owner: String!, $name: String!, $endCursor: String) {
 
 
 class Failure(RuntimeError):
-    """A failure that a command reports in one line before it exits 1."""
+    """A failure that a command reports in one line before it exits 1. A failed sentry CLI command keeps what it
+    printed in output, out of the message."""
+
+    output = b""
 
 
 @dataclass(frozen=True)
@@ -133,7 +136,10 @@ def sentry(*args, raw=False):
         raise Failure("sentry " + " ".join(args[:2]) + " failed: " + str(error)) from None
     if result.returncode:
         lines = result.stderr.decode(errors="replace").strip().splitlines()
-        raise Failure("sentry " + " ".join(args[:2]) + " failed" + (": " + oneline(lines[-1], 300) if lines else ""))
+        failure = Failure("sentry " + " ".join(args[:2]) + " failed"
+                          + (": " + oneline(lines[-1], 300) if lines else ""))
+        failure.output = result.stdout
+        raise failure
     return result.stdout if raw else result.stdout.decode()
 
 
@@ -187,10 +193,26 @@ def payload(response, kind):
     return body
 
 
-def api(endpoint, kind):
-    """Return a sentry api response's validated body; a failure names the endpoint, never the response."""
+def not_found(output):
+    """Whether sentry api --json printed Sentry's 404."""
     try:
-        return payload(sentry_json("api", endpoint, "--json"), kind)
+        response = json.loads(output)
+    except ValueError:
+        return False
+    return isinstance(response, dict) and response.get("status") == 404
+
+
+def api(endpoint, kind, missing=False):
+    """Return a sentry api response's validated body; a failure names the endpoint, never the response. With missing,
+    a 404 returns None instead; the CLI exits nonzero for one, after printing the response."""
+    try:
+        response = sentry_json("api", endpoint, "--json")
+    except Failure as error:
+        if missing and not_found(error.output):
+            return None
+        raise
+    try:
+        return payload(response, kind)
     except ValueError as error:
         raise Failure(endpoint + ": " + str(error)) from None
 

@@ -3,6 +3,42 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.21.4 — 2026-12-20
+
+### Synced
+
+- The `ios-app` bundle's release commands list a build's commits on its
+  Sentry release from after the newest earlier tag whose release lists
+  commits, rather than always the previous tag
+  ([issue #148](https://github.com/jubishop/project-starter/issues/148)).
+  Before, a build whose listing failed, then distributed with
+  `bin/testflight --distribute-only` or left for a fresh build from a newer
+  `main`, left its commits on no release, so an issue resolved in one of
+  them never regressed. When no earlier release lists commits, as when the
+  app's releases predate its Sentry setup, the listing starts after the
+  previous tag as before. `bin/testflight`'s retry advice and
+  `--distribute-only`'s help say the next release lists the skipped
+  commits, and `--distribute-only` still makes no Sentry request. The
+  bundle's `_sentry.api` takes `missing=True` to return `None` for a 404.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Of the
+synced files, only the bundle's changed, and they reach only an adopter that
+enables it, so no adopter's imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.21.3's bundle, the new
+release tests failed: the build after a skipped listing listed only the
+commits since the skipped build's tag. The real `sentry` CLI 4.8.0 exits
+nonzero for a missing release while printing its 404 response, which
+`_sentry.api` with `missing=True` read as `None`, and Sentry's release
+endpoint returned `commitCount` for a percent-encoded release name.
+
 ## 4.21.3 — 2026-12-17
 
 ### Synced

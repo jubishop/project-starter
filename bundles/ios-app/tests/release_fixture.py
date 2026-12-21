@@ -43,7 +43,7 @@ with open(os.environ["FAKE_EVENTS"], "a") as stream:
 sys.exit(int(os.environ.get("FAKE_GATE_STATUS", "0")))
 '''
 FAKES = r'''
-import json, os, plistlib, re, subprocess, sys, urllib.request, uuid
+import json, os, plistlib, re, subprocess, sys, urllib.parse, urllib.request, uuid
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 event = {"tool": tool, "args": args}
@@ -119,6 +119,22 @@ if tool == "sentry":
                                                     if path.is_file() and not path.suffix)
             save("SENTRY_STATE", found)
         finish()
+    if args[0] == "api" and "/releases/" in args[1]:
+        # Like the real CLI, a request that Sentry answers with an error prints the response and exits nonzero.
+        version = urllib.parse.unquote(args[1].rstrip("/").rpartition("/")[2])
+        event["release"] = version
+        if found.get("release_api_fail"):
+            found["release_api_fail"] -= 1
+            save("SENTRY_STATE", found)
+            print(json.dumps({"status": 502, "statusText": "Bad Gateway", "body": {"detail": "Bad Gateway"}}))
+            finish(60)
+        if version not in found.get("releases", {}):
+            print(json.dumps({"status": 404, "statusText": "Not Found",
+                              "body": {"detail": "The requested resource does not exist"}}))
+            finish(60)
+        body = {"version": version, "commitCount": len(found["releases"][version])}
+        print(json.dumps({"status": 200, "statusText": "OK", "body": body}))
+        finish()
     if args[0] == "api":
         wanted = args[1].rpartition("=")[2]
         body = [{"debugId": wanted, "data": {"type": "dbg", "features": ["debug", "symtab"]}}] \
@@ -127,6 +143,21 @@ if tool == "sentry":
         finish()
     if args[0] == "release":
         event["head"] = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        version = args[2].partition("/")[2]
+        releases = found.setdefault("releases", {})
+        if args[1] == "set-commits":
+            if found.get("fail_commits"):
+                found["fail_commits"] -= 1
+                save("SENTRY_STATE", found)
+                print("error: Could not reach Sentry", file=sys.stderr)
+                finish(1)
+            # set-commits replaces the release's commits with the range --from reads, or else recent history.
+            revisions = [f"{option('--from')}..HEAD"] if "--from" in args else ["--max-count=20", "HEAD"]
+            releases[version] = subprocess.run(["git", "rev-list", *revisions], capture_output=True, text=True,
+                                               check=True).stdout.split()
+        else:
+            releases.setdefault(version, [])
+        save("SENTRY_STATE", found)
         finish()
 if tool == "gh":
     found = state("GH_STATE")
@@ -276,6 +307,11 @@ class Fixture(unittest.TestCase):
     def gh_state(self):
         path = self.base / "gh.json"
         return json.loads(path.read_text()) if path.exists() else {}
+
+    def sentry_releases(self):
+        """Each Sentry release the fake holds, mapped to the commits it lists."""
+        path = self.base / "sentry.json"
+        return json.loads(path.read_text()).get("releases", {}) if path.exists() else {}
 
     def write_state(self, name, value):
         (self.base / name).write_text(json.dumps(value))

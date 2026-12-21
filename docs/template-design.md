@@ -1636,6 +1636,18 @@ their settings; these choices shaped them:
   out a moment's 429 or 5xx in long waits; changes are never repeated.
 - The commands release only from `main`, the default branch every app
   uses, and the release gate runs once per commit in a run.
+- A build's Sentry release lists the commits since the newest earlier tag
+  whose release lists commits, judged by Sentry's `commitCount` rather than
+  the release's existence, since Sentry creates a release on its first
+  event. Sentry keeps an issue resolved in a commit from regressing until a
+  release lists that commit, so a build whose listing failed, then
+  distributed with `bin/testflight --distribute-only` or left for a fresh
+  build, would otherwise leave its commits on no release.
+  `--distribute-only` stays free of Sentry, so it still works when Sentry is
+  what failed, and the skipped commits count from the next release rather
+  than their own. The ship-issues coordinator decided this from that
+  evidence on 2026-12-20
+  ([issue #148](https://github.com/jubishop/project-starter/issues/148)).
 
 ### ios-app MetricKit summarizer — 2026-12-16
 

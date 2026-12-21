@@ -74,11 +74,13 @@ class Release(Fixture):
         self.assertEqual(upload["path"], "/usr/bin")
         self.assertTrue((folder / "archive.log").is_file())
         self.assertFalse((folder / "DerivedData").exists())
-        # Sentry got the debug files before the upload, and the release lists the commits since the previous tag.
+        # Sentry got the debug files before the upload. No earlier tag's Sentry release lists commits, as when the
+        # app's earlier releases predate its Sentry setup, so the release lists the commits since the previous tag.
         [debug_files] = self.calls("sentry", "debug-files", "upload")
         self.assertEqual(debug_files["env"], {"SENTRY_ORG": "example-org", "SENTRY_PROJECT": "app-ios",
                                               "SENTRY_NO_CACHE": "1"})
-        self.assertEqual(len(self.calls("sentry", "api")), 2)
+        self.assertEqual([event.get("release") for event in self.calls("sentry", "api")],
+                         [None, None, "com.example.App@1.0+9", "com.example.App@0.9.1+8"])
         create, commits = self.calls("sentry", "release")
         self.assertEqual(create["args"], ["release", "create", "example-org/com.example.App@1.0.1+10", "--project",
                                           "app-ios"])
@@ -140,6 +142,50 @@ class Release(Fixture):
         self.assertEqual(build["localizations"], {"en-US": "Search, now faster."})
         self.assertEqual(build["external"], "WAITING_FOR_BETA_REVIEW")
         self.assertEqual(len(self.archives()), 1)
+
+    def fail_a_listing(self, failure):
+        """Release build 10 after v1.0b9, whose Sentry release lists its commits, with the Sentry failure that
+        failure names stopping build 10's listing, then move main past build 10; return the failed run."""
+        self.asc.groups[self.group]["isInternalGroup"] = True
+        self.write_state("sentry.json", {failure: 1, "releases": {
+            "com.example.App@1.0+9": self.git("rev-list", "v0.9.1b8..v1.0b9").split()}})
+        result = self.run_command("bin/testflight", "--notes", "Search.", code=1)
+        self.assertIn("v1.0.1b10 is uploaded and tagged.", result.stderr)
+        self.commit("🐛 fix(ios): Keep the search text", {"ios/App/App.swift": "struct App { let text = 1 }\n"})
+        return result
+
+    def assert_next_release_lists_the_skipped_commits(self):
+        """Release build 11, and require its Sentry release to list build 10's commits with its own, so that every
+        commit since the oldest tag is on some release."""
+        result = self.run_command("bin/testflight", "--notes", "Keeps your search.")
+        self.assertEqual(self.calls("sentry", "release", "set-commits")[-1]["args"],
+                         ["release", "set-commits", "example-org/com.example.App@1.0.1+11", "--from", "v1.0b9"])
+        listed = {commit for commits in self.sentry_releases().values() for commit in commits}
+        self.assertEqual(set(self.git("rev-list", "v0.9.1b8..HEAD").split()) - listed, set())
+        self.assertIn("==> Sentry release com.example.App@1.0.1+10 lists no commits", result.stdout)
+
+    def test_the_next_release_lists_the_commits_of_a_build_distributed_without_them(self):
+        # Sentry created build 10's release before set-commits failed, so the release exists without commits.
+        failed = self.fail_a_listing("fail_commits")
+        self.assertEqual(self.sentry_releases()["com.example.App@1.0.1+10"], [])
+        calls = len(self.events("sentry"))
+        result = self.run_command("bin/testflight", "--distribute-only")
+        self.assertIn("==> Distributing v1.0.1b10", result.stdout)
+        self.assertIn("build-10", self.asc.groups[self.group]["builds"])
+        # The retry leaves Sentry alone, so it works while Sentry is what failed.
+        self.assertEqual(len(self.events("sentry")), calls)
+        self.assert_next_release_lists_the_skipped_commits()
+        self.assertIn("v1.0.1b10 is uploaded and tagged. Run bin/testflight again from its commit to retry, or, once "
+                      "main has moved past it, bin/testflight --distribute-only to distribute it; the next release "
+                      "then lists its commits on Sentry.", failed.stderr)
+
+    def test_a_fresh_build_lists_the_commits_of_one_left_without_them(self):
+        # Reading v1.0b9's Sentry release failed, so build 10's release was never created.
+        result = self.fail_a_listing("release_api_fail")
+        self.assertIn("error: sentry api organizations/example-org/releases/com.example.App%401.0%2B9/ failed\n"
+                      "v1.0.1b10 is uploaded and tagged.", result.stderr)
+        self.assertNotIn("com.example.App@1.0.1+10", self.sentry_releases())
+        self.assert_next_release_lists_the_skipped_commits()
 
     def prepare_testflight_build(self, state):
         """Commit 1.0.1, tag it as build 10 in state for the group, and commit an app change after it."""

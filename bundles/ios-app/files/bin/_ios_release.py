@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import quote
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -666,17 +667,32 @@ def sentry_release(found, tag):
     return f"{found.bundle_id}@{tag.version}+{tag.build}"
 
 
+def release_has_commits(found, tag):
+    """Whether the tag's Sentry release lists commits. Sentry creates a release on its first event, so one can exist
+    without them."""
+    release = _sentry.api(f"organizations/{found.sentry_org}/releases/{quote(sentry_release(found, tag), safe='')}/",
+                          "object", missing=True)
+    return release is not None and type(release.get("commitCount")) is int and release["commitCount"] > 0
+
+
 def list_commits(found, tag, tags, retry):
-    """List the commits since the previous release tag on the tag's Sentry release, the release name the app
-    reports, so that an issue resolved in a commit regresses only in builds that contain it. Sentry reads the range
-    up to HEAD, which is the tag's commit."""
-    previous = [earlier for earlier in tags if earlier.build < tag.build][-1:]
+    """List the tag's commits on its Sentry release, the release name the app reports, so that an issue resolved in a
+    commit regresses only in builds that contain it. They start after the newest earlier tag whose release lists
+    commits, so this release also lists those of a build whose listing failed, such as one then distributed with
+    bin/testflight --distribute-only or left for a fresh build; when no earlier release lists any, they start after
+    the previous tag. Sentry reads the range up to HEAD, which is the tag's commit."""
+    earlier = [each for each in tags if each.build < tag.build]
+    start = earlier[-1] if earlier else None
     name = f"{found.sentry_org}/{sentry_release(found, tag)}"
-    log(f"==> Listing {'the commits since ' + previous[0].name if previous else 'the recent commits'} on Sentry "
-        f"release {sentry_release(found, tag)}")
     try:
+        if start and not release_has_commits(found, start):
+            log(f"==> Sentry release {sentry_release(found, start)} lists no commits; looking for the newest earlier "
+                "release that does")
+            start = next((each for each in reversed(earlier[:-1]) if release_has_commits(found, each)), start)
+        log(f"==> Listing {'the commits since ' + start.name if start else 'the recent commits'} on Sentry release "
+            f"{sentry_release(found, tag)}")
         _sentry.sentry("release", "create", name, "--project", found.sentry_project)
-        _sentry.sentry("release", "set-commits", name, *(["--from", previous[0].name] if previous else ["--local"]))
+        _sentry.sentry("release", "set-commits", name, *(["--from", start.name] if start else ["--local"]))
     except _sentry.Failure as error:
         raise asc.Failure(f"{error}\n{tag.name} is uploaded and tagged. {retry}") from None
 
