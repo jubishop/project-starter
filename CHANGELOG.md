@@ -3,6 +3,39 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.21.5 — 2026-12-21
+
+### Synced
+
+- The `ios-app` bundle's `analyze-sentry-issue` and `analyze-sentry-feedback`
+  skills read less context, carrying trims from Screenr's copies
+  ([issue #150](https://github.com/jubishop/project-starter/issues/150),
+  [issue #149](https://github.com/jubishop/project-starter/issues/149)).
+  Step 1 of each asks `sentry issue view` with `--fields` for only the
+  fields it reads, rather than the full issue with its latest event and
+  trace context, which ran to about 85,000 tokens for one of Screenr's
+  issues; Step 3's fetch helpers still save the full view.
+  `analyze-sentry-feedback` reads the helpers' README only when a helper's
+  output or failure needs explaining, as `analyze-sentry-issue` already
+  did, and `analyze-sentry-issue`'s Step 4 no longer restates
+  `track-sentry-findings`' definition of a stale build. Both descriptions,
+  which every session's skill listing carries, are shorter and name the
+  same triggers.
+
+### Manual follow-up
+
+None for any current adopter, since none enables `ios-app`, so every one
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Only
+Markdown pages under a bundle's `files/` changed, so no adopter's imports of
+managed modules or tests that run managed scripts need rechecking.
+
+### Verified
+
+The `ios-app` suite's install tests passed on macOS 27.0.1 with Python
+3.15.3, installing both skills into a fixture adopter whose skill checks
+accept them. The real `sentry` CLI 4.9.0, given an `<org>/` reference,
+returned only the seven Step 1 fields, in 298 bytes.
+
 ## 4.21.4 — 2026-12-20
 
 ### Synced

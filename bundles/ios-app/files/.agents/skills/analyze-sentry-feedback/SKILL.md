@@ -1,12 +1,11 @@
 ---
 name: analyze-sentry-feedback
 description: >-
-  Diagnose one feedback item that someone sent from this app to Sentry, and
-  record sanitized findings in its GitHub tracking issue through closeout.
-  Use when the user gives a Sentry feedback URL, a slug such as
-  <project>:<id>, or a numeric feedback ID, or asks to investigate feedback
-  from Sentry; with no reference, it lists the unresolved feedback to pick
-  from. Also use when fix-issue meets this skill's prerequisite marker.
+  Diagnose one Sentry feedback item sent from this app and record sanitized
+  findings in its GitHub tracking issue through closeout. Use for a Sentry
+  feedback URL, a <project>:<id> slug, or a numeric ID; to investigate
+  feedback, listing unresolved items when given none; or when fix-issue meets
+  its prerequisite marker.
 disable-model-invocation: false
 argument-hint: "[feedback-url|project:id|id] [notes]"
 ---
@@ -43,8 +42,9 @@ the completion signal.
 
 ## Helpers
 
-Run the helpers in `.agents/scripts/sentry-cli/` from the repository root;
-their [contracts](../../scripts/sentry-cli/README.md) describe each output.
+Run the helpers in `.agents/scripts/sentry-cli/` from the repository root.
+Read their [contracts](../../scripts/sentry-cli/README.md) only when a
+helper's output or failure needs explaining.
 
 ## Step 0: No reference given? List unresolved feedback
 
@@ -58,10 +58,11 @@ stop.
 
 Read the numeric ID, after the colon in a slug or a feedback URL's
 `feedbackSlug=` value, with
-`sentry issue view <org>/<numeric-id> --fresh --json`. Stop unless its
-project is one of `sentryProjects` and its `issueCategory` is `feedback`; an
-error issue belongs to `analyze-sentry-issue`. Tell the user the slug and
-short ID in one line before fetching evidence, and echo any notes.
+`sentry issue view <org>/<numeric-id> --fresh --json --fields id,shortId,project,issueCategory,permalink,status,substatus`.
+Stop unless its project is one of `sentryProjects` and its `issueCategory` is
+`feedback`; an error issue belongs to `analyze-sentry-issue`. Tell the user
+the slug and short ID in one line before fetching evidence, and echo any
+notes.
 
 If Sentry cannot find the feedback, look for an `issue.delete` entry naming
 its numeric ID with

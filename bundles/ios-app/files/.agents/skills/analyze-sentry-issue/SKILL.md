@@ -1,12 +1,11 @@
 ---
 name: analyze-sentry-issue
 description: >-
-  Diagnose one Sentry error issue from this app's Sentry projects and record
-  sanitized findings in its GitHub tracking issue through closeout. Use when
-  the user gives a Sentry issue URL, a short ID, or a numeric issue ID, or
-  asks what caused a Sentry error and how to address it; with no reference,
-  it lists the unresolved error issues to pick from. Also use when fix-issue
-  meets this skill's prerequisite marker.
+  Diagnose one of this app's Sentry error issues and record sanitized findings
+  in its GitHub tracking issue through closeout. Use for a Sentry issue URL, a
+  short ID, or a numeric ID; to find what caused a Sentry error, listing
+  unresolved issues when given none; or when fix-issue meets its prerequisite
+  marker.
 disable-model-invocation: false
 argument-hint: "[issue-url|short-id|id] [notes]"
 ---
@@ -58,9 +57,10 @@ the pick as triage notes. If nothing is unresolved, say so and stop.
 ## Step 1: Resolve the reference
 
 Resolve the URL or ID to the numeric ID, short ID, project, permalink, status,
-and substatus with `sentry issue view <org>/<reference> --fresh --json`. Stop
-unless the project is one of `sentryProjects`. Tell the user the short ID and
-numeric ID in one line before fetching evidence, and echo any notes.
+and substatus with
+`sentry issue view <org>/<reference> --fresh --json --fields id,shortId,project,issueCategory,permalink,status,substatus`.
+Stop unless the project is one of `sentryProjects`. Tell the user the short ID
+and numeric ID in one line before fetching evidence, and echo any notes.
 
 If Sentry cannot find the issue, look for an `issue.delete` entry naming its
 numeric ID with
@@ -128,8 +128,7 @@ For a recurrence, or a failure that resembles a known fix, find each event's
 build commit, from its commit tag or as `docs/sentry-triage.md` maps a
 release to one, and test it against the earlier fix with
 `git merge-base --is-ancestor <fix-commit> <build-commit>`, stating each
-result. Events only from builds that predate the fix are a stale build, not a
-new defect; an event from a build that contains the fix means the fix is
+result: an event from a build that contains the fix means the fix is
 incomplete.
 
 ## Step 5: Synthesize
