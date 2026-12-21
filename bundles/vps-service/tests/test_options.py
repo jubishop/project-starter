@@ -123,6 +123,14 @@ class OptionTests(Fixture):
         self.assertIn(f'DEPLOY SUCCEEDED: {revision}', result.stdout)
         return app, revision
 
+    def release_kit(self, app, revision, fault=None):
+        """Install a revision's kit and deploy its release, which has the fault, such as misrendered pages."""
+        app.install_kit(revision)
+        app.build_release(revision)
+        self.update_systemd(**({fault: [revision]} if fault else {}))
+        self.clear_calls()
+        return app.deploy(revision, check=False)
+
     def installed(self, name):
         return (self.host / 'etc/systemd/system' / name).read_text()
 
@@ -189,26 +197,18 @@ class OptionTests(Fixture):
             self.assertIn('The daily check found a problem. Its journal names it.\n', email['text'])
             self.assertIn(f'rerun it: systemctl start {SERVICE}-daily-check.service', email['text'])
 
-        def release(message, fault=None):
-            revision = app.git('rev-parse', 'HEAD')
-            app.install_kit(revision)
-            app.build_release(revision)
-            self.update_systemd(**({fault: [revision]} if fault else {}))
-            self.clear_calls()
-            return revision, app.deploy(revision, check=False)
-
         with self.subTest('a rollback restores the units and leaves the server running'):
             app.commit('Change the server', f'ops/host/{SERVICE}-db.service',
                        DATABASE.replace('Type=notify', 'Type=notify\nTimeoutStopSec=120'))
             (app.adopter / f'ops/host/{SERVICE}-daily-check.timer').unlink()
-            _, result = release(app.commit('Drop the check\'s timer'), 'misrendered')
+            result = self.release_kit(app, app.commit('Drop the check\'s timer'), 'misrendered')
             self.assertIn(f'Rolled back to releases/{first}', result.stdout)
             self.assertNotIn('TimeoutStopSec', self.installed(f'{SERVICE}-db.service'))
             self.assertEqual(self.installed(f'{SERVICE}-daily-check.timer').partition('\n')[2], TIMER)
             self.assertNotIn(f'{SERVICE}-db.service', self.restarted())
         with self.subTest('a healthy release installs the change and removes the dropped timer'):
-            revision, result = release(app.commit('Change the app'))
-            self.assertIn(f'DEPLOY SUCCEEDED: {revision}', result.stdout)
+            revision = app.commit('Change the app')
+            self.assertIn(f'DEPLOY SUCCEEDED: {revision}', self.release_kit(app, revision).stdout)
             self.assertIn('TimeoutStopSec=120\n', self.installed(f'{SERVICE}-db.service'))
             self.assertFalse((self.host / f'etc/systemd/system/{SERVICE}-daily-check.timer').exists())
             self.assertEqual(self.restarted(), {f'{SERVICE}-web.service', f'{SERVICE}-worker.service',
@@ -227,6 +227,43 @@ class OptionTests(Fixture):
         result = app.deploy(revision, check=False)
         self.assertIn(f'Rolled back to releases/{first}', result.stdout)
         self.assertEqual(self.restarted(), {f'{SERVICE}-web.service', f'{SERVICE}-worker.service'})
+
+    def test_a_rollback_puts_back_a_unit_that_the_release_took_out_of_the_sandbox(self):
+        app, first = self.deployed_app()
+        check = f'{SERVICE}-daily-check.service'
+        isolation = self.isolation(check)
+        revision = app.commit('Run the check unsandboxed', f'ops/host/{check}',
+                              CHECK.replace('# vps-service: sandbox\n', ''))
+        self.assertIn(f'Rolled back to releases/{first}', self.release_kit(app, revision, 'misrendered').stdout)
+        # The restored unit asserts its drop-in, so it couldn't start without one, though the newer kit's needs none.
+        self.assertIn(f'AssertPathExists=/run/systemd/generator/{check}.d/50-isolation.conf\n', self.installed(check))
+        self.assertEqual(self.isolation(check), isolation)
+        revision = app.commit('Change the app')
+        self.assertIn(f'DEPLOY SUCCEEDED: {revision}', self.release_kit(app, revision).stdout)
+        self.assertIsNone(self.isolation(check))
+
+    def test_a_rollback_starts_a_running_service_that_the_release_dropped(self):
+        watcher = f'{SERVICE}-watcher.service'
+        app = self.configured({**HOST_FILES, watcher: DATABASE})
+        app.install_kit()
+        (self.host / f'etc/{SERVICE}/backup.env').write_text(BACKUP_ENVIRONMENT)
+        first, _ = app.release_and_deploy()
+        self.set_active(watcher)
+        (app.adopter / 'ops/host' / watcher).unlink()
+        result = self.release_kit(app, app.commit('Drop the watcher'), 'misrendered')
+        self.assertIn(watcher, self.restarted())
+        self.assertTrue(self.systemd()['units'][watcher]['active'])
+        self.assertIn(f'Rolled back to releases/{first}', result.stdout)
+
+    def test_a_backup_unit_of_the_apps_own_runs_before_each_deployment(self):
+        backup = f'{SERVICE}-backup.service'
+        unit = f'[Service]\nType=oneshot\nExecStart=/usr/bin/python3 -I /usr/local/lib/{SERVICE}-deploy/check.py\n'
+        app = self.configured({**HOST_FILES, backup: unit, 'check.py': ''}, backup=False)
+        app.install_kit()
+        app.release_and_deploy()
+        self.clear_calls()
+        app.release_and_deploy('Change the app')
+        self.assertIn(['systemctl', 'start', backup], self.calls('systemctl'))
 
     def test_health_checks_read_the_pages_on_the_host_and_in_public(self):
         app, first = self.deployed_app()
