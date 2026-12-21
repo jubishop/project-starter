@@ -3,6 +3,51 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.24.0 — 2026-12-21
+
+### Synced
+
+- The `vps-service` bundle's `bin/deployment-decision` treats a commit that
+  changes only Markdown outside the deploy kit as needing no deployment, with
+  or without the skip trailers
+  ([issue #152](https://github.com/jubishop/project-starter/issues/152)).
+  The check workflow ignores a push of only Markdown, so those commits
+  usually carry no trailers, and before, each made the next push deploy even
+  when that push's own commit had them. The rule covers the pushed commit
+  too. Markdown in the deploy kit's paths, such as a file in `ops/host/`,
+  still deploys, as do a file renamed from another type, a merge commit
+  without the trailers, and a commit whose files Git can't list. The adopter
+  page says that the rule assumes the release holds none of the repository's
+  Markdown, and the
+  [engineering policy](starter/docs/foundation/engineering-policy.md#deployment-decisions)
+  names it. An adopter that doesn't enable `vps-service` receives only the
+  policy's text.
+
+### Manual follow-up
+
+For an adopter that enables `vps-service`, which only Groceries does: record
+its deploy-skip trailers as
+[`syncCommitTrailers`](docs/releases.md#sync-commit-trailers) if it records
+none, and end this sync's commit with them. The commit isn't Markdown-only, so
+without the trailers the next push would deploy, though nothing this release
+changes runs in production. A sync from before 4.23.0 also changes the deploy
+kit, so it takes that release's follow-up, through the pull request, instead.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the policy and the bundle's changed, `bin/_vps_service.py` among them,
+and Groceries has no file of its own that imports or names a managed module,
+so no adopter's imports or script tests can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.23.0's bundle, the new tests
+failed: a push deployed for an earlier Markdown-only commit without trailers,
+and for its own. Without the deploy kit's exception, the test of Markdown in
+`ops/host/` failed too: the push skipped.
+
 ## 4.23.0 — 2026-12-21
 
 ### Synced
