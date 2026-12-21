@@ -241,19 +241,39 @@ class OptionTests(Fixture):
         revision = app.commit('Change the app')
         self.assertIn(f'DEPLOY SUCCEEDED: {revision}', self.release_kit(app, revision).stdout)
         self.assertIsNone(self.isolation(check))
+        with self.subTest('and a rollback of the release that puts it back leaves it with no isolation'):
+            broken = app.commit('Sandbox the check', f'ops/host/{check}', CHECK)
+            self.assertIn(f'Rolled back to releases/{revision}', self.release_kit(app, broken, 'misrendered').stdout)
+            self.assertNotIn('AssertPathExists', self.installed(check))
+            self.assertIsNone(self.isolation(check))
 
-    def test_a_rollback_starts_a_running_service_that_the_release_dropped(self):
+    def app_with_a_watcher(self):
+        """Return a deployed app with a running service of its own in ops/host/, its first release, and the unit."""
         watcher = f'{SERVICE}-watcher.service'
         app = self.configured({**HOST_FILES, watcher: DATABASE})
         app.install_kit()
         (self.host / f'etc/{SERVICE}/backup.env').write_text(BACKUP_ENVIRONMENT)
         first, _ = app.release_and_deploy()
         self.set_active(watcher)
+        return app, first, watcher
+
+    def test_a_rollback_starts_a_running_service_that_the_release_dropped(self):
+        app, first, watcher = self.app_with_a_watcher()
         (app.adopter / 'ops/host' / watcher).unlink()
         result = self.release_kit(app, app.commit('Drop the watcher'), 'misrendered')
         self.assertIn(watcher, self.restarted())
         self.assertTrue(self.systemd()['units'][watcher]['active'])
         self.assertIn(f'Rolled back to releases/{first}', result.stdout)
+
+    def test_a_rollback_restarts_a_running_service_that_the_release_moved_to_the_settings(self):
+        app, first, watcher = self.app_with_a_watcher()
+        (app.adopter / 'ops/host' / watcher).unlink()
+        revision = app.configure(caddy=False, **{**OPTIONS, 'units': {**OPTIONS['units'], 'watcher': WORKER}})
+        self.assertIn(f'Rolled back to releases/{first}', self.release_kit(app, revision, 'misrendered').stdout)
+        self.assertEqual(self.installed(watcher).partition('\n')[2], DATABASE)
+        # It ran the failed release, so it must start again with its own unit.
+        self.assertEqual([call[1] for call in self.calls('systemctl') if watcher in call
+                          and call[1] in ('restart', 'stop', 'start')], ['restart', 'stop', 'start'])
 
     def test_a_backup_unit_of_the_apps_own_runs_before_each_deployment(self):
         backup = f'{SERVICE}-backup.service'
@@ -264,6 +284,13 @@ class OptionTests(Fixture):
         self.clear_calls()
         app.release_and_deploy('Change the app')
         self.assertIn(['systemctl', 'start', backup], self.calls('systemctl'))
+        with self.subTest('until a release drops it, whose kit no longer has the script it runs'):
+            for name in (backup, 'check.py'):
+                (app.adopter / 'ops/host' / name).unlink()
+            revision = app.commit('Drop the backup')
+            self.assertIn(f'DEPLOY SUCCEEDED: {revision}', self.release_kit(app, revision).stdout)
+            self.assertNotIn(['systemctl', 'start', backup], self.calls('systemctl'))
+            self.assertFalse((self.host / 'etc/systemd/system' / backup).exists())
 
     def test_health_checks_read_the_pages_on_the_host_and_in_public(self):
         app, first = self.deployed_app()

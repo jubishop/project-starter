@@ -153,13 +153,16 @@ no subfolders, is installed beside the kit's scripts in
   installs a changed one, enables a new one that has an `[Install]` section,
   starting a new timer at once, stops and removes one that `ops/host/` no
   longer has, and restores them all when it rolls back, starting again a
-  removed service that was running. It never restarts them, so a changed
-  service applies when it next starts.
+  running service that the release removed or moved to the settings. It never
+  restarts them, so a changed service applies when it next starts.
 - Every other file is one those units use, such as
-  `ExecStart=/usr/bin/python3 -I /usr/local/lib/SERVICE-deploy/check.py`. A
-  Python script that imports another beside it must set
-  `sys.dont_write_bytecode` first: a `__pycache__` in the kit makes
-  deployments refuse it.
+  `ExecStart=/usr/bin/python3 -I /usr/local/lib/SERVICE-deploy/check.py`.
+  Installing the kit replaces these files before the deployment replaces the
+  units, and a rollback restores only the units. So when a unit stops using a
+  file, keep the file until the next release: the installed unit may still
+  run it, as a `SERVICE-backup.service` does before the deployment. A Python
+  script that imports another beside it must set `sys.dont_write_bytecode`
+  first: a `__pycache__` in the kit makes deployments refuse it.
 
 These units run with only the settings they hold. A comment line in
 `[Service]` that reads `# vps-service: sandbox` gives a unit the backup jobs'
@@ -361,8 +364,8 @@ lock:
 1. Rechecks the kit and archive, refuses when the hosted-apps list doesn't
    name the app, `/etc/SERVICE/backup.env` lacks a value that enabled
    backups read, or a service in `requires` isn't active, and runs
-   `SERVICE-backup.service` first when the app has one and a release is
-   active, stopping when it fails.
+   `SERVICE-backup.service` first when the app has one, the kit doesn't drop
+   it, and a release is active, stopping when it fails.
 2. Checks that `/etc/caddy/Caddyfile` has `ops/Caddyfile`'s sites, and any
    `postgresqlConf` the settings in `ops/host/postgresql.conf`, stopping with
    `HOST CONFIGURATION DRIFT` before changing anything when one doesn't.

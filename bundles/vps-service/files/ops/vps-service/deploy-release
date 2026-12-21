@@ -360,7 +360,12 @@ class Deployment:
                   f'journal with journalctl --namespace={self.settings["journal"]["namespace"]}.', file=sys.stderr)
             return kit.PRODUCTION_DOWN
         self.switch(previous)
+        # restore() removes a unit new to the failed release, and starts one that was the app's own service before the
+        # settings took its name, which would otherwise go on running that release.
+        taken = [name for name in self.units if name not in snapshot.units]
         try:
+            if taken:
+                self.systemctl('stop', *taken, check=False)
             self.restore(snapshot)
         except Exception as error:  # noqa: BLE001 - check whatever the previous release can still run.
             print(f'Could not restore the previous release\'s units: {error}', file=sys.stderr, flush=True)
@@ -418,11 +423,13 @@ class Deployment:
             print(f'Revision {revision} is already active; verifying health.', flush=True)
         elif current.exists() or current.is_symlink():
             backup = f'{host.service}-backup.service'
-            # A backup unit generated from the settings runs the kit's host-job, which backs up only what they name;
-            # when they turn backups off, this deployment removes the unit instead. The app's own unit, from its host
-            # files or installed by hand, still runs.
-            generated = not kit.generated_units(host).get(backup, kit.OWN_UNIT).startswith(kit.OWN_UNIT)
-            if self.loaded(backup) and (self.settings['backup'] or not generated):
+            # A backup unit that this kit no longer has can't run: its host-job backs up only what the settings name,
+            # and the script of the app's own unit left with it. This deployment removes the unit instead. One
+            # installed by hand still runs.
+            installed, kept = kit.generated_units(host).get(backup), True
+            if installed is not None:
+                kept = backup in self.rendered if installed.startswith(kit.OWN_UNIT) else self.settings['backup']
+            if self.loaded(backup) and kept:
                 # Back up before replacing a release, under the units the active release runs with.
                 if self.systemctl('start', backup, check=False).returncode:
                     raise ValueError(

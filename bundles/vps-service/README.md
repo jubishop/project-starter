@@ -65,8 +65,8 @@ once-per-crossing size warning
   a corrupt database quietly replaces good backups.
 - The jobs' units are generated beside the app's, so rollback, retirement,
   and isolation treat them alike, but only the app's own units restart and
-  face health checks, and a deployment that turns backups off skips the
-  backup it is about to remove.
+  face health checks, and a deployment that turns backups off, or drops the
+  app's own `SERVICE-backup.service`, skips the backup it is about to remove.
 
 ## Optional settings and host files
 

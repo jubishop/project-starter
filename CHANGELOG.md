@@ -59,10 +59,14 @@ first deployment, a backup, and a restore check passed; the database server
 never restarted and kept its files; and a first and a later deployment whose
 session check failed each rolled back to the previous release. There,
 `StateDirectory=` did give a directory's whole tree to the unit's user.
-That rehearsal came before the last fixes to host files, which only the
-suites above cover: a rollback keeps the isolation of a unit that the release
-took out of the sandbox and starts a running service that it dropped, and a
-deployment runs an app's own `SERVICE-backup.service` from `ops/host/` first.
+
+That rehearsal came before the last fixes to host files, which a second one,
+of a stub app on the same systemd, covered: a rollback gives a restored unit
+the isolation it had, and starts again a running service that the release
+dropped or moved to the settings; and a deployment runs an app's own
+`SERVICE-backup.service` from `ops/host/` first, unless it drops that unit.
+Neither sent a failure alert for an instance of an app's own template unit,
+which only the suites cover.
 
 ## 4.22.0 — 2026-12-21
 

@@ -295,6 +295,16 @@ class BackupTests(Fixture):
         self.assertIn(f'systemctl reset-failed {SERVICE}-web.service && systemctl start {SERVICE}-web.service',
                       email['text'])
         self.assertIn('not one of', self.start(f'{SERVICE}-alert@trading.service.service', succeeds=False))
+        with self.subTest("an instance of the app's own template alerts with the template's words"):
+            (self.host / f'usr/local/lib/{SERVICE}-deploy/{SERVICE}-sync@.service').write_text(
+                '[Service]\nType=oneshot\n\n[X-Alert]\nSubject=sync failed\nSummary=A sync failed.\n')
+            state = self.systemd()
+            state['units'][f'{SERVICE}-sync@photos.service'] = {'active': False, 'failed': True, 'restarts': 0,
+                                                                'since': 1}
+            self.save_systemd(state)
+            self.start(f'{SERVICE}-alert@{SERVICE}-sync@photos.service.service')
+            self.assertEqual(self.emails()[-1]['subject'], 'Groceries alert: sync failed')
+            self.assertIn(f'rerun it: systemctl start {SERVICE}-sync@photos.service', self.emails()[-1]['text'])
 
     def test_deployment_refuses_until_the_backup_settings_are_on_the_host(self):
         app = self.app()
