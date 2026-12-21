@@ -144,10 +144,12 @@ class Release(Fixture):
         self.assertEqual(len(self.archives()), 1)
 
     def fail_a_listing(self, failure):
-        """Release build 10 after v1.0b9, whose Sentry release lists its commits, with the Sentry failure that
-        failure names stopping build 10's listing, then move main past build 10; return the failed run."""
+        """Release build 10 after v0.9.1b8 and v1.0b9, whose Sentry releases both list their commits, so a listing
+        must start from the newest, with the Sentry failure that failure names stopping build 10's listing, then
+        move main past build 10; return the failed run."""
         self.asc.groups[self.group]["isInternalGroup"] = True
         self.write_state("sentry.json", {failure: 1, "releases": {
+            "com.example.App@0.9.1+8": self.git("rev-list", "v0.9.1b8").split(),
             "com.example.App@1.0+9": self.git("rev-list", "v0.9.1b8..v1.0b9").split()}})
         result = self.run_command("bin/testflight", "--notes", "Search.", code=1)
         self.assertIn("v1.0.1b10 is uploaded and tagged.", result.stderr)
@@ -168,6 +170,10 @@ class Release(Fixture):
         # Sentry created build 10's release before set-commits failed, so the release exists without commits.
         failed = self.fail_a_listing("fail_commits")
         self.assertEqual(self.sentry_releases()["com.example.App@1.0.1+10"], [])
+        # The previous tag's release lists commits, so build 10's listing started from it after one lookup.
+        self.assertEqual([event["release"] for event in self.calls("sentry", "api") if "release" in event],
+                         ["com.example.App@1.0+9"])
+        self.assertEqual(self.calls("sentry", "release", "set-commits")[-1]["args"][-2:], ["--from", "v1.0b9"])
         calls = len(self.events("sentry"))
         result = self.run_command("bin/testflight", "--distribute-only")
         self.assertIn("==> Distributing v1.0.1b10", result.stdout)
