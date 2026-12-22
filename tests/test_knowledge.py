@@ -1376,20 +1376,23 @@ fcntl.flock = flock
                 self.assertIn("checks.applicationEnvironment", result.stderr)
                 self.assertEqual(len(calls.read_text().splitlines()), 6)
 
-    def test_ctrl_c_leaves_application_checks_time_to_clean_up(self):
-        # As Python does by default, the application cleans up after SIGINT but not after SIGTERM, which would end it.
+    def test_a_stopped_check_waits_for_application_checks_to_clean_up(self):
+        # The application cleans up after only one signal; any other would end it, as SIGTERM does by default. Ctrl-C and
+        # a closed terminal reach the check's whole process group, and here each other signal reaches the check alone.
         events = self.base / "application events"
         application = self.repo / "bin/check-application"
         application.write_text("#!" + sys.executable + "\nimport os, signal, time\n"
                                "def note(text):\n"
                                "    with open(os.environ['APP_EVENTS'], 'a') as stream:\n"
                                "        stream.write(text + '\\n')\n"
-                               "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                               "def stop(number, frame):\n"
+                               "    signal.signal(number, signal.SIG_IGN)\n"
+                               "    raise KeyboardInterrupt\n"
+                               "signal.signal(getattr(signal, os.environ['APP_STOP']), stop)\n"
                                "try:\n"
                                "    note('started')\n"
                                "    time.sleep(60)\n"
                                "except KeyboardInterrupt:\n"
-                               "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
                                "    note('cleaning up')\n"
                                "    time.sleep(2)\n"
                                "    note('cleaned up')\n")
@@ -1403,28 +1406,38 @@ fcntl.flock = flock
                 self.assertLess(time.monotonic(), deadline, text)
                 time.sleep(0.02)
 
-        # The check would inherit a SIGINT this suite ignores, as in a shell's background job.
-        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
-        with subprocess.Popen(["bin/check", "--full"], cwd=self.repo, env=self.env | {"APP_EVENTS": str(events)},
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
-                              start_new_session=True) as process:
-            try:
-                # The terminal sends Ctrl-C to the whole process group, each time.
-                wait_for(process, "started")
-                os.killpg(process.pid, signal.SIGINT)
-                wait_for(process, "cleaning up")
-                os.killpg(process.pid, signal.SIGINT)
-                _, errors = process.communicate(timeout=HANG_GUARD)
-                self.assertEqual(events.read_text(), "started\ncleaning up\ncleaned up\n")
-                self.assertEqual(process.returncode, -signal.SIGINT, errors)
-                self.assertIn("Waiting for check-application to clean up.", errors)
-            finally:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
+        # The check would inherit a signal this suite ignores, SIGHUP under nohup or SIGINT in a shell's background job;
+        # it starts with the default for one handled here.
+        for number, handler in ((signal.SIGHUP, lambda *_: None), (signal.SIGINT, signal.default_int_handler)):
+            self.addCleanup(signal.signal, number, signal.signal(number, handler))
+        for sent, send, received, status in (("SIGINT", os.killpg, "SIGINT", -signal.SIGINT),
+                                             ("SIGTERM", os.kill, "SIGTERM", 128 + signal.SIGTERM),
+                                             ("SIGHUP", os.kill, "SIGTERM", 128 + signal.SIGHUP)):
+            with self.subTest(sent), subprocess.Popen(
+                    ["bin/check", "--full"], cwd=self.repo, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    env=self.env | {"APP_EVENTS": str(events), "APP_STOP": received}, text=True,
+                    start_new_session=True) as process:
+                try:
+                    wait_for(process, "started")
+                    send(process.pid, getattr(signal, sent))
+                    wait_for(process, "cleaning up")
+                    # The same stop again, then every other that the check may get, as from a release that it gates.
+                    send(process.pid, getattr(signal, sent))
+                    for later in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+                        os.kill(process.pid, later)
+                    _, errors = process.communicate(timeout=HANG_GUARD)
+                    self.assertEqual(events.read_text(), "started\ncleaning up\ncleaned up\n")
+                    self.assertEqual(process.returncode, status, errors)
+                    self.assertIn("Waiting for check-application to clean up.", errors)
+                finally:
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    events.unlink(missing_ok=True)
         # The application exited 0, but a stopped run is no pass.
         self.assertFalse(list((self.repo / ".git/project-starter/check-passes").glob("*.json")))
 
-    def test_a_command_that_outlasts_its_cleanup_time_gets_a_sigterm_then_a_sigkill(self):
+    def test_a_command_that_outlasts_its_cleanup_time_is_killed(self):
+        # A Ctrl-C may not have reached it, so it gets a SIGTERM first, with as long again to clean up.
         events = self.base / "command events"
         command = ("import os, signal, time\n"
                    "def note(text):\n"
@@ -1440,18 +1453,43 @@ fcntl.flock = flock
                   "import _checks\n"
                   "_checks.CLEANUP_SECONDS = 0.5\n"
                   "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
-                  "def interrupt():\n"
+                  "def stop():\n"
                   "    while not os.path.exists(os.environ['APP_EVENTS']):\n"
                   "        time.sleep(0.02)\n"
-                  "    os.kill(os.getpid(), signal.SIGINT)\n"
-                  "threading.Thread(target=interrupt).start()\n"
+                  "    os.kill(os.getpid(), int(sys.argv[2]))\n"
+                  "threading.Thread(target=stop).start()\n"
                   "try:\n"
                   "    _checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]])\n"
-                  "except KeyboardInterrupt:\n"
-                  "    print('interrupted')\n")
-        result = self.run_command(sys.executable, "-c", runner, command, extra={"APP_EVENTS": str(events)})
-        self.assertEqual(result.stdout, "interrupted\n")
-        self.assertEqual(events.read_text(), "started\nSIGTERM\n")
+                  "except BaseException as error:\n"
+                  "    print(repr(error), signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)\n")
+        for number, raised in ((signal.SIGINT, "KeyboardInterrupt()"), (signal.SIGTERM, "SystemExit(143)")):
+            with self.subTest(number.name):
+                result = self.run_command(sys.executable, "-c", runner, command, str(int(number)),
+                                          extra={"APP_EVENTS": str(events)})
+                self.assertEqual(result.stdout, raised + " True\n")
+                self.assertEqual(events.read_text(), "started\nSIGTERM\n")
+                events.unlink()
+
+    def test_nohup_keeps_a_check_running_past_its_closed_terminal(self):
+        started, release = self.base / "started", self.base / "release"
+        application = self.repo / "bin/check-application"
+        application.write_text('#!/bin/sh\n: >"$STARTED"\nuntil [ -e "$RELEASE" ]; do /bin/sleep 0.05; done\n')
+        application.chmod(0o755)
+        self.commit()
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        with subprocess.Popen(["bin/check", "--full"], cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              env=self.env | {"STARTED": str(started), "RELEASE": str(release)}, text=True) as process:
+            try:
+                deadline = time.monotonic() + HANG_GUARD
+                while not started.exists():
+                    self.assertIsNone(process.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+                process.send_signal(signal.SIGHUP)
+            finally:
+                release.touch()
+            output, _ = process.communicate(timeout=HANG_GUARD)
+        self.assertEqual(process.returncode, 0, output)
 
     def test_a_stop_that_only_the_check_gets_ends_its_command_with_time_to_clean_up(self):
         # As in an adopter's push gate whose own SIGTERM handler raises SystemExit.

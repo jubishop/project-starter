@@ -11,7 +11,7 @@ import subprocess
 import time
 import unittest
 
-from ios_fixture import Fixture, SETTINGS
+from ios_fixture import Fixture, SETTINGS, write_tool
 
 VERSION_FILE = "ios/Config/Version.xcconfig"
 
@@ -133,7 +133,23 @@ class ReleaseStops(Stops):
                     shutdown.touch()
                     self.assertEqual(release.wait(timeout=60), 130, output.read_text())
                 self.assert_no_simulators(output.read_text())
+                self.assertIn("bin/check-ios stopped before it finished.", output.read_text())
                 self.assertIn("error: stopped before the command finished.", output.read_text())
+
+
+class FullCheckReleaseStops(ReleaseStops):
+    """The same stops of a release that bin/check --full gates, with the adopter page's bin/check-application."""
+
+    settings = {**ReleaseStops.settings, "releaseGate": ["bin/check", "--full"]}
+
+    def prepare(self):
+        super().prepare()
+        application = self.repo / "bin/check-application"
+        application.write_text("#!/bin/sh\nexec bin/check-ios --reuse\n")
+        application.chmod(0o755)
+        index = self.repo / "docs/README.md"
+        index.write_text(index.read_text() + "- [iOS app tooling](ios-app/README.md): the bundle's steps.\n")
+        write_tool(self.tools, "shellcheck", "")
 
 
 if __name__ == "__main__":

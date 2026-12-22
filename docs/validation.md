@@ -84,11 +84,11 @@ itself, so adopter documents never become test fixtures. It covers:
   hooks outside the clone still counts as existing hooks.
 - Check modes: `bin/check-application` runs only under `--full`, only after
   the foundation checks pass, and its failures propagate, while syntax, lint,
-  and whitespace errors still fail the routine modes. Ctrl-C on `--full`,
-  even twice, waits for it to clean up, and records no pass. Whitespace errors
-  fail the routine modes once committed, too: every commit before anything is
-  published, and a branch's commits since it left `origin`'s default branch in
-  a clone, while
+  and whitespace errors still fail the routine modes. Ctrl-C on `--full`, or a
+  SIGTERM or SIGHUP to `bin/check` alone, waits for it to clean up, whatever
+  later stops come, and records no pass. Whitespace errors fail the routine
+  modes once committed, too: every commit before anything is published, and a
+  branch's commits since it left `origin`'s default branch in a clone, while
   content already on that branch passes. A fix in the working tree passes
   before it is committed, and a clone without `origin/HEAD` checks only
   uncommitted changes. An untracked file ending in a blank line fails, outside
@@ -210,14 +210,13 @@ a warm build, where a Mac-wide lock on one shared Simulator would make a
 concurrent run wait out the other. A run also deletes the Simulator earlier
 versions shared, named exactly "Project Starter Swift tests", once it is shut
 down. A run stopped by Ctrl-C, a SIGTERM, or a closed terminal still deletes
-its own, and Ctrl-C on `bin/check` waits for that. `test_test_swift.py` beside
-the command checks all of this against fake Simulator tools. The command keeps
-its build and last results in `.cache/swift` and removes the resolved packages
-after each run, since sentry-cocoa's binary artifacts take over 3 GB. Outside
-GitHub Actions,
-`bin/check` runs it when a change touches the bundle's Swift files or that
-command; hosted runners skip it, since their Xcode and iOS runtime can lag
-the Mac's.
+its own, and `bin/check`, stopped so, waits for that. `test_test_swift.py`
+beside the command checks all of this against fake Simulator tools. The command
+keeps its build and last results in `.cache/swift` and removes the resolved
+packages after each run, since sentry-cocoa's binary artifacts take over 3 GB.
+Outside GitHub Actions, `bin/check` runs it when a change touches the
+bundle's Swift files or that command; hosted runners skip it, since their
+Xcode and iOS runtime can lag the Mac's.
 
 The AppTelemetry tests start the global Sentry SDK through the package and
 read the envelopes it would send from a local `URLSession`. They cover a

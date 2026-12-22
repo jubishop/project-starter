@@ -101,11 +101,15 @@ pass and the gate's approval.
   and stops a step past its time limit or silent for 15 minutes. However it
   is stopped, short of SIGKILL, it deletes its
   Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
-  only the first counts (`bin/_ios_stops.py`). So a stopped release sends its
-  gate a SIGTERM, as the [second Mac](#second-mac) does its check when the
-  connection drops, and each waits up to 5 minutes before a SIGKILL. One
-  Simulator took 3.5 seconds to shut down and delete on 2026-12-21, and a
-  check can have four, clones included.
+  only the first counts (`bin/_ios_stops.py`). So the
+  [second Mac](#second-mac) sends its check a SIGTERM when the connection
+  drops, and waits up to 5 minutes before a SIGKILL. One Simulator took 3.5
+  seconds to shut down and delete on 2026-12-21, and a check can have four,
+  clones included. A stopped release sends its gate a SIGTERM too, and waits
+  up to 11 minutes: a gate of `bin/check --full` passes the stop on, and can
+  take 10 to end `bin/check-application`, which a SIGKILL to the gate first
+  would leave running
+  ([issue #174](https://github.com/jubishop/project-starter/issues/174)).
 - `bin/pre-push-ios` refuses a push that changes the
   [covered files](#evidence) without a recorded pass for them, at once,
   without running the check.
