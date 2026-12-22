@@ -130,10 +130,12 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
   they share its cores. Waiting runs take slots in the order they began
   waiting, and a command inside a slot's holder, such as a check that the
   adopter's `bin/check-application` starts while holding one, reuses its
-  slot.
-- **My Mac test lock:** one My Mac test run at a time on the Mac, with
-  `caffeinate` keeping the display awake, since UIKit on the Mac backgrounds
-  every scene while the displays sleep.
+  slot. A check in a [second Mac's](#second-mac) lane takes none, since the
+  lanes limit the checks there.
+- **My Mac test lock:** one My Mac test run at a time on each Mac, the second
+  one too, with `caffeinate` keeping the display awake, since UIKit on the
+  Mac backgrounds every scene while the displays sleep. A check that finds it
+  held runs its tests on other destinations first.
 - **Checkout lock:** one check at a time per checkout, since checks share its
   derived data.
 
@@ -141,17 +143,32 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
 
 When the Git config key that `testHostConfig` names holds an SSH
 destination, a check whose covered files and check scripts match `HEAD` runs
-there when its lane is free, or here once a slot frees, whichever comes
-first. It pushes the commit to a mirror in
+there when one of its lanes is free, or here once a slot frees, whichever
+comes first. It pushes the commit to a mirror in
 `~/Library/Caches/ios-app-lanes/<testLane>/` on the host and runs that
 commit's `bin/check-ios --here` in a checkout there, in the desktop session
-under `nice`, inside home-infra's `mac_mini_lane_lock.py`, which must list
-`testLane`. Output streams back, the run's evidence folder comes back under
-`.build/xcode/check/`, and a pass there that checked the same key with the
-same toolchain is recorded here. The check runs here instead, saying why,
-when the host is unreachable, has no one at its desktop, refuses commands
-there, runs another Xcode, or another macOS for My Mac, or lacks the helper
-or the lane, and when the connection fails mid-run.
+under `nice`, inside home-infra's `mac_mini_lane_lock.py`. Output streams
+back, the run's evidence folder comes back under `.build/xcode/check/`, and a
+pass there that checked the same key with the same toolchain is recorded
+here. The check runs here instead, saying why, when the host is unreachable,
+has no one at its desktop, refuses commands there, runs another Xcode, or
+another macOS for My Mac, or lacks the helper, and when the connection fails
+mid-run.
+
+- **Lanes:** the helper sets how many there are and gives any app's check a
+  free one, telling it the lane's number and Simulator limit. An app's checks
+  can run in several at once, since each lane has a checkout of its own,
+  `lane-<number>`, beside the mirror they share.
+- **Simulator limit:** `bin/check-ios` passes the limit to `xcodebuild` as
+  `-parallel-testing-worker-count`. A target that the test plan runs in
+  parallel uses exactly that many clones, for which `xcodebuild` first shuts
+  the check's own Simulator down, and any other target runs on that Simulator
+  alone. Outside a lane, the check sets no limit, so `xcodebuild` picks the
+  number of clones; Xcode 27.3 made five for eight test classes on an M5 Pro.
+- **Mirror:** each check pushes to a ref of its own, which later checks delete
+  after a week. Pushes and checkouts hold `mirror.lock` shared, and deleting
+  refs and `git gc` need it alone, so they wait for a later check while
+  another check uses the mirror.
 
 ### Tests
 
@@ -159,9 +176,10 @@ or the lane, and when the connection fails mid-run.
 `xcodebuild`, `xcrun`, `swift`, `sw_vers`, and `caffeinate`, and
 `tests/test_second_mac.py` adds a fake `ssh`, lane lock helper, `sudo`, and
 `launchctl` that run the host's side on this Mac. They cover each command,
-the slots and locks, the push gate, and the lane: a pass and a failure
-there, each refusal, a busy lane, a wait for whichever frees first, and a
-lost connection.
+the slots and locks, the push gate, and the lanes: a pass and a failure
+there, two checks at once, the Simulator limit, the shared mirror, My Mac
+tests that wait for each other, each refusal, a busy host, a wait for
+whichever frees first, and a lost connection.
 
 ## TestFlight and App Store releases
 

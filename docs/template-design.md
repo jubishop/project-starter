@@ -1576,8 +1576,18 @@ and an adopter's wiring; these choices shaped them:
   second Mac, a probe for its desktop session, Xcode, and macOS, a pushed
   mirror, a heartbeat, streamed output, and evidence copied back. A check
   waits for whichever of the lane and a slot here frees first, as both did.
-  The mirror moves to `~/Library/Caches/ios-app-lanes/`, and a new lane
-  needs home-infra's helper to list it, as its own measurements decide.
+  The mirror moves to `~/Library/Caches/ios-app-lanes/`.
+- Each app first had one lane there, which home-infra's helper had to list.
+  Since 2026-12-21 the second Mac has a fixed number of lanes that any app
+  uses as needed, by the owner's decision, and an app's checks can hold
+  several at once
+  ([issue #156](https://github.com/jubishop/project-starter/issues/156)). A
+  checkout for each lane keeps them apart, while one mirror keeps pushes
+  small. Pushes share the mirror's lock, so one stuck on a lost connection
+  delays only the deletion of old commits, never another check. The helper
+  sets the number of lanes and each check's Simulator limit, so neither is
+  written here, and a check in a lane takes no validation slot, which would
+  be a second limit.
 - Each app's phases that only it needs, such as PodHaven's timing phases,
   macro pin check, Sentry probe builds, argument coverage, and signing
   renewal, and Screenr's settled Simulator templates, parallel clones,

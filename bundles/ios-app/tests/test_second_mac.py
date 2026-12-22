@@ -12,11 +12,14 @@ import json
 import os
 import re
 import socket
+import subprocess
+import time
 import unittest
 
-from ios_fixture import Fixture, write_tool
+from ios_fixture import Fixture, SETTINGS, write_tool
 
 HOST = "mini"
+SIMULATOR, MY_MAC = "platform=iOS Simulator", "platform=macOS"
 SSH = r'''
 import os, subprocess, sys, threading
 args = sys.argv[1:]
@@ -53,41 +56,75 @@ sys.exit(session.wait())
 '''
 # Relative to the host's home folder, where home-infra installs its lane lock helper.
 HELPER = "Library/Application Support/home-infra/mac-mini/mac_mini_lane_lock.py"
-# The helper as the lanes use it, under the host's Python 3.9: LANE HOLDER COMMAND... exits 64 for a lane it doesn't
-# list, in FAKE_LANES when set, and otherwise takes the lane exclusively,
-# then the scheduled-jobs lock shared, both without waiting; while either is held, it runs nothing and exits 75 after
-# printing "busy: " and that holder's lines. Otherwise it writes HOLDER's line into its lane's file and exits with
-# COMMAND's status.
+# The helper as the lanes use it, under the host's Python 3.9: [--folder-per-lane] APP HOLDER COMMAND... takes the first
+# free one of FAKE_LANES lanes, 2 by default, then the scheduled-jobs lock shared, neither with a wait. It refuses an
+# app's second run unless both say --folder-per-lane. A refused run runs nothing and exits 75 after printing "busy: "
+# and the holders' lines. Otherwise COMMAND gets the lane's number and its Simulator limit, 3 when no other lane is
+# taken, else 2, and its exit status is the helper's. With FAKE_OLD_HELPER, it exits 64, as it does for arguments it
+# doesn't take.
 LANE_LOCK = r'''
-import datetime, fcntl, os, subprocess, sys
-lane, holder, command = sys.argv[1], sys.argv[2], sys.argv[3:]
-if lane not in os.environ.get("FAKE_LANES", lane).split(","):
+import fcntl, json, os, subprocess, sys
+args = sys.argv[1:]
+if os.environ.get("FAKE_OLD_HELPER"):
     print("usage: mac_mini_lane_lock.py {podhaven,screenr} HOLDER COMMAND [ARGUMENT...]", file=sys.stderr)
     sys.exit(64)
+apart = args[:1] == ["--folder-per-lane"]
+app, holder, command = args[apart], args[apart + 1], args[apart + 2:]
 folder = os.path.dirname(os.path.abspath(__file__))
-os.makedirs(os.path.join(folder, "lanes"), exist_ok=True)
-own = open(os.path.join(folder, "lanes", lane + ".lock"), "a+")
-jobs = open(os.path.join(folder, "scheduled-jobs.lock"), "a+")
-for handle, operation in ((own, fcntl.LOCK_EX), (jobs, fcntl.LOCK_SH)):
+lanes = os.path.join(folder, "lanes")
+os.makedirs(lanes, exist_ok=True)
+
+
+def take(handle, operation):
     try:
         fcntl.flock(handle, operation | fcntl.LOCK_NB)
     except BlockingIOError:
-        handle.seek(0)
-        lines = "; ".join(line.strip() for line in handle.read().splitlines() if line.strip())
-        print("busy: " + (lines or "another job"), file=sys.stderr, flush=True)
-        sys.exit(75)
-own.seek(0)
-own.truncate()
-own.write(holder + ", pid %d\n" % os.getpid())
-own.flush()
-status = subprocess.run(command).returncode
+        return False
+    return True
+
+
+def busy(lines):
+    print("busy: " + "; ".join(lines), file=sys.stderr, flush=True)
+    sys.exit(75)
+
+
+with open(os.path.join(lanes, "holders.lock"), "a") as starting:
+    fcntl.flock(starting, fcntl.LOCK_EX)
+    held, free = [], []
+    for number in range(1, int(os.environ.get("FAKE_LANES", "2")) + 1):
+        lane = open(os.path.join(lanes, "lane-%d.lock" % number), "a+")
+        lane.seek(0)
+        if take(lane, fcntl.LOCK_EX):
+            free.append((number, lane))
+        else:
+            held.append(json.loads(lane.read()))
+    if not free:
+        busy(other["line"] for other in held)
+    sharing = [other["line"] for other in held if other["app"] == app and not (apart and other["folder_per_lane"])]
+    if sharing:
+        busy(sharing)
+    jobs = open(os.path.join(folder, "scheduled-jobs.lock"), "a+")
+    if not take(jobs, fcntl.LOCK_SH):
+        jobs.seek(0)
+        busy([jobs.read().strip() or "another job"])
+    number, own = free.pop(0)
+    for _, lane in free:
+        lane.close()
+    own.truncate(0)
+    own.write(json.dumps({"app": app, "folder_per_lane": apart, "line": holder + ", pid %d" % os.getpid()}))
+    own.flush()
+status = subprocess.run(command, env=dict(os.environ, MAC_MINI_LANE=str(number),
+                                          MAC_MINI_LANE_SIMULATORS="2" if held else "3")).returncode
 sys.exit(128 - status if status < 0 else status)
 '''
+# sudo resets the environment, so what the helper sets there reaches the check only when the command passes it on.
 SUDO = r'''
 import os, sys
 args = sys.argv[1:]
 while args[0].startswith("-"):
     args = args[2:] if args[0] == "-u" else args[1:]
+for name in ("MAC_MINI_LANE", "MAC_MINI_LANE_SIMULATORS"):
+    os.environ.pop(name, None)
 os.execvp(args[0], args)
 '''
 LAUNCHCTL = r'''
@@ -107,15 +144,21 @@ sys.exit(0 if os.environ.get("FAKE_FILEVAULT") else 1)
 '''
 # The host's /usr/bin/python3, macOS's Python 3.9, which runs bin/_ios_lane_host.py.
 HOST_PYTHON = (3, 9)
+# A format difference on the host ends a check soon after its commit is checked out there.
+ENDS_SOON = {"REMOTE_FAKE_OUTPUT_LINT": "ios/App/App.swift:1:1: warning: [Indentation] indent",
+             "REMOTE_FAKE_STATUS_LINT": "1"}
 
 
-class SecondMacTests(Fixture):
+class SecondMac(Fixture):
+    """The fixture adopter with its second Mac configured, for the tests below."""
+
     def prepare(self):
         self.remote_home = self.base / "remote-home"
         helper = self.remote_home / HELPER
         helper.parent.mkdir(parents=True)
         helper.write_text(LANE_LOCK)
-        self.lane_lock = helper.with_name("lanes") / "app.lock"
+        self.lane_locks = helper.with_name("lanes")
+        self.lanes = self.remote_home / "Library/Caches/ios-app-lanes/app"
         commands = self.base / "remote-commands"
         commands.mkdir()
         for name, body in (("sudo", SUDO), ("launchctl", LAUNCHCTL), ("fdesetup", FDESETUP)):
@@ -140,16 +183,51 @@ class SecondMacTests(Fixture):
     def remote_steps(self):
         return self.steps(self.remote_events)
 
-    def hold_lane(self, record):
-        self.lane_lock.parent.mkdir(parents=True, exist_ok=True)
-        lock = self.lane_lock.open("a+")
+    def hold(self, path, operation=fcntl.LOCK_EX, text=None):
+        """Lock a file on the host, with this text in it when given, until the test closes the returned file."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock = path.open("a+")
         self.addCleanup(lock.close)
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        lock.truncate(0)
-        lock.write(record + "\n")
-        lock.flush()
+        fcntl.flock(lock, operation)
+        if text is not None:
+            lock.truncate(0)
+            lock.write(text)
+            lock.flush()
         return lock
 
+    def hold_lanes(self, *lines):
+        """Hold the host's lanes, from the first, for another app's checks with these holder lines."""
+        return [self.hold(self.lane_locks / f"lane-{number}.lock",
+                          text=json.dumps({"app": "other", "folder_per_lane": True, "line": line}))
+                for number, line in enumerate(lines, 1)]
+
+    def second_checkout(self):
+        """Return a second worktree of the adopter, at a commit of its own."""
+        folder = self.base / "second"
+        self.git("worktree", "add", "--quiet", "-b", "second", str(folder))
+        (folder / "ios/App/App.swift").write_text("struct App { let second = true }\n")
+        self.run_command("git", "commit", "--quiet", "--all", "--message", "Change the app", cwd=folder)
+        return folder
+
+    def start_there(self, release, **env):
+        """Start a check whose first test run on the host lasts until the file release exists, and wait for it."""
+        process, output = self.start(REMOTE_FAKE_HOLD_test=str(release), **env)
+        self.wait_for(f"{release}.started", "the second Mac's tests", process)
+        return process, output
+
+    def head(self, checkout):
+        return self.run_command("git", "rev-parse", "HEAD", cwd=checkout).stdout.strip()
+
+    def remote_tests(self):
+        """The destination of each test run on the host and the workers it asked for, or None, in the order they
+        began."""
+        def option(args, name):
+            return args[args.index(name) + 1].partition(",")[0] if name in args else None
+        return [(option(args, "-destination"), option(args, "-parallel-testing-worker-count"))
+                for args in self.events("xcodebuild", self.remote_events) if args[-1] == "test"]
+
+
+class SecondMacTests(SecondMac):
     def test_the_host_side_runs_under_the_hosts_python(self):
         source = (self.repo / "bin/_ios_lane_host.py").read_text()
         ast.parse(source, feature_version=HOST_PYTHON)
@@ -158,12 +236,12 @@ class SecondMacTests(Fixture):
         result = self.check(check=0)
         self.assertIn("Running on the second Mac", result.stderr)
         self.assertIn(f"iOS checks passed on the second Mac, {HOST}, with no warnings", result.stdout)
-        # The check ran there, in the lane's checkout of the exact commit, in the desktop session under nice.
-        self.assertIn("xcodebuild test", self.remote_steps())
+        # The check ran there, in the lane's checkout of the exact commit, in the desktop session under nice, with the
+        # Simulators the lane allows a check that starts alone.
+        self.assertEqual(self.remote_tests(), [(SIMULATOR, "3")])
         self.assertNotIn("xcodebuild build", self.steps())
-        lane = self.remote_home / "Library/Caches/ios-app-lanes/app/lane-1"
-        self.assertEqual(self.run_command("git", "rev-parse", "HEAD", cwd=lane).stdout.strip(),
-                         self.git("rev-parse", "HEAD"))
+        lane = self.lanes / "lane-1"
+        self.assertEqual(self.head(lane), self.head(self.repo))
         self.assertIn(f"nice -n 10 {lane}/bin/check-ios --here --test-timeout 120", self.desktop_events.read_text())
         # Its evidence came back here, where its pass is recorded.
         (run,) = self.runs()
@@ -174,9 +252,39 @@ class SecondMacTests(Fixture):
         self.assertTrue((run / "Tests-iPhone.xcresult/summary.json").is_file())
         (record,) = self.records()
         self.assertEqual((record["host"], record["evidence"]), (HOST, str(run)))
-        self.assertEqual(self.lane_lock.read_text().split(", pid")[0],
-                         f"app bin/check-ios from {socket.gethostname()} for {self.git('rev-parse', 'HEAD')[:12]}")
+        self.assertEqual(json.loads((self.lane_locks / "lane-1.lock").read_text())["line"].split(", pid")[0],
+                         f"app bin/check-ios from {socket.gethostname()} for {self.head(self.repo)[:12]}")
         self.check("--verify", check=0)
+
+    def test_two_checks_run_there_at_once_each_reporting_its_own_result(self):
+        release, second = self.base / "release", self.second_checkout()
+        first, output = self.start_there(release, REMOTE_IOS_APP_VALIDATION_SLOTS="1")
+        # The second passes the first, in a folder of its own, with fewer Simulators and no wait for a validation slot.
+        warning = "ios/App/App.swift:3:7: warning: variable 'x' was never used"
+        result = self.run_command(str(second / "bin/check-ios"), cwd=second, check=False,
+                                  env={"REMOTE_FAKE_OUTPUT_test": warning, "REMOTE_IOS_APP_VALIDATION_SLOTS": "1"})
+        self.assertEqual(result.returncode, 1, (result.stdout, result.stderr))
+        self.assertIn(f"build log: {warning}", result.stderr)
+        self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", result.stderr)
+        self.assertIsNone(first.poll(), output.read_text())
+        release.touch()
+        self.assertEqual(first.wait(timeout=60), 0, output.read_text())
+        self.assertIn(f"iOS checks passed on the second Mac, {HOST}, with no warnings", output.read_text())
+        self.assertNotIn("xcodebuild test", self.steps())
+        self.assertEqual(self.remote_tests(), [(SIMULATOR, "3"), (SIMULATOR, "2")])
+        self.assertEqual([self.head(self.lanes / name) for name in ("lane-1", "lane-2")],
+                         [self.head(self.repo), self.head(second)])
+        # Each check's streamed output names this Mac's checkout, not the host's, and only the first's commit passed.
+        for text in (output.read_text(), result.stdout):
+            self.assertNotIn(str(self.lanes), text)
+        self.assertEqual([record["commit"] for record in self.records()], [self.head(self.repo)])
+
+    def test_uses_whichever_lane_the_helper_gives_it(self):
+        self.hold_lanes("other bin/check-ios", "third bin/check-ios")
+        result = self.check(check=1, REMOTE_FAKE_LANES="3", **ENDS_SOON)
+        self.assertIn("in lane 3, with at most 2 Simulators at once", result.stderr)
+        self.assertEqual(self.head(self.lanes / "lane-3"), self.head(self.repo))
+        self.assertNotIn(str(self.lanes), result.stdout)
 
     def test_a_failure_there_fails_the_check_with_its_evidence_here(self):
         warning = "/lane/ios/App/App.swift:3:7: warning: variable 'x' was never used"
@@ -207,11 +315,12 @@ class SecondMacTests(Fixture):
         self.assertIn("it lacks home-infra's lane lock helper", self.check(check=1, **here).stdout)
         self.assertNotIn("xcodebuild test", self.remote_steps())
 
-    def test_runs_here_when_the_hosts_helper_lists_no_such_lane(self):
+    def test_runs_here_when_the_hosts_helper_takes_no_folder_per_lane(self):
         result = self.check(check=1, FAKE_STATUS_LINT="1", FAKE_OUTPUT_LINT="App.swift:1:1: warning: [Spacing]",
-                            REMOTE_FAKE_LANES="podhaven,screenr")
-        self.assertIn(f"Running on this Mac: home-infra's lane lock helper on the second Mac, {HOST}, has no lane app; "
-                      "add it there.", result.stdout)
+                            REMOTE_FAKE_OLD_HELPER="1")
+        self.assertIn(f"Running on this Mac: home-infra's lane lock helper on the second Mac, {HOST}, doesn't take "
+                      "--folder-per-lane; install the current one with home-infra's bin/deploy-mac-mini.",
+                      result.stdout)
         self.assertIn("swift-format lint", self.steps())
 
     def test_runs_here_when_the_covered_files_differ_from_head(self):
@@ -225,17 +334,19 @@ class SecondMacTests(Fixture):
         self.check("--here", check=0)
         self.assertFalse(self.ssh_events.exists())
         self.assertIn("xcodebuild test", self.steps())
+        # Only a lane limits the Simulators; here, the test plan alone decides.
+        self.assertNotIn("-parallel-testing-worker-count", self.events_file.read_text())
 
-    def test_runs_here_while_the_lane_is_busy_and_a_slot_here_is_free(self):
-        self.hold_lane("other bin/check-ios from studio for 0123456789ab")
+    def test_runs_here_while_every_lane_is_taken_and_a_slot_here_is_free(self):
+        self.hold_lanes("other bin/check-ios from studio for 0123456789ab", "third bin/check-ios")
         result = self.check(check=0)
-        self.assertIn("Running on this Mac: the second Mac's lane is held by other bin/check-ios from studio for "
-                      "0123456789ab, and a validation slot here is free.", result.stdout)
+        self.assertIn("Running on this Mac: the second Mac is busy with other bin/check-ios from studio for "
+                      "0123456789ab; third bin/check-ios, and a validation slot here is free.", result.stdout)
         self.assertIn("xcodebuild test", self.steps())
         self.assertEqual(self.remote_steps().count("xcodebuild test"), 0)
 
     def test_waits_for_whichever_frees_first_and_takes_the_lane(self):
-        lane = self.hold_lane("nightly test runs")
+        lane, _ = self.hold_lanes("nightly test runs", "third bin/check-ios")
         slot = self.home / ".cache/ios-app/validation-slot-1.lock"
         slot.parent.mkdir(parents=True)
         held = slot.open("a+")
@@ -244,8 +355,9 @@ class SecondMacTests(Fixture):
         held.write("pid 1 since 2026-12-16 09:00:00 PST: bin/check-ios in /elsewhere\n")
         held.flush()
         process, output = self.start(IOS_APP_VALIDATION_SLOTS="1")
-        self.wait_for_text(output, "Waiting for the second Mac's lane, held by nightly test runs, or a validation "
-                                   "slot here, held by: pid 1 since 2026-12-16 09:00:00 PST", process)
+        self.wait_for_text(output, "Waiting for a lane on the second Mac, busy with nightly test runs; third "
+                                   "bin/check-ios, or a validation slot here, held by: pid 1 since 2026-12-16 "
+                                   "09:00:00 PST", process)
         lane.close()
         self.assertEqual(process.wait(timeout=60), 0, output.read_text())
         self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
@@ -268,6 +380,80 @@ class SecondMacTests(Fixture):
                                r"second Mac, mini, ended its run with exit status -?\d+ and no result)")
         self.assertIn("xcodebuild test", self.steps())
         release.touch()
+
+    def mirror_refs(self):
+        listing = self.run_command("git", "for-each-ref", "--format=%(refname)", cwd=self.lanes / "mirror.git").stdout
+        return set(listing.split())
+
+    def test_checks_delete_old_refs_from_the_mirror_only_while_no_other_uses_it(self):
+        self.check(check=1, **ENDS_SOON)
+        own, head, now = self.mirror_refs(), self.head(self.repo), int(time.time())
+        self.assertEqual(len(own), 1, own)
+        # As checks 6 and 8 days ago, and one of an earlier bundle, which named its ref for its commit, left them.
+        recent, *stale = (f"refs/check-ios/{name}" for name in (f"{now - 6 * 86400}-1", f"{now - 8 * 86400}-1", head))
+        for ref in (recent, *stale):
+            self.run_command("git", "update-ref", ref, head, cwd=self.lanes / "mirror.git")
+        push = self.hold(self.lanes / "mirror.lock", fcntl.LOCK_SH)
+        self.check(check=1, **ENDS_SOON)
+        refs = self.mirror_refs()
+        self.assertEqual(len(refs), 5, refs)
+        self.assertLessEqual({*own, recent, *stale}, refs)
+        push.close()
+        self.check(check=1, **ENDS_SOON)
+        kept = self.mirror_refs()
+        self.assertEqual(len(kept), 4, kept)
+        self.assertLessEqual(refs - set(stale), kept)
+
+    def test_a_push_waits_while_another_check_deletes_from_the_mirror(self):
+        self.run_command("git", "init", "--quiet", "--bare", str(self.lanes / "mirror.git"))
+        tidying = self.hold(self.lanes / "mirror.lock")
+        process, output = self.start(**ENDS_SOON)
+        self.wait_for_text(self.ssh_events, "/usr/bin/python3\n/usr/bin/python3\n", process)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.wait(timeout=1)
+        self.assertEqual(self.mirror_refs(), set())
+        tidying.close()
+        self.assertEqual(process.wait(timeout=60), 1, output.read_text())
+        self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", output.read_text())
+
+    def test_an_apps_first_checks_can_make_its_mirror_at_once(self):
+        env = {**self.env, "HOME": str(self.remote_home), "PATH": self.env["REMOTE_PATH"]}
+        probes = [subprocess.Popen(["/usr/bin/python3", str(self.repo / "bin/_ios_lane_host.py"), "probe", "app"],
+                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                  for _ in range(4)]
+        for probe in probes:
+            stdout, stderr = probe.communicate(timeout=60)
+            self.assertEqual((probe.returncode, stderr), (0, ""))
+            self.assertEqual(json.loads(stdout)["folder"], str(self.lanes))
+        self.assertEqual(self.mirror_refs(), set())
+
+    def test_makes_a_lanes_broken_checkout_again(self):
+        self.check(check=1, **ENDS_SOON)
+        lane = self.lanes / "lane-1"
+        (lane / ".git").unlink()
+        # As a run killed while it made the checkout leaves it.
+        (self.lanes / "mirror.git/worktrees/lane-1/locked").write_text("initializing\n")
+        self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", self.check(check=1, **ENDS_SOON).stderr)
+        self.assertEqual(self.head(lane), self.head(self.repo))
+
+
+class SecondMacWithMyMacTests(SecondMac):
+    settings = {**SETTINGS, "destinations": ["My Mac", "iPhone"]}
+
+    def test_my_mac_tests_there_wait_for_each_other_while_other_work_goes_on(self):
+        release, second = self.base / "release", self.second_checkout()
+        first, first_output = self.start_there(release)
+        other, other_output = self.start(checkout=second)
+        self.wait_for_text(other_output, "Waiting for the My Mac test lock", other)
+        # The second check built its app and ran its Simulator's tests meanwhile, but not those on My Mac.
+        self.assertEqual(self.remote_tests(), [(MY_MAC, None), (SIMULATOR, "2")])
+        self.assertEqual(self.remote_steps().count("xcodebuild build"), 2)
+        self.assertIsNone(first.poll(), first_output.read_text())
+        release.touch()
+        for process, output in ((first, first_output), (other, other_output)):
+            self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+            self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
+        self.assertCountEqual(self.remote_tests(), [(MY_MAC, None)] * 2 + [(SIMULATOR, "2"), (SIMULATOR, "3")])
 
 
 if __name__ == "__main__":

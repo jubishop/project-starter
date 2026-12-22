@@ -298,12 +298,14 @@ class Fixture(unittest.TestCase):
                 self.fail(f"timed out waiting for {text!r}: {Path(path).read_text()}")
             time.sleep(0.05)
 
-    def start(self, *args, **env):
-        """Start bin/check-ios in the background, its output in a file, and return the process and that file."""
+    def start(self, *args, checkout=None, **env):
+        """Start bin/check-ios in the background, in self.repo or another checkout, its output in a file, and return
+        the process and that file."""
+        checkout = checkout or self.repo
         output = self.base / f"check-{len(list(self.base.glob('check-*.log')))}.log"
         stream = output.open("w")
         self.addCleanup(stream.close)
-        process = subprocess.Popen([str(self.repo / "bin/check-ios"), *args], cwd=self.repo,
+        process = subprocess.Popen([str(checkout / "bin/check-ios"), *args], cwd=checkout,
                                    env={**self.env, **env}, stdout=stream, stderr=subprocess.STDOUT, text=True)
 
         def stop():

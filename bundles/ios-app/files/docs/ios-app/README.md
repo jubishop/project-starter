@@ -53,8 +53,10 @@ Besides recording the [settings](#settings), an adopter:
    ```
 
 3. To run checks on a second Mac, sets the Git config value that
-   `testHostConfig` names to that Mac's SSH destination, once home-infra's
-   lane lock helper there lists `testLane`.
+   `testHostConfig` names to that Mac's SSH destination. Its lanes take any
+   app's checks, several of one app's at once too. A check there runs at most
+   its lane's limit of Simulators, which a test plan whose tests can run in
+   parallel uses in full.
 4. Adds itself to the Mac mini's nightly test runs, which find flaky tests:
    once `bin/check-ios` passes on its `main`, puts `ios_app("<repository>")`
    in `SUITES` in home-infra's `scripts/mac_mini_nightly_tests.py`, in place
@@ -93,7 +95,7 @@ the [release commands](#releases) share `project`, `scheme`, and
 | `lintRoots` | Folders whose Swift files `bin/format-swift` formats and checks |
 | `checkedPaths` | Git pathspecs, magic included, of the app's own files, which a pass covers and release notes read; both add AppTelemetry's `Package.swift` and sources, and a pass `.swift-format`, so name neither, nor another file the bundle manages, which a sync may change with no checks |
 | `testHostConfig` | The Git config key that holds the second Mac's SSH destination, such as `app.testHost` |
-| `testLane` | The adopter's lane in home-infra's lane lock helper on the second Mac |
+| `testLane` | The name the adopter's checks go by in the second Mac's lanes, such as `app`, which no other app there uses |
 
 ### Releases
 
