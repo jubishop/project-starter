@@ -312,6 +312,16 @@ class SecondMacTests(SecondMac):
         self.assertEqual(json.loads((self.runs()[0] / "run.json").read_text())["result"], "failed")
         self.assertEqual(self.records(), [])
 
+    def test_a_pass_there_after_a_rerun_records_the_rerun_here(self):
+        test = "AppUITests/ListTests/testList"
+        stopped = {"failureText": "Test crashed with signal term.", "targetName": "AppUITests",
+                   "testIdentifierURL": f"test://com.apple.xcode/App/{test}"}
+        result = self.check(check=0, REMOTE_FAKE_FAILURES=json.dumps({"Tests": {"failures": [stopped]}}))
+        self.assertIn(f"passed on the second Mac, {HOST}, with no warnings, after a rerun of what failed only from "
+                      f"outside the tests: {test}. Evidence:", result.stdout)
+        (record,) = self.records()
+        self.assertEqual([list(rerun["failures"]) for rerun in record["reruns"]], [[test]])
+
     def test_runs_here_when_the_second_mac_cannot_run_the_check(self):
         cases = {
             "it is unreachable: ssh: connect to host mini port 22: Host is down": {"FAKE_SSH_UNREACHABLE": "1"},

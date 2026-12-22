@@ -64,12 +64,12 @@ def option(name):
     return args[args.index(name) + 1]
 
 
-def finish(name, output):
+def finish(name, output, status=0):
     # As bytes, so a test can send output that isn't UTF-8, as an app's logs can be.
     sys.stdout.flush()
     sys.stdout.buffer.write(os.fsencode(setting("OUTPUT_" + name, output)) + b"\n")
     sys.stdout.buffer.flush()
-    sys.exit(int(setting("STATUS_" + name, "0")))
+    sys.exit(int(setting("STATUS_" + name, status)))
 
 
 def built(folder, name, packages):
@@ -98,6 +98,26 @@ def save(state):
     Path(setting("SIMULATORS")).write_text(json.dumps(state))
 
 
+def results(name, only):
+    # The summary, test tree, and build results of a test run, whose name its result bundle begins with, such as Tests:
+    # clean, unless FAKE_FAILURES gives the run failures, as testFailures lists them, how many tests passed, or errors
+    # of the build's own. A bundle that didn't launch also leaves two build errors, its failure and the error under it.
+    run = json.loads(setting("FAILURES", "{}")).get(name, {})
+    failures, passed = run.get("failures", []), run.get("passed", 5)
+    failed = {failure.get("testIdentifierURL") or failure["targetName"] for failure in failures}
+    cases = [test if "/" in test else test + "/ListTests/testList" for test in only]
+    urls = ["test://com.apple.xcode/App/" + test for test in cases if test.split("/")[0] not in failed]
+    tests = [{"nodeType": "Test Case", "nodeIdentifierURL": url, "result": "Failed" if url in failed else "Passed"}
+             for url in urls if url not in run.get("unrun", [])]
+    errors = run.get("errors", []) + [text for failure in failures if "testIdentifierURL" not in failure for text in (
+        "Simulator device failed to launch", failure["testName"] + " (" + failure["failureText"] + ")")]
+    return ({"result": "Failed" if failures else "Passed", "passedTests": passed, "skippedTests": 0,
+             "failedTests": run.get("failed", len(failed)), "testFailures": failures},
+            {"testNodes": tests + run.get("nodes", [])},
+            {"errorCount": len(errors), "warningCount": 0, "analyzerWarningCount": 0,
+             "errors": [{"issueType": "Uncategorized", "message": error} for error in errors]})
+
+
 if tool == "xcodebuild":
     if args == ["-version"]:
         print(setting("XCODE", "Xcode 27.0\nBuild version 27A266a"))
@@ -107,17 +127,22 @@ if tool == "xcodebuild":
         action = args[-1]
         versions = [path for path in sorted(Path.cwd().rglob("Package.resolved")) if ".build" not in path.parts]
         built(Path(option("-derivedDataPath")) / "Build", action, [*versions, TELEMETRY])
-        hold(action)
         bundle = Path(option("-resultBundlePath"))
+        # A test run's bundle is named for the run and its destination, such as Last-rerun-iPhone.
+        name = next((run for run in ("Tests", "Rerun", "Last-rerun") if bundle.stem.startswith(run)), None)
+        hold(name if action == "test-without-building" else action)
+        only = [arg.partition(":")[2] for arg in args if arg.startswith("-only-testing:")]
+        summary, tests, build = results(name, only)
         bundle.mkdir(parents=True)
-        counts = {"errorCount": 0, "warningCount": 0, "analyzerWarningCount": 0}
-        (bundle / "build.json").write_text(setting("BUILD_RESULTS", json.dumps(counts)))
-        if action == "test":
-            summary = {"result": "Passed", "passedTests": 5, "failedTests": 0, "skippedTests": 0}
-            (bundle / "summary.json").write_text(setting("SUMMARY", json.dumps(summary)))
-            (bundle / "tests.json").write_text(setting("TESTS", '{"testNodes": []}'))
-            (bundle / "output.txt").write_text(setting("TEST_OUTPUT", "The test host started\n"))
-        finish(action, "Command line invocation:\n** " + action.upper() + " SUCCEEDED **")
+        (bundle / "build.json").write_text(json.dumps(build))
+        if action != "build":
+            (bundle / "summary.json").write_text(json.dumps(summary))
+            (bundle / "tests.json").write_text(json.dumps(tests))
+            # A run whose every bundle failed to launch leaves no output.
+            (bundle / "output.txt").write_text("The test host started\n" if summary["passedTests"] else "")
+        failed = summary["failedTests"] > 0
+        finish(action, "Command line invocation:\n** " + action.upper() + (" FAILED **" if failed else " SUCCEEDED **"),
+               65 if failed else 0)
 elif tool == "xcrun" and args[0] == "swift-format":
     hold("LINT")
     finish("LINT", "")
@@ -285,7 +310,7 @@ class Fixture(unittest.TestCase):
         named = []
         for tool, *args in self.events(path=path):
             if tool == "xcodebuild":
-                named.append("xcodebuild " + (args[-1] if args[-1] in ("build", "test") else args[0]))
+                named.append("xcodebuild " + (args[0] if len(args) == 1 else args[-1]))
             elif tool == "xcrun":
                 if args[1:2] == ["--set"]:
                     args = [args[0], *args[3:]]

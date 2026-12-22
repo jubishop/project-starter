@@ -1,0 +1,159 @@
+"""Exercise bin/check-ios's reruns of what failed only from outside the tests, with the results that a fake xcodebuild
+gives each run.
+
+The failures are as Xcode 27.3 reported them on December 22, 2026, from a small app whose parallel tests ran on clones
+of a Simulator: one clone was shut down during a UI test, and a UI test runner lost its executable.
+"""
+
+import json
+import unittest
+
+from ios_fixture import Fixture
+
+STOPPED = {"testName": "testList()", "targetName": "AppUITests", "failureText": "Test crashed with signal term.",
+           "testIdentifierString": "ListTests/testList()",
+           "testIdentifierURL": "test://com.apple.xcode/App/AppUITests/ListTests/testList"}
+KILLED = {"testName": "adds(value:)", "targetName": "AppTests", "failureText": "Test crashed with signal kill.",
+          "testIdentifierString": "SumTests/adds(value:)",
+          "testIdentifierURL": "test://com.apple.xcode/App/AppTests/SumTests/adds(value:)"}
+STOPPED_NAME, KILLED_NAME = "AppUITests/ListTests/testList", "AppTests/SumTests/adds(value:)"
+UNLAUNCHED = {"testName": "AppUITests-Runner encountered an error", "targetName": "AppUITests",
+              "failureText": "Failed to install or launch the test runner. (Underlying Error: Simulator device failed "
+                             "to launch com.example.AppUITests.xctrunner.)",
+              "testIdentifierString": "AppUITests-Runner encountered an error"}
+UNLAUNCHED_HOST = {**UNLAUNCHED, "testName": "App encountered an error", "targetName": "AppTests"}
+ASSERTION = {**STOPPED, "testName": "testAdd()", "failureText": "XCTAssertTrue failed",
+             "testIdentifierString": "ListTests/testAdd()",
+             "testIdentifierURL": "test://com.apple.xcode/App/AppUITests/ListTests/testAdd"}
+SERIAL = ["-parallel-testing-enabled", "NO"]
+CLONES = ["-parallel-testing-worker-count", "3"]
+
+
+class Reruns(Fixture):
+    def check_with(self, check, *args, env=None, **runs):
+        """Run a check whose test runs, Tests, Rerun, and Last_rerun, give these results."""
+        self.clear_events()
+        runs = {name.replace("_", "-"): run for name, run in runs.items()}
+        return self.check(*args, check=check, FAKE_FAILURES=json.dumps(runs), **(env or {}))
+
+    def ran_tests(self):
+        """Return each test run's action, its options for Simulators, and the tests it names."""
+        return [(args[-1], args[args.index("-destination") + 2:args.index("-collect-test-diagnostics")],
+                 [arg.removeprefix("-only-testing:") for arg in args if arg.startswith("-only-testing:")])
+                for args in self.events("xcodebuild") if args[-1].startswith("test")]
+
+    def boots_before(self, run):
+        """Return whether the check waited for its Simulator to boot right before a test run, counting from 0."""
+        steps = [step for step in self.steps() if step.startswith(("simctl boot", "xcodebuild test"))]
+        runs = [index for index, step in enumerate(steps) if step.startswith("xcodebuild test")]
+        return steps[runs[run] - 1] == "simctl bootstatus"
+
+
+class RerunTests(Reruns):
+    def test_reruns_stopped_tests_one_at_a_time_on_its_booted_simulator_and_records_that(self):
+        result = self.check_with(0, Tests={"failures": [STOPPED, KILLED]})
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME, KILLED_NAME])])
+        self.assertTrue(self.boots_before(1))
+        self.assertIn("The tests on iPhone failed only from outside them, so these run again:\n"
+                      f"  {STOPPED_NAME}: Test crashed with signal term.\n"
+                      f"  {KILLED_NAME}: Test crashed with signal kill.\n==>", result.stdout)
+        ran_again = f"after a rerun of what failed only from outside the tests: {STOPPED_NAME}, {KILLED_NAME}"
+        self.assertIn(f"iOS checks passed with no warnings, {ran_again}. Evidence:", result.stdout)
+        reruns = [{"destination": "iPhone", "run": "Rerun", "failures": {
+            STOPPED_NAME: "Test crashed with signal term.", KILLED_NAME: "Test crashed with signal kill."}}]
+        self.assertEqual(json.loads((self.runs()[0] / "run.json").read_text())["reruns"], reruns)
+        self.assertEqual(self.records()[0]["reruns"], reruns)
+        self.assertIn(ran_again, self.check("--reuse", check=0).stdout)
+        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+
+    def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
+        # The clone that was shut down first failed to launch the app again, and then ran its other tests.
+        launch = "Simulator device failed to launch com.example.App."
+        self.check_with(0, Tests={"failures": [STOPPED], "errors": [launch]})
+        self.assertEqual(len(self.ran_tests()), 2)
+        for failing in ({"Tests": {"errors": [launch]}},
+                        {"Tests": {"failures": [STOPPED]}, "Rerun": {"errors": [launch]}},
+                        {"Tests": {"failures": [STOPPED], "errors": [launch + " Then more."]}}):
+            with self.subTest(failing=failing):
+                self.assertIn("the result bundle counts errorCount 1", self.check_with(1, **failing).stderr)
+
+    def test_reruns_unlaunched_bundles_whole_with_the_stopped_tests_outside_them_on_as_many_simulators(self):
+        # The stopped UI test runs again with its bundle. No test passed in the first run, so it left no output.
+        result = self.check_with(0, Tests={"failures": [STOPPED, KILLED, UNLAUNCHED], "passed": 0})
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", CLONES, ["AppUITests", KILLED_NAME])])
+        self.assertFalse(self.boots_before(1))
+        self.assertIn("  AppUITests: Failed to install or launch the test runner.\n", result.stdout)
+        self.assertNotIn(f"  {STOPPED_NAME}:", result.stdout)
+
+    def test_runs_what_failed_to_launch_again_a_last_time_on_its_booted_simulator(self):
+        both = {"failures": [UNLAUNCHED, UNLAUNCHED_HOST]}
+        for first, again, last in ((both, both, ["AppUITests", "AppTests"]), (both, {"failures": [UNLAUNCHED]},
+                                                                              ["AppUITests"]),
+                                   # Only the test that ran again, not its whole bundle.
+                                   ({"failures": [STOPPED, KILLED]}, {"failures": [UNLAUNCHED]}, [STOPPED_NAME])):
+            with self.subTest(last=last):
+                self.check_with(0, Tests=first, Rerun=again)
+                self.assertEqual(self.ran_tests()[2:], [("test-without-building", SERIAL, last)])
+                self.assertTrue(self.boots_before(2))
+
+    def test_any_other_failure_fails_the_run_without_a_rerun(self):
+        never_ended = {"nodeType": "Test Case", "nodeIdentifier": "ListTests/testNext()", "result": "unknown"}
+        runtime_warning = {"nodeType": "Runtime Warning", "name": "Publishing changes from background threads"}
+        cases = {
+            "an assertion": {"failures": [STOPPED, ASSERTION]},
+            "a crash of the test's own": {"failures": [{**STOPPED, "failureText": "Test crashed with signal abrt."}]},
+            "an assertion before something stopped the test": {
+                "failures": [{**STOPPED, "failureText": "XCTAssertTrue failed"}, STOPPED]},
+            "a runner that hung once launched": {
+                "failures": [{**UNLAUNCHED, "failureText": "The test runner hung before establishing connection."}]},
+            "an unlaunched bundle of no target": {"failures": [{**UNLAUNCHED, "targetName": ""}]},
+            "a failure the summary doesn't list": {"failures": [STOPPED], "failed": 2},
+            "another build error": {"failures": [UNLAUNCHED], "errors": ["Coverage data could not be read"]},
+            "a build error beside a stopped test": {"failures": [STOPPED], "errors": ["Failed to launch"]},
+            "a test that never ended": {"failures": [STOPPED], "nodes": [never_ended]},
+            "a runtime warning": {"failures": [STOPPED], "nodes": [runtime_warning]},
+            "a build warning": {"failures": [STOPPED]}}
+        for case, run in cases.items():
+            with self.subTest(case):
+                env = {"FAKE_OUTPUT_test": "ld: warning: '/nonexistent' not found"} if case == "a build warning" else {}
+                result = self.check_with(1, Tests=run, env=env)
+                self.assertIn("Tests on iPhone failed; see", result.stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
+        self.assertEqual(self.records(), [])
+
+    def test_a_failed_rerun_fails_the_check(self):
+        stopped, unlaunched = {"failures": [STOPPED]}, {"failures": [UNLAUNCHED]}
+        cases = {
+            "an assertion": (stopped, {"Rerun": {"failures": [ASSERTION]}}, 2, "Rerun on iPhone failed; see"),
+            "a test stopped again": (stopped, {"Rerun": stopped}, 2, "Rerun on iPhone failed from outside the tests "
+                                     f"too: {STOPPED_NAME}: Test crashed with signal term."),
+            # xcodebuild passes when -only-testing names no test.
+            "a test that didn't run": (stopped, {"Rerun": {"unrun": [STOPPED["testIdentifierURL"]]}}, 2,
+                                       f"{STOPPED_NAME} did not pass"),
+            "an app that never launches": (unlaunched, {"Rerun": unlaunched, "Last_rerun": unlaunched}, 3,
+                                           "Last rerun on iPhone failed from outside the tests too: AppUITests: Failed "
+                                           "to install or launch the test runner.")}
+        for case, (first, again, count, message) in cases.items():
+            with self.subTest(case):
+                result = self.check_with(1, Tests=first, **again)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(len(self.ran_tests()), count)
+                self.assertEqual(json.loads((self.runs()[-1] / "run.json").read_text())["result"], "failed")
+        self.assertEqual(self.records(), [])
+        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+
+
+class MyMacRerunTests(Reruns):
+    settings = {**Fixture.settings, "destinations": ["My Mac"], "packageTests": []}
+
+    def test_reruns_on_my_mac_as_before_and_only_once(self):
+        self.check_with(0, Tests={"failures": [KILLED, UNLAUNCHED]})
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", [], ["AppUITests", KILLED_NAME])])
+        self.assertNotIn("simctl create", self.steps())
+        result = self.check_with(1, Tests={"failures": [UNLAUNCHED]}, Rerun={"failures": [UNLAUNCHED]})
+        self.assertIn("Rerun on My Mac failed from outside the tests too: AppUITests", result.stderr)
+        self.assertEqual(len(self.ran_tests()), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

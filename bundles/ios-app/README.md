@@ -92,7 +92,9 @@ pass and the gate's approval.
   that didn't pass, passed no test, or skipped one; a runtime warning; or a
   runtime diagnostic, such as the Main Thread Checker's, in the tests'
   output. It fails a test run that exports no output too, as when an Xcode
-  release renames those files, since then it scanned nothing.
+  release renames those files, since then it scanned nothing. With
+  `--outside`, it tells a run that failed only
+  [from outside its tests](#reruns-of-failures-from-outside-the-tests) apart.
 - `bin/check-ios` runs the format check, each package's tests, a Release
   build for the Simulator, and the test plan on each destination: a
   Simulator of the newest iPhone or iPad that it creates on the newest iOS
@@ -148,6 +150,42 @@ track none for their projects, so AppTelemetry's exact pin alone says that a
 sync brought another sentry-cocoa. The hash covers all of them for every
 folder: a package's update rebuilds the others too, which is rare and costs
 minutes. A second Mac's lane keeps the hashes with its build output.
+
+### Reruns of failures from outside the tests
+
+When every failure of a test run came from outside its tests, `bin/check-ios`
+names them and runs only what failed so once more, on the build it has
+([issue #178](https://github.com/jubishop/project-starter/issues/178)):
+
+- **A stopped test** has "Test crashed with signal term." or "signal kill." as
+  its only failure. Quitting Device Hub, Xcode's Simulator app, shuts down
+  every booted Simulator, for one. These tests run one at a time on the check's
+  own Simulator, once it has finished booting. The build error "Simulator
+  device failed to launch" and an app's bundle ID may come with them, since
+  `xcodebuild` restarts the runner where it was stopped, and its first launch
+  there can fail.
+- **An unlaunched bundle** fails with "Failed to install or launch the test
+  runner", as one did seconds after its clone had booted. It runs whole, with
+  any stopped tests of other bundles, on as many Simulators as before. If it
+  fails to launch again, what failed so runs a last time, as stopped tests do.
+
+Screenr's own check settled these kinds and where each runs again
+([#714](https://github.com/jubishop/screenr/issues/714),
+[#769](https://github.com/jubishop/screenr/issues/769),
+[#872](https://github.com/jubishop/screenr/issues/872)). On 2026-12-22, a small
+app's tests on Xcode 27.3 gave the same two texts when a clone was shut down
+during a UI test, and when a UI test runner lacked its executable. One shut down
+in the seconds before its runner had connected gave "Lost pending connection to
+the test runner after launch." instead, which still fails the check, since a
+runner that ends by its own fault could leave it too.
+
+Any other problem beside them fails the run as before, such as an assertion, a
+warning, a skipped test, a runtime diagnostic, another build error, or a failure
+the summary counts but doesn't list. So does any other failure of a rerun, or a
+rerun that doesn't run each test it was given, so an app that can't install
+still fails. `run.json` and the recorded pass list what ran again, and the
+check's last line and `--reuse` name it. On My Mac, which has no Simulator of
+the check's own, a rerun is like the first run and there is no last one.
 
 ### Evidence
 

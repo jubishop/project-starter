@@ -49,6 +49,8 @@ NOT_A_WARNING = re.compile(r"appintentsmetadataprocessor\[\d+:\d+\] warning: Met
                            r"no AppIntents\.framework dependency found$")
 # swift test colors its diagnostics even when its output goes to a file.
 TERMINAL_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+# bin/check-swift-results's exit status for a test run whose only failures came from outside its tests.
+OUTSIDE = 3
 LANE_NAME = re.compile(r"[a-z][a-z0-9-]*")
 CONFIG_KEY = re.compile(r"[A-Za-z][A-Za-z0-9-]*(?:\.[^\s.]+)*\.[A-Za-z][A-Za-z0-9-]*")
 
@@ -216,8 +218,9 @@ def passed(key, tools, now=None):
     return found
 
 
-def record(key, tools, evidence, host=None, now=None):
-    """Record a pass for these files, and remove records older than LIFETIME."""
+def record(key, tools, evidence, host=None, reruns=(), now=None):
+    """Record a pass for these files, with what it ran again, as the run's report lists it, and remove records older
+    than LIFETIME."""
     now = now or datetime.now(timezone.utc)
     directory = store()
     directory.mkdir(parents=True, exist_ok=True)
@@ -229,7 +232,7 @@ def record(key, tools, evidence, host=None, now=None):
             pass
     entry = {"key": key, "toolchain": tools, "passedAt": now.isoformat(timespec="seconds"),
              "commit": git("rev-parse", "HEAD").strip(), "checkout": str(ROOT), "evidence": str(evidence),
-             "host": host}
+             "host": host, "reruns": list(reruns)}
     with tempfile.NamedTemporaryFile("w", dir=directory, suffix=".tmp", delete=False) as stream:
         json.dump(entry, stream)
         stream.write("\n")

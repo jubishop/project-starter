@@ -92,6 +92,13 @@ class CheckStops(Stops):
         release.touch()
         self.assert_stopped(process, output)
 
+    def test_a_stop_during_a_rerun_deletes_its_simulator(self):
+        stopped = {"failureText": "Test crashed with signal term.", "targetName": "AppUITests",
+                   "testIdentifierURL": "test://com.apple.xcode/App/AppUITests/ListTests/testList"}
+        process, output, _ = self.start_held("Rerun", FAKE_FAILURES=json.dumps({"Tests": {"failures": [stopped]}}))
+        process.terminate()
+        self.assert_stopped(process, output)
+
     def test_nohup_keeps_a_check_running_past_its_closed_terminal(self):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         process, output, release = self.start_held("test")
