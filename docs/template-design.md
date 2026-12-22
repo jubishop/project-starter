@@ -1667,7 +1667,17 @@ their settings; these choices shaped them:
 - Build-time secrets reach the archive as an xcconfig under `.build/` that
   lives only for the archive, from a file that must sit outside the
   repository or be ignored and untracked. Values with `$` are refused rather
-  than escaped, and `//` is split so xcconfig doesn't read a comment.
+  than escaped, and `$()` splits slashes and follows a final `;`, since Xcode
+  would read `//` as a comment and drop the `;`.
+- A release's logs replace each secret's value with its name. Dropping only
+  the block of settings `xcodebuild` starts its output with was rejected: an
+  archive with Xcode 27.3 on 2026-12-21 also logged the values in compiler
+  commands, escaped for a shell, and in what a build script printed. The
+  derived data held them too, so it goes when the archive ends rather than
+  after the upload, which a failed release never reached. A stopped release
+  interrupts `xcodebuild` rather than killing it, since the compilers of a
+  killed one went on writing derived data after its deletion
+  ([issue #154](https://github.com/jubishop/project-starter/issues/154)).
 - The app's first App Store version gets no What's New text, which Apple
   refuses for it, as fastlane's `deliver` skips it.
 - Export options are generated, with the team the archive names, so no app

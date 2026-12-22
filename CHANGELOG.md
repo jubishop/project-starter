@@ -3,6 +3,59 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.24.1 — 2026-12-21
+
+### Synced
+
+- The `ios-app` bundle's release commands keep the values in the
+  `buildSecrets` file out of what a release leaves behind
+  ([issue #154](https://github.com/jubishop/project-starter/issues/154)).
+  `xcodebuild` starts its output with every setting it gets from that file,
+  so each release's `archive.log` held the secrets. The logs, and the errors
+  a failed release prints from them, now show a secret's name, such as
+  `<APP_KEY>`, in place of its value, in compiler commands and build scripts'
+  output too. The archive's derived data, which also held the values and
+  stayed after a failed release, is deleted as soon as the archive ends. A
+  SIGTERM now stops a release command as Ctrl-C does, so the derived data and
+  the secrets' temporary xcconfig go then too. The archived app still holds
+  each value its own settings use.
+- A secret with three slashes in a row, or a final `;`, reaches the archive
+  whole. Before, Xcode dropped the `;`, and everything from the second of the
+  slashes on.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app` and sets `buildSecrets`, which only
+Groceries does: once no release is running, delete `archive.log`,
+`DerivedData/`, and any `secrets.xcconfig` from each folder in
+`.build/xcode/releases/`, in every checkout, since releases before this sync
+left the secrets there. Don't print those logs.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the bundle's changed, and Groceries has no file of its own that imports
+or names a managed module, so no adopter's imports or script tests can
+change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.24.0's bundle, the new
+release tests failed: a failed archive printed its secrets in its error, a
+successful one left them in `archive.log`, and one stopped by a SIGTERM left
+them in its log, derived data, and xcconfig.
+
+With Xcode 27.3, the release's archive step ran the real `xcodebuild` on a
+small app whose Info.plist, compiler flags, and build script use made-up
+secrets. The log held each only by name, and after an archive that succeeded,
+failed, or was stopped at any of several points, no other file but the
+archived app and its debug symbols held one. A plain archive of the same app left them in its log and
+its derived data. Values with spaces, quotes, a final `;`, repeated slashes,
+and accented letters reached the build whole.
+
 ## 4.24.0 — 2026-12-21
 
 ### Synced

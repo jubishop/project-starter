@@ -43,7 +43,7 @@ with open(os.environ["FAKE_EVENTS"], "a") as stream:
 sys.exit(int(os.environ.get("FAKE_GATE_STATUS", "0")))
 '''
 FAKES = r'''
-import json, os, plistlib, re, subprocess, sys, urllib.parse, urllib.request, uuid
+import json, os, plistlib, re, subprocess, sys, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 event = {"tool": tool, "args": args}
@@ -79,8 +79,29 @@ def finish(status=0):
 if tool == "xcodebuild" and "archive" in args:
     archive = Path(option("-archivePath"))
     build = next(arg.split("=", 1)[1] for arg in args if arg.startswith("CURRENT_PROJECT_VERSION="))
+    values = []
     if "-xcconfig" in args:
         event["xcconfig"] = Path(option("-xcconfig")).read_text()
+        # Like the real xcodebuild, it reads a comment from // on, drops a final semicolon, logs the settings, and
+        # escapes the values it puts in a command, a script it runs prints them plain, and its derived data records
+        # them.
+        print(f"Build settings from configuration file '{option('-xcconfig')}':")
+        for line in event["xcconfig"].splitlines():
+            line = re.sub(r";$", "", line.partition("//")[0])
+            print("    " + line)
+            values.append(line.partition(" = ")[2].replace("$()", ""))
+        print("    swiftc", *("-D" + re.sub(r"([^A-Za-z0-9_@%+:,./-])", r"\\\1", value) for value in values))
+        print("The script read", *values)
+        derived = Path(option("-derivedDataPath"))
+        derived.mkdir()
+        (derived / "manifest.json").write_text(json.dumps(values))
+    if setting("ARCHIVE_HANGS"):
+        Path(setting("ARCHIVE_HANGS")).touch()
+        try:
+            time.sleep(60)
+        except KeyboardInterrupt:
+            event["interrupted"] = True
+            finish(130)
     version = re.search(r"MARKETING_VERSION = (\S+)", Path(setting("VERSION_FILE")).read_text())[1]
     if setting("TOUCH"):
         Path(setting("TOUCH")).write_text("changed during the archive\n")
@@ -91,7 +112,8 @@ if tool == "xcodebuild" and "archive" in args:
     (archive / "Info.plist").write_bytes(plistlib.dumps({"ApplicationProperties": {
         "CFBundleIdentifier": "com.example.App", "CFBundleShortVersionString": version, "CFBundleVersion": build,
         "Team": "TEAM1234"}}))
-    print("** ARCHIVE SUCCEEDED **" if not setting("ARCHIVE_STATUS") else "error: Signing failed\n** ARCHIVE FAILED **")
+    print("** ARCHIVE SUCCEEDED **" if not setting("ARCHIVE_STATUS") else
+          " ".join(["error: Signing failed", *values]) + "\n** ARCHIVE FAILED **")
     finish(int(setting("ARCHIVE_STATUS", "0")))
 if tool == "xcodebuild" and "-exportArchive" in args:
     event["options"] = plistlib.loads(Path(option("-exportOptionsPlist")).read_bytes())

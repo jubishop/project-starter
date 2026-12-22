@@ -8,7 +8,9 @@ tester route of the fake.
 import fcntl
 import json
 from pathlib import Path
+import subprocess
 import sys
+import time
 import unittest
 
 sys.dont_write_bytecode = True
@@ -304,14 +306,63 @@ class Release(Fixture):
         self.assertEqual(self.origin_git("rev-parse", "main"), main)
         secrets = home / ".config/app/build.env"
         secrets.parent.mkdir(parents=True)
-        secrets.write_text('# The server key\nexport APP_KEY="abc//def"\nSERVER = https://example.com\n')
+        secrets.write_text('# The server key\nexport APP_KEY="abc///def;"\nSERVER = https://example.com\n')
         self.run_command("bin/testflight", env={"HOME": str(home)})
         [archive] = self.archives()
-        self.assertEqual(archive["xcconfig"], "APP_KEY = abc/$()/def\nSERVER = https:/$()/example.com\n")
+        self.assertEqual(archive["xcconfig"], "APP_KEY = abc/$()/$()/def;$()\nSERVER = https:/$()/example.com\n")
         xcconfig = Path(archive["args"][archive["args"].index("-xcconfig") + 1])
         self.assertEqual(xcconfig.parent, self.repo / ".build/xcode/releases/v1.0.1b10")
         self.assertFalse(xcconfig.exists())
         self.assertEqual(self.git("status", "--porcelain", "--ignored", "--", "ios"), "")
+
+    def use_build_secrets(self, text):
+        """Release with a secrets file outside the repository, and return the folder of the next release."""
+        (self.base / "build.env").write_text(text)
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"]["buildSecrets"] = str(self.base / "build.env")
+        self.commit("Use build secrets", {".project-starter.json": json.dumps(manifest, indent=2) + "\n"})
+        return self.repo / ".build/xcode/releases/v1.0.1b10"
+
+    def test_a_release_leaves_no_build_secret_in_its_folder_or_output(self):
+        folder = self.use_build_secrets("APP_KEY=server-key///with 'quotes' = and-more;\n"
+                                        "SERVER=https://secret.example.com\n"
+                                        "DSN=https://secret.example.com/dsn-token\nUNSET=\n")
+        for failed in (True, False):
+            with self.subTest(failed=failed):
+                result = self.run_command("bin/testflight", code=int(failed),
+                                          env={"FAKE_ARCHIVE_STATUS": "65"} if failed else None)
+                left = {"output": result.stdout + result.stderr,
+                        **{str(path.relative_to(folder)): path.read_text(errors="replace")
+                           for path in folder.rglob("*") if path.is_file()}}
+                self.assertIn("archive.log", left)
+                for name, text in left.items():
+                    for part in ("server-key", "quotes", "and-more", "secret.example.com", "dsn-token"):
+                        self.assertNotIn(part, text, name)
+                # The log still says which settings the archive got, and a failure still says why.
+                for line in ("APP_KEY = <APP_KEY>", "SERVER = <SERVER>", "DSN = <DSN>", "UNSET = ",
+                             "-D<APP_KEY> -D<SERVER> -D<DSN> -D", "The script read <APP_KEY> <SERVER> <DSN>"):
+                    self.assertIn(line, left["archive.log"])
+                if failed:
+                    self.assertIn("Archiving failed with status 65.", result.stderr)
+                    self.assertIn("error: Signing failed <APP_KEY> <SERVER> <DSN>", result.stderr)
+                    self.assertIn("** ARCHIVE FAILED **", result.stderr)
+
+    def test_a_stopped_release_stops_its_archive_and_removes_the_build_secrets(self):
+        folder, started = self.use_build_secrets("APP_KEY=server-key\n"), self.base / "started"
+        with subprocess.Popen([str(self.repo / "bin/testflight")], cwd=self.repo, stdin=subprocess.DEVNULL,
+                              env={**self.env, "FAKE_ARCHIVE_HANGS": str(started)}, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as release:
+            deadline = time.monotonic() + 60
+            while not started.exists() and release.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            release.terminate()
+            output = release.communicate(timeout=30)
+        self.assertEqual(release.returncode, 130, output)
+        self.assertIn("stopped before the command finished", output[1])
+        # xcodebuild was interrupted, not killed, so its compilers stop before its derived data goes.
+        [archive] = self.archives()
+        self.assertTrue(archive["interrupted"])
+        self.assertEqual([path.name for path in folder.iterdir()], ["archive.log"])
 
 
 class Testers(Fixture):

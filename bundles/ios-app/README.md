@@ -215,7 +215,12 @@ They share these rules:
 - With `buildSecrets`, the archive gets the file's `NAME=value` lines as
   build settings through an xcconfig that lives under `.build/` only for the
   archive. The file must sit outside the repository or be ignored and
-  untracked.
+  untracked. `xcodebuild` prints each setting an xcconfig holds and records
+  it in its derived data, so the release's logs and errors show a secret's
+  name, such as `<APP_KEY>`, wherever its value would appear, and the derived
+  data goes as soon as the archive ends, even when it fails or Ctrl-C or a
+  SIGTERM stops the release. The archived app still holds each value its own
+  settings use.
 
 ### Release tests
 
