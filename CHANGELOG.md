@@ -80,8 +80,10 @@ new tests failed.
 
 In `bin/check-linux`'s container, the stop test that had been flaky ran with
 only its SIGHUP, 8 at a time on 3 CPUs. It failed 3 of 24 runs on 4.28.0 and
-none of 48 with this release's `bin/check-ios`. The `ios-app` tests now also
-fail when a command that handles stops starts a thread that a stop could reach.
+none of 48 with this release's `bin/check-ios`. Whole stop tests, of
+`bin/check-ios`, the release commands, and this repository's `bin/check`, then
+passed 120 of 120 runs there. The `ios-app` tests now also fail when a command
+that handles stops starts a thread that a stop could reach.
 
 No real Sentry issue was changed: a fake Sentry CLI stood in, which leaves a
 resolved issue as it is and keeps a commit's link until the issue is reopened,
