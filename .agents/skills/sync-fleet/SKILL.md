@@ -42,8 +42,10 @@ options, and pass `--force` only on the user's choice.
 
 ## Finish
 
-Rerun `bin/sync --status` to confirm that no adopter is behind or drifting
-beyond those reported. Report each adopter's outcome: synced and pushed (with
+Rerun `bin/sync --status` to confirm that no adopter is behind, drifting, or
+holding [files from another
+release](../../../docs/releases.md#files-from-another-release) beyond those
+reported. Report each adopter's outcome: synced and pushed (with
 CI results where required), already current, or skipped and why. File or
 reuse the release process's issue for each adopter left behind, and close the
 issue of each adopter this run brought current. When an adopter

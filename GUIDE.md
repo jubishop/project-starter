@@ -127,6 +127,7 @@ the adopter's checks pass; take the steps of
 [checked files in bundles](docs/releases.md#checked-files-in-bundles).
 `bin/sync --status` reports each adopter's
 version, drift, overrides, bundles,
+[files from another release](docs/releases.md#files-from-another-release),
 [imports of managed modules](docs/releases.md#imports-of-managed-modules),
 and [tests that run managed scripts](docs/releases.md#tests-that-run-managed-scripts).
 

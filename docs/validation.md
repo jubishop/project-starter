@@ -158,7 +158,13 @@ itself, so adopter documents never become test fixtures. It covers:
   `_knowledge.py` as a whole file name, with or without `bin/`, and the names
   it uses, beside that file's imports. Markdown pages, `.project-starter.json`,
   managed, untracked, and binary files, files that name only `bin/check`, and
-  names such as `test_checks.py` list nothing. The adoption test also
+  names such as `test_checks.py` list nothing. In a third fleet, a real merge
+  of a branch that enables a bundle into a default branch that took a later
+  release leaves one file the release changed, one it added, and one it
+  dropped, and `--status` counts all three beside a drift of 0 until a sync
+  settles them. Adopters that match the release they name, on the latest
+  release or an older one, with overrides or a bundle, report nothing more,
+  and one whose release can't be read says why. The adoption test also
   confirms that the copied CI workflow runs `bin/check --full`. An overridden
   file keeps its local change and names the upstream diff when a release
   changes it. A release that adds

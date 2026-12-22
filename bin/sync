@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Copy a Project Starter release, with any bundles an adopter enables, into adopters, list a release's bundles, or
-report the fleet's versions, drift, bundles, and uses of managed modules."""
+report the fleet's versions, drift, files from another release, bundles, and uses of managed modules."""
 
 import argparse
 import ast
+import functools
 import io
 import json
 import os
@@ -83,6 +84,7 @@ def latest_tag():
     return tags[0]
 
 
+@functools.cache
 def release(ref):
     """Return the label, the foundation's {path: (bytes, executable)}, and its checked bundles at a ref."""
     files, raw = {}, {}
@@ -593,6 +595,35 @@ def own_module_files(repo, managed):
     return reports
 
 
+def release_mismatch(repo, manifest):
+    """Return how many of the manifest's files differ from what a sync of the release it names records, or why that is
+    unknown, or None when they match.
+
+    Drift can't show this, since it compares each file with the manifest's own digest. A Git merge makes it without a
+    conflict, by keeping one side's older files and digests with the other side's later version.
+    """
+    ref = manifest["ref"]
+    if ref == "worktree":
+        return "files not compared: worktree names no release"
+    if git("rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False).returncode:
+        return "files not compared: " + ref + " isn't in this repository"
+    try:
+        label, files, available = release(ref)
+        enabled = enabled_bundles(manifest, available, label, (), ())
+        _, result = plan(repo, label, files, manifest, False, enabled, available)
+    except (RuntimeError, ValueError) as error:
+        return "files not compared: " + str(error)
+    synced = json.loads(result.writes[MANIFEST][0])
+    count = 0
+    for kind in ("managed", "blocks"):
+        recorded, expected = manifest.get(kind, {}), synced[kind]
+        count += sum(recorded.get(path) != expected.get(path) for path in set(recorded) | set(expected))
+    if not count:
+        return None
+    return (str(count) + (" file doesn't" if count == 1 else " files don't") + " match " + ref + "; run bin/sync to update"
+            + (" it" if count == 1 else " them"))
+
+
 def status(root, ref):
     label, files, _ = release(ref or latest_tag())
     latest = json.loads(files[MANIFEST][0])["version"]
@@ -612,7 +643,9 @@ def status(root, ref):
                 drift += current != expected
         line = repo.name + "  " + manifest["version"] + " (" + manifest["ref"] + ")  drift " + str(drift) + "  overrides " + str(len(overrides))
         line += "  bundles " + ", ".join(sorted(manifest[BUNDLES])) if manifest.get(BUNDLES) else ""
-        print(line + ("" if manifest["version"] == latest else "  behind " + latest + " (" + label + ")"))
+        line += "" if manifest["version"] == latest else "  behind " + latest + " (" + label + ")"
+        mismatch = release_mismatch(repo, manifest)
+        print(line + ("  " + mismatch if mismatch else ""))
         for report in own_imports(repo, manifest["managed"]) + own_module_files(repo, manifest["managed"]):
             print("  " + report)
     return 0
@@ -635,8 +668,9 @@ def main():
                         help="Disable a bundle, removing its files and settings; repeat for more")
     parser.add_argument("--list-bundles", action="store_true", help="List the release's bundles and descriptions")
     parser.add_argument("--status", action="store_true",
-                        help="Report every adopter under --root, with the managed names its own files import"
-                             " and its own files that name a managed module, such as tests that run managed scripts")
+                        help="Report every adopter under --root, with the managed files that don't match the release"
+                             " its manifest names, the managed names its own files import, and its own files that name"
+                             " a managed module, such as tests that run managed scripts")
     parser.add_argument("--root", type=Path, default=Path("~/projects"), help="Directory containing adopters")
     parser.add_argument("--ref", help="Release tag or commit (default: latest v* tag); WORKTREE uses this checkout")
     parser.add_argument("--dry-run", action="store_true", help="Report planned changes without writing")

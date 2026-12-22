@@ -103,6 +103,15 @@ class SyncTests(unittest.TestCase):
         self.commit(source, tag)
         self.run_command("git", "tag", tag, cwd=source)
 
+    def set_version(self, source, version):
+        path = source / "starter/.project-starter.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "version": version}, indent=2) + "\n")
+
+    def status(self, root, source):
+        """Return each adopter's own line of the status report, by name."""
+        report = self.sync("--status", "--root", str(root), source=source).stdout
+        return {line.split()[0]: line for line in report.splitlines() if not line.startswith(" ")}
+
     def check_documents(self, repo, check=True):
         return self.run_command("bin/check", "--documents-only", cwd=repo, check=check)
 
@@ -802,6 +811,107 @@ class SyncTests(unittest.TestCase):
         self.assertIn("drift 1", lines["drifted"])
         self.assertIn("drift 0", lines["current"])
         self.assertIn("overrides 1", lines["overridden"])
+
+    def fleet_of_two_releases(self):
+        """Return a source whose v2.2.0 changes, adds, and drops a file of its service bundle, and a fleet's folder."""
+        source = self.source()
+        files = {**SERVICE, "ops/retired.conf": "Restart=no\n"}
+        self.set_version(source, "2.1.0")
+        self.add_bundle(source, "service", files, SERVICE_DETAILS, tag="v2.1.0")
+        self.set_version(source, "2.2.0")
+        (source / "bundles/service/files/ops/retired.conf").unlink()
+        self.add_bundle(source, "service", {"bin/service-stop": "#!/bin/sh\n"}, SERVICE_DETAILS)
+        self.edit_bundle(source, "service", "bin/service-address", "# upstream change\n", "v2.2.0")
+        fleet = self.base / "projects"
+        fleet.mkdir()
+        return source, fleet
+
+    def test_status_reports_files_a_merge_left_from_another_release(self):
+        source, fleet = self.fleet_of_two_releases()
+        repo = self.target("projects/merged")
+        self.sync("--init", "--ref", "v2.1.0", str(repo), source=source)
+        self.commit(repo, "Adopt")
+        # A branch enables the bundle while main takes the next release, which changes nothing else but the version.
+        self.run_command("git", "switch", "-c", "bundle", cwd=repo)
+        self.sync("--ref", "v2.1.0", "--bundle", "service", str(repo), source=source)
+        self.commit(repo, "Enable the service bundle")
+        self.run_command("git", "switch", "main", cwd=repo)
+        self.sync(str(repo), source=source)
+        self.assertEqual(self.run_command("git", "diff", "--name-only", cwd=repo).stdout, ".project-starter.json\n")
+        self.commit(repo, "Sync")
+        self.run_command("git", "merge", "--no-edit", "bundle", cwd=repo)
+        self.assertEqual(self.manifest(repo)["ref"], "v2.2.0")
+        self.check_documents(repo)
+
+        # One file the release changed, one it added, and one it dropped differ, though none has local changes.
+        clean = "merged  2.2.0 (v2.2.0)  drift 0  overrides 0  bundles service"
+        self.assertEqual(self.status(fleet, source), {
+            "merged": clean + "  3 files don't match v2.2.0; run bin/sync to update them"})
+        self.sync(str(repo), source=source)
+        self.assertEqual(self.status(fleet, source), {"merged": clean})
+        self.assertTrue((repo / "bin/service-stop").is_file())
+        self.assertFalse((repo / "ops/retired.conf").exists())
+
+    def test_status_counts_a_single_changed_or_added_file(self):
+        source, fleet = self.fleet_of_two_releases()
+        for name, relative in {"changed": "bin/service-address", "added": "bin/service-stop"}.items():
+            repo = self.target("projects/" + name)
+            self.sync("--init", "--bundle", "service", str(repo), source=source)
+            # An earlier release's manifest records that release's file, or none where the later release adds it.
+            manifest = self.manifest(repo)
+            path = repo / relative
+            if name == "changed":
+                path.write_text("# An earlier release's file\n")
+                manifest["managed"][relative] = digest(path)
+            else:
+                path.unlink()
+                del manifest["managed"][relative]
+            self.write_manifest(repo, manifest, "Adopt")
+        self.assertEqual(self.status(fleet, source), {
+            name: name + "  2.2.0 (v2.2.0)  drift 0  overrides 0  bundles service"
+                         "  1 file doesn't match v2.2.0; run bin/sync to update it" for name in ("changed", "added")})
+
+    def test_status_adds_nothing_for_an_adopter_that_matches_its_release(self):
+        source, fleet = self.fleet_of_two_releases()
+        for name, args in {"latest": (), "older": ("--ref", "v2.1.0"), "overridden": (),
+                           "bundled": ("--bundle", "service")}.items():
+            repo = self.target("projects/" + name)
+            self.sync("--init", *args, str(repo), source=source)
+            self.commit(repo, "Adopt")
+        overridden = fleet / "overridden"
+        doctor = overridden / "bin/doctor"
+        doctor.write_text(doctor.read_text() + "# local diagnostics\n")
+        self.write_manifest(overridden, {**self.manifest(overridden), "overrides": {"bin/doctor": "Local diagnostics"}},
+                            "Override doctor")
+        self.assertEqual(self.status(fleet, source), {
+            "latest": "latest  2.2.0 (v2.2.0)  drift 0  overrides 0",
+            "older": "older  2.1.0 (v2.1.0)  drift 0  overrides 0  behind 2.2.0 (v2.2.0)",
+            "overridden": "overridden  2.2.0 (v2.2.0)  drift 0  overrides 1",
+            "bundled": "bundled  2.2.0 (v2.2.0)  drift 0  overrides 0  bundles service",
+        })
+
+    def test_status_says_when_it_cannot_compare_an_adopter_with_its_release(self):
+        source, fleet = self.fleet_of_two_releases()
+        self.run_command("git", "tag", "v2.1.1", "v2.1.0", cwd=source)
+        for name, args in {"checkout": ("--ref", "WORKTREE"), "deleted": ("--ref", "v2.1.1"), "latest": (),
+                           "unbundled": ()}.items():
+            repo = self.target("projects/" + name)
+            self.sync("--init", *args, str(repo), source=source)
+            self.commit(repo, "Adopt")
+        self.run_command("git", "tag", "-d", "v2.1.1", cwd=source)
+        # The release the manifest names lacks a bundle it enables, which only --remove-bundle settles.
+        unbundled = fleet / "unbundled"
+        self.write_manifest(unbundled, {**self.manifest(unbundled), "bundles": {"retired": {}}}, "Enable a bundle")
+        self.assertEqual(self.status(fleet, source), {
+            "checkout": "checkout  2.2.0 (worktree)  drift 0  overrides 0"
+                        "  files not compared: worktree names no release",
+            "deleted": "deleted  2.1.0 (v2.1.1)  drift 0  overrides 0  behind 2.2.0 (v2.2.0)"
+                       "  files not compared: v2.1.1 isn't in this repository",
+            "latest": "latest  2.2.0 (v2.2.0)  drift 0  overrides 0",
+            "unbundled": "unbundled  2.2.0 (v2.2.0)  drift 0  overrides 0  bundles retired"
+                         "  files not compared: Project Starter v2.2.0 has no bundle retired; it has service. Remove"
+                         " one it dropped with --remove-bundle retired",
+        })
 
     def test_status_lists_the_managed_names_each_adopters_own_files_import(self):
         python = "#!/usr/bin/env python3\n"

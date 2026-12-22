@@ -208,6 +208,26 @@ listed files' tests the way the adopter runs them, and delete the clone. An
 adopter whose test fails gets a manual follow-up that names the test and its
 fix, and takes the [fleet sync](#sync-the-fleet) steps with checks.
 
+## Files from another release
+
+`bin/sync --status` also compares the managed files and hashes each adopter's
+manifest records with those a sync of the release it names would record.
+`3 files don't match v4.27.0` means that the adopter holds another release's
+files, so it may lack fixes of the release it claims. Drift doesn't show this,
+since it counts only local changes to the recorded files. A Git merge makes
+this state without a conflict, as when a branch enables a bundle while the
+default branch syncs a release that changes only the version there: the merge
+keeps the branch's older files and takes the later version.
+
+Run `bin/sync` on the adopter. It updates the files even when the manifest
+already names the latest release. Until then, treat the adopter as behind: it
+takes the manual follow-up of each release after the one its files came from,
+which the manifest's history shows.
+
+`files not compared` says why an adopter's release can't be read here, such as
+a deleted tag, or `worktree`, which a sync of `--ref WORKTREE` records. A sync
+of a tagged release settles that too, after any step the message names.
+
 ## Secret scanning
 
 Every public GitHub adopter keeps GitHub secret scanning and push protection
@@ -350,4 +370,5 @@ commit. A sync that changes a bundle's
 [checked](#checked-files-in-bundles) files takes that section's path
 instead. When GitHub refuses to start CI or an adopter's self-hosted runners
 stay down, follow
-[hosted CI](../starter/docs/foundation/engineering-policy.md#hosted-ci). Rerun `bin/sync --status` to confirm that no adopter reports drift.
+[hosted CI](../starter/docs/foundation/engineering-policy.md#hosted-ci). Rerun `bin/sync --status` to confirm that no
+adopter reports drift or [files from another release](#files-from-another-release).

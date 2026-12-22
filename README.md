@@ -17,7 +17,7 @@ template; its defaults reflect those projects.
 bin/sync --init /path/to/project   # adopt the latest release; add --bundle NAME for each bundle
 bin/sync /path/to/project          # update an adopter; --bundle or --remove-bundle NAME changes its bundles
 bin/sync --list-bundles            # the latest release's bundles
-bin/sync --status                  # versions, drift, overrides, bundles, managed imports, and script tests under ~/projects
+bin/sync --status                  # versions, drift, overrides, bundles, files from another release, managed imports, and script tests under ~/projects
 ```
 
 Sync copies managed files, records their hashes in `.project-starter.json`,
