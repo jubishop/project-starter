@@ -1,15 +1,19 @@
 """Test the maintainer bin/check's command line and how it runs the test suites."""
+from contextlib import suppress
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-# A suite whose one test marks that it started, waits for every suite to start, and fails in the suite FAIL_SUITE names.
+# A suite whose one test marks that it started, waits for SUITE_COUNT suites to start, and fails in the suite FAIL_SUITE
+# names.
 SUITE = '''import os, time, unittest
 from pathlib import Path
 
@@ -18,7 +22,7 @@ class SuiteTests(unittest.TestCase):
         markers = Path(os.environ["SUITE_MARKERS"])
         (markers / "{name}").touch()
         deadline = time.monotonic() + 20
-        while len(list(markers.iterdir())) < 3:
+        while len(list(markers.iterdir())) < int(os.environ["SUITE_COUNT"]):
             self.assertLess(time.monotonic(), deadline, "{name} waited alone")
             time.sleep(0.05)
         self.assertNotEqual(os.environ["FAIL_SUITE"], "{name}", "{name} failed")
@@ -87,45 +91,75 @@ class CheckCommandLineTests(unittest.TestCase):
 
 
 class CheckSuiteTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = repo = Path(temporary.name).resolve() / "starter checkout"
+        (repo / "bin").mkdir(parents=True)
+        for name in ("bin/check", "bin/sync", ".github/workflows/check.yml"):
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, repo / name)
+        shutil.copytree(ROOT / "starter", repo / "starter", ignore=shutil.ignore_patterns("__pycache__", ".cache"))
+        (repo / "docs").mkdir()
+        (repo / "docs/README.md").write_text("# Design\n")
+        # The maintainer suite and two bundles' suites, whose test modules share a name.
+        for suite, name in (("tests", "maintainer"), ("bundles/one/tests", "one"), ("bundles/two/tests", "two")):
+            (repo / suite).mkdir(parents=True)
+            (repo / suite / "test_suite.py").write_text(SUITE.format(name=name))
+            if suite.startswith("bundles/"):
+                (repo / suite).parent.joinpath("bundle.json").write_text(
+                    '{"description": "A sample bundle.", "gitignore": ["/' + name + '/"]}\n')
+        self.markers = repo.parent / "markers"
+        self.markers.mkdir()
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
+        # As on a hosted runner, so a check that wrongly went on past the failed suite would skip the real-QMD smoke
+        # check, which this copy's untracked knowledge tools would start.
+        self.env.update(GITHUB_ACTIONS="true", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                        SUITE_MARKERS=str(self.markers), SUITE_COUNT="3", FAIL_SUITE="one")
+        subprocess.run(["git", "init", "-q"], cwd=repo, env=self.env, check=True)
+
     def test_suites_run_at_once_end_with_their_total_and_each_failure_fails_the_check(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary).resolve() / "starter checkout"
-            (repo / "bin").mkdir(parents=True)
-            for name in ("bin/check", "bin/sync", ".github/workflows/check.yml"):
-                (repo / name).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / name, repo / name)
-            shutil.copytree(ROOT / "starter", repo / "starter", ignore=shutil.ignore_patterns("__pycache__", ".cache"))
-            (repo / "docs").mkdir()
-            (repo / "docs/README.md").write_text("# Design\n")
-            # The maintainer suite and two bundles' suites, whose test modules share a name.
-            for suite, name in (("tests", "maintainer"), ("bundles/one/tests", "one"), ("bundles/two/tests", "two")):
-                (repo / suite).mkdir(parents=True)
-                (repo / suite / "test_suite.py").write_text(SUITE.format(name=name))
-                if suite.startswith("bundles/"):
-                    (repo / suite).parent.joinpath("bundle.json").write_text(
-                        '{"description": "A sample bundle.", "gitignore": ["/' + name + '/"]}\n')
-            markers = repo.parent / "markers"
-            markers.mkdir()
-            env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
-            # As on a hosted runner, so a check that wrongly went on past the failed suite would skip the real-QMD smoke
-            # check, which this copy's untracked knowledge tools would start.
-            env.update(GITHUB_ACTIONS="true", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-                       SUITE_MARKERS=str(markers), FAIL_SUITE="one")
-            subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
-            result = subprocess.run([str(repo / "bin/check")], cwd=repo, env=env, text=True, capture_output=True,
-                                    timeout=120)
-            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            self.assertTrue(result.stdout.startswith("Running tests, bundles/one/tests, bundles/two/tests at once.\n"),
-                            result.stdout)
-            for suite in ("tests", "bundles/one/tests", "bundles/two/tests"):
-                self.assertEqual(result.stdout.count("\n" + suite + ":\n"), 1, result.stdout)
-            self.assertEqual(result.stdout.count("\nOK\n"), 2, result.stdout)
-            self.assertIn("AssertionError: 'one' == 'one' : one failed", result.stdout)
-            self.assertNotIn("waited alone", result.stdout)
-            # A reader of the last unittest summary, as a suite runner records a suite's test count, gets the total.
-            totals = re.findall(r"(?m)^Ran \d+ tests? in .*$", result.stdout)
-            self.assertRegex(totals[-1], r"^Ran 3 tests in \d+\.\d{3}s across 3 suites\.$", result.stdout)
-            self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
+        result = subprocess.run([str(self.repo / "bin/check")], cwd=self.repo, env=self.env, text=True,
+                                capture_output=True, timeout=120)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertTrue(result.stdout.startswith("Running tests, bundles/one/tests, bundles/two/tests at once.\n"),
+                        result.stdout)
+        for suite in ("tests", "bundles/one/tests", "bundles/two/tests"):
+            self.assertEqual(result.stdout.count("\n" + suite + ":\n"), 1, result.stdout)
+        self.assertEqual(result.stdout.count("\nOK\n"), 2, result.stdout)
+        self.assertIn("AssertionError: 'one' == 'one' : one failed", result.stdout)
+        self.assertNotIn("waited alone", result.stdout)
+        # A reader of the last unittest summary, as a suite runner records a suite's test count, gets the total.
+        totals = re.findall(r"(?m)^Ran \d+ tests? in .*$", result.stdout)
+        self.assertRegex(totals[-1], r"^Ran 3 tests in \d+\.\d{3}s across 3 suites\.$", result.stdout)
+        self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
+
+    def test_a_stop_that_only_the_check_gets_ends_its_suites(self):
+        # The suites wait for a fourth, which never starts.
+        self.env["SUITE_COUNT"] = "4"
+        # The check would inherit a SIGHUP that this suite ignores under nohup; it starts with the default for one
+        # handled here.
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, lambda *_: None))
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(number.name):
+                process = subprocess.Popen([str(self.repo / "bin/check")], cwd=self.repo, env=self.env,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                try:
+                    deadline = time.monotonic() + 60
+                    while len(list(self.markers.iterdir())) < 3:
+                        self.assertIsNone(process.poll())
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.05)
+                    process.send_signal(number)
+                    self.assertEqual(process.wait(timeout=60), 128 + number)
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(process.pid, 0)
+                finally:
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+                    for marker in self.markers.iterdir():
+                        marker.unlink()
 
 
 if __name__ == "__main__":

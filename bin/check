@@ -13,8 +13,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 sys.dont_write_bytecode = True
@@ -48,25 +50,42 @@ def run_suites():
 
     Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. No
     two suites write the same files, so running them at once keeps the check near its slowest suite's time. A reader
-    of the last unittest summary, as a suite runner records a suite's test count, gets the total.
+    of the last unittest summary, as a suite runner records a suite's test count, gets the total. A stop ends every
+    suite: Ctrl-C reaches them all, and this passes on any other, as main() raises it.
     """
     suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
     # A log cut off mid-run still names the suites that never printed.
     print("Running " + ", ".join(suites) + " at once.", flush=True)
     failed, total, started = set(), 0, time.monotonic()
+    processes, stopped = {}, threading.Event()
+
+    def run_suite(tests):
+        processes[tests] = process = subprocess.Popen(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"], cwd=root, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT)
+        # A stop may have come while the suite started.
+        if stopped.is_set():
+            process.terminate()
+        return process.communicate()[0]
+
     with ThreadPoolExecutor(len(suites)) as pool:
-        runs = {pool.submit(subprocess.run, [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"],
-                            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT): tests for tests in suites}
-        for run in as_completed(runs):
-            result = run.result()
-            print("\n" + runs[run] + ":", flush=True)
-            sys.stdout.buffer.write(result.stdout)
-            sys.stdout.buffer.flush()
-            if result.returncode:
-                failed.add(runs[run])
-            # A test's own output can quote another run's summary, so the suite's is its last.
-            counts = TEST_COUNT.findall(result.stdout)
-            total += int(counts[-1]) if counts else 0
+        try:
+            runs = {pool.submit(run_suite, tests): tests for tests in suites}
+            for run in as_completed(runs):
+                tests, output = runs[run], run.result()
+                print("\n" + tests + ":", flush=True)
+                sys.stdout.buffer.write(output)
+                sys.stdout.buffer.flush()
+                if processes[tests].returncode:
+                    failed.add(tests)
+                # A test's own output can quote another run's summary, so the suite's is its last.
+                counts = TEST_COUNT.findall(output)
+                total += int(counts[-1]) if counts else 0
+        except SystemExit:
+            stopped.set()
+            for process in list(processes.values()):
+                process.terminate()
+            raise
     print("\nRan " + str(total) + " test" + ("" if total == 1 else "s") + " in "
           + format(time.monotonic() - started, ".3f") + "s across " + str(len(suites)) + " suite"
           + ("" if len(suites) == 1 else "s") + ".", flush=True)
@@ -81,6 +100,10 @@ def main():
     if sys.argv[1:]:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        # nohup has a command ignore SIGHUP, so leave that as it is.
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda number, _: sys.exit(128 + number))
     errors = validate(root, areas=("docs",), options={"checks": {"exclude": ["starter/**", "extras/**"]}})
     errors += validate(root / "starter") + skill_errors(root)
     if errors:
@@ -113,7 +136,7 @@ def main():
     # Only the Mac runs real QMD; hosted runners test the knowledge tools with fakes. See docs/qmd-maintenance.md.
     if os.environ.get("GITHUB_ACTIONS") != "true" and changed(KNOWLEDGE_TOOLS):
         print("The knowledge tools changed, so bin/smoke-qmd checks them with this machine's QMD.", flush=True)
-        subprocess.run([str(root / "bin/smoke-qmd"), "--strict-diagnostics"], check=True)
+        run_with_cleanup([str(root / "bin/smoke-qmd"), "--strict-diagnostics"])
     # Only the Mac has Xcode's iOS Simulator; hosted runners skip the Swift package tests. See docs/releases.md#bundles.
     if os.environ.get("GITHUB_ACTIONS") != "true" and changed(SWIFT_PACKAGES):
         print("The ios-app bundle's Swift packages changed, so " + SWIFT_TESTS + " tests them in the Simulator.",
