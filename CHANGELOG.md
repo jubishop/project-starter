@@ -3,6 +3,73 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.25.0 — 2026-12-21
+
+### Synced
+
+- In the `ios-app` bundle, one app can run several `bin/check-ios` checks on
+  the second Mac at once
+  ([issue #156](https://github.com/jubishop/project-starter/issues/156)).
+  Since jubishop/home-infra#257, that Mac has a fixed number of lanes that
+  any app uses as needed, but the bundle built every check in one folder, so
+  its lane helper ran one check per app. Each lane now has a checkout of its
+  own, and the checks share the app's mirror safely.
+  - A check there runs at most its lane's limit of Simulators at once, and a
+    test plan whose tests can run in parallel uses that many. Before, nothing
+    limited them. On the primary Mac, the test plan alone still decides.
+  - A check there waits for no validation slot, since the lanes already limit
+    the checks.
+  - On either Mac, a check that finds another's My Mac tests running does its
+    tests on other destinations first.
+  - A lane's checkout that a killed run left half made is made again. Before,
+    it kept every later check out of the lane.
+- The `ios-app` adopter page no longer says that home-infra's helper must list
+  `testLane`, since it takes any app's name.
+- The page gains a step: once `bin/check-ios` passes on `main`, add the app to
+  the Mac mini's nightly test runs, which find flaky tests
+  ([issue #157](https://github.com/jubishop/project-starter/issues/157)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, which only Groceries does:
+
+1. The sync changes `bin/check-ios`, a
+   [checked file](docs/releases.md#checked-files-in-bundles), so commit it
+   without `[skip ci]`, with the deploy-skip trailers, and run
+   `bin/check --full`, which runs the iOS checks again.
+2. In Groceries, update the paragraph in `docs/development-workflow.md` that
+   says it takes one lane at a time until this change.
+
+The second Mac's helper already takes what this release sends it. While a
+worktree from before the sync runs a check there, the helper keeps the app's
+other checks out of the free lane, as before. The nightly test runs already
+include Groceries, through jubishop/home-infra#263.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the bundle's changed, and Groceries has no file of its own that imports
+or names a managed module, so no adopter's imports or script tests can
+change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.24.1's bundle, the new
+second-Mac tests failed: an app's second check was refused the free lane, a
+check asked for no Simulator limit, and a checkout left half made by a killed
+run stayed broken.
+
+With this bundle, two Groceries checks of different commits ran on the Mac
+mini at once, in two lanes, and each passed. In a small app on the primary
+Mac, Xcode 27.3's `xcodebuild` ran a parallel test plan on five Simulator
+clones without a limit, and on no more Simulators than the limit with one.
+Three lanes pushing to one mirror, checking out, and deleting old commits at
+the same time, with `git gc` set to delete unused objects at once, left it
+whole.
+
 ## 4.24.1 — 2026-12-21
 
 ### Synced
