@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,15 @@ CPU_NOTICE = ("QMD Warning: CPU-only llama.cpp prebuilt not available (NoBinaryF
 # A lookup's QMD echoes its query and the model's expansions of it on these lines, which are never diagnostics.
 QUERY_ECHO = re.compile(r"^[├└]─ .*$", re.M)
 QUOTED_METAL_ERROR = "[node-llama-cpp] ggml_metal_init: error: failed to create command queue"
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def stop(number, _):
+    """End this check with its running command and its folder, and ignore later stops, which would cut that short. A
+    stopped bin/check sends a SIGTERM."""
+    for later in STOPS:
+        signal.signal(later, signal.SIG_IGN)
+    sys.exit(128 + number)
 
 
 def main():
@@ -280,6 +290,10 @@ def main():
 
 
 if __name__ == "__main__":
+    for number in STOPS:
+        # nohup sets SIGHUP ignored.
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, stop)
     try:
         sys.exit(main())
     except (OSError, ValueError, RuntimeError, AssertionError, subprocess.SubprocessError) as error:

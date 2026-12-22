@@ -8,7 +8,7 @@ runs bin/smoke-qmd with this machine's real QMD, and a change to the ios-app bun
 the iOS Simulator. The check has no modes: it always runs everything.
 """
 import ast
-from concurrent.futures import as_completed, ThreadPoolExecutor
+from concurrent.futures import as_completed, ThreadPoolExecutor, wait
 import os
 from pathlib import Path
 import re
@@ -33,6 +33,23 @@ SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
 SWIFT_PACKAGES = (SWIFT_TESTS, ":(glob)bundles/ios-app/**/*.swift", ":(glob)bundles/ios-app/**/Package.resolved")
 # The summary line unittest prints once a suite's tests finish.
 TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
+# How long the suites get to end by themselves after Ctrl-C.
+SUITE_STOP_SECONDS = 10
+
+
+def catch_stops():
+    """Have the first SIGINT, SIGTERM, or SIGHUP stop this check, and ignore later ones, since one that came with the
+    first would keep it from ending the suites. A signal it began with ignored, as nohup sets SIGHUP, stays ignored."""
+    stops = []
+
+    def stop(number, _):
+        if not stops:
+            stops.append(number)
+            raise KeyboardInterrupt if number == signal.SIGINT else SystemExit(128 + number)
+
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, stop)
 
 
 def changed(paths):
@@ -51,13 +68,13 @@ def run_suites():
     Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. No
     two suites write the same files, so running them at once keeps the check near its slowest suite's time. A reader
     of the last unittest summary, as a suite runner records a suite's test count, gets the total. A stop ends every
-    suite: Ctrl-C reaches them all, and this passes on any other, as main() raises it.
+    suite with a SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
     """
     suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
     # A log cut off mid-run still names the suites that never printed.
     print("Running " + ", ".join(suites) + " at once.", flush=True)
     failed, total, started = set(), 0, time.monotonic()
-    processes, stopped = {}, threading.Event()
+    processes, runs, stopped = {}, {}, threading.Event()
 
     def run_suite(tests):
         processes[tests] = process = subprocess.Popen(
@@ -70,7 +87,7 @@ def run_suites():
 
     with ThreadPoolExecutor(len(suites)) as pool:
         try:
-            runs = {pool.submit(run_suite, tests): tests for tests in suites}
+            runs.update((pool.submit(run_suite, tests), tests) for tests in suites)
             for run in as_completed(runs):
                 tests, output = runs[run], run.result()
                 print("\n" + tests + ":", flush=True)
@@ -81,7 +98,9 @@ def run_suites():
                 # A test's own output can quote another run's summary, so the suite's is its last.
                 counts = TEST_COUNT.findall(output)
                 total += int(counts[-1]) if counts else 0
-        except SystemExit:
+        except BaseException as error:
+            if isinstance(error, KeyboardInterrupt):
+                wait(runs, SUITE_STOP_SECONDS)
             stopped.set()
             for process in list(processes.values()):
                 process.terminate()
@@ -100,10 +119,7 @@ def main():
     if sys.argv[1:]:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        # nohup has a command ignore SIGHUP, so leave that as it is.
-        if signal.getsignal(number) != signal.SIG_IGN:
-            signal.signal(number, lambda number, _: sys.exit(128 + number))
+    catch_stops()
     errors = validate(root, areas=("docs",), options={"checks": {"exclude": ["starter/**", "extras/**"]}})
     errors += validate(root / "starter") + skill_errors(root)
     if errors:

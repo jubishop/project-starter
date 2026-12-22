@@ -137,21 +137,31 @@ class CheckSuiteTests(unittest.TestCase):
     def test_a_stop_that_only_the_check_gets_ends_its_suites(self):
         # The suites wait for a fourth, which never starts.
         self.env["SUITE_COUNT"] = "4"
-        # The check would inherit a SIGHUP that this suite ignores under nohup; it starts with the default for one
-        # handled here.
-        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, lambda *_: None))
-        for number in (signal.SIGTERM, signal.SIGHUP):
-            with self.subTest(number.name):
-                process = subprocess.Popen([str(self.repo / "bin/check")], cwd=self.repo, env=self.env,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        check = self.repo / "bin/check"
+        check.write_text(check.read_text().replace("SUITE_STOP_SECONDS = 10\n", "SUITE_STOP_SECONDS = 1\n"))
+        # The check would inherit a signal this suite ignores, SIGHUP under nohup or SIGINT in a shell's background job;
+        # it starts with the default for one handled here.
+        for number, handler in ((signal.SIGHUP, lambda *_: None), (signal.SIGINT, signal.default_int_handler)):
+            self.addCleanup(signal.signal, number, signal.signal(number, handler))
+        # A second stop that comes with the first can't keep it from ending the suites.
+        for stops, status in (([signal.SIGTERM], 143), ([signal.SIGHUP, signal.SIGTERM], 129),
+                              ([signal.SIGINT], -signal.SIGINT)):
+            with self.subTest([number.name for number in stops]):
+                process = subprocess.Popen([str(check)], cwd=self.repo, env=self.env, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, start_new_session=True)
                 try:
                     deadline = time.monotonic() + 60
                     while len(list(self.markers.iterdir())) < 3:
                         self.assertIsNone(process.poll())
                         self.assertLess(time.monotonic(), deadline)
                         time.sleep(0.05)
-                    process.send_signal(number)
-                    self.assertEqual(process.wait(timeout=60), 128 + number)
+                    # Paused, the check gets every signal at once.
+                    for number in (signal.SIGSTOP, *stops, signal.SIGCONT):
+                        process.send_signal(number)
+                    stopped = time.monotonic()
+                    self.assertEqual(process.wait(timeout=60), status)
+                    # Unstopped, each suite waits 20 seconds and then fails.
+                    self.assertLess(time.monotonic() - stopped, 15)
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
                 finally:

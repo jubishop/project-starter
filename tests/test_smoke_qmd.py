@@ -1,10 +1,13 @@
 """Exercise adopter selection and failure safety through the smoke CLI, and when bin/check runs it."""
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,6 +88,41 @@ class SmokeTests(unittest.TestCase):
             report = json.loads((ROOT / ".cache/validation/smoke-qmd-timeout-adopter.json").read_text())
             self.assertEqual(report["status"], "failed")
             self.assertIn("model download stalled", report["error"])
+
+    def test_a_stop_ends_its_command_and_removes_its_folder(self):
+        # A closed terminal sends the first, and the stopped bin/check then sends the second.
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, lambda *_: None))
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            repo, started, folder = base / "adopter", base / "started", base / "temporary"
+            folder.mkdir()
+            shutil.copytree(ROOT / "starter", repo)
+            subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
+            (repo / "bin/setup").write_text('#!/bin/sh\n: > "$STARTED"\nexec sleep 30\n')
+            qmd = base / "qmd"
+            qmd.write_text("#!/bin/sh\necho 'qmd 2.8.3'\n")
+            qmd.chmod(0o755)
+            with subprocess.Popen([str(ROOT / "bin/smoke-qmd"), "--project", str(repo), "--qmd", str(qmd),
+                                   "--download-models"],
+                                  env=os.environ | {"HOME": str(base / "home"), "TMPDIR": str(folder),
+                                                    "STARTED": str(started)},
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  start_new_session=True) as process:
+                try:
+                    deadline = time.monotonic() + 60
+                    while not started.exists():
+                        self.assertIsNone(process.poll())
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.05)
+                    process.send_signal(signal.SIGHUP)
+                    process.send_signal(signal.SIGTERM)
+                    self.assertIn(process.wait(timeout=60), (128 + signal.SIGHUP, 128 + signal.SIGTERM))
+                    self.assertEqual(list(folder.iterdir()), [])
+                    with self.assertRaises(ProcessLookupError):
+                        os.killpg(process.pid, 0)
+                finally:
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
 
     def test_strict_mode_rejects_warnings_from_a_successful_command(self):
         with tempfile.TemporaryDirectory() as temporary:
