@@ -308,6 +308,20 @@ class OptionTests(Fixture):
             self.assertIn(f'DEPLOY FAILED: Public health check failed: https://{SERVICE}.example.com/privacy contains '
                           "'__cf_email__'.", result.stderr)
 
+    def test_a_rollback_requires_the_pages_that_the_previous_release_had_right(self):
+        app, first = self.deployed_app()
+        checks = [*OPTIONS['healthChecks'], {'path': '/about', 'contains': 'About us'}]
+        revision = app.configure(caddy=False, **{**OPTIONS, 'healthChecks': checks})
+        with self.subTest('so a page that only the new release checks leaves the previous one healthy'):
+            result = self.release_kit(app, revision)
+            self.assertIn(f'Rolled back to releases/{first}', result.stdout)
+            self.assertIn('Not required of it, since it failed them before the deployment: /about.', result.stdout)
+        with self.subTest('but one that the failed release broke for good means production is down'):
+            broken = app.commit('Break the pages for good')
+            result = self.release_kit(app, broken, 'spoiling')
+            self.assertIn(f'ROLLBACK FAILED: production is down. releases/{first} did not pass', result.stdout)
+            self.assertIn('no healthy release is running, so production is down.', result.stderr)
+
     def test_deployment_refuses_a_stopped_server_or_drifted_settings(self):
         app, first = self.deployed_app()
         revision = app.commit('Change the app')

@@ -65,8 +65,9 @@ of a stub app on the same systemd, covered: a rollback gives a restored unit
 the isolation it had, and starts again a running service that the release
 dropped or moved to the settings; and a deployment runs an app's own
 `SERVICE-backup.service` from `ops/host/` first, unless it drops that unit.
-Neither sent a failure alert for an instance of an app's own template unit,
-which only the suites cover.
+Only the suites cover two later fixes: a failure alert for an instance of an
+app's own template unit, and a rollback that requires of the previous release
+only the `healthChecks` pages it had right before the deployment.
 
 ## 4.22.0 — 2026-12-21
 

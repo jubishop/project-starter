@@ -479,6 +479,8 @@ class AppServer(http.server.ThreadingHTTPServer):
 
     def __init__(self, port, base, service):
         self.base, self.service = base, service
+        # Set once a release in state's "spoiling" is asked for a page, as when it damages the data every release reads.
+        self.spoiled = False
         super().__init__(('127.0.0.1', port), Handler)
 
     def healthy(self):
@@ -495,11 +497,12 @@ class AppServer(http.server.ThreadingHTTPServer):
         return current.read_text().strip() if current.exists() else None
 
     def page(self, path):
-        """Return a page's body, wrong for a misrendered release, or None."""
+        """Return a page's body, wrong for a misrendered release and for any after a spoiling one, or None."""
         pages = self.base / 'state/pages.json'
         body = json.loads(pages.read_text()).get(path) if pages.exists() else None
-        state = json.loads((self.base / 'state/systemd.json').read_text())
-        return 'misrendered' if body and self.revision() in state.get('misrendered', []) else body
+        state, revision = json.loads((self.base / 'state/systemd.json').read_text()), self.revision()
+        self.spoiled = self.spoiled or revision in state.get('spoiling', [])
+        return 'misrendered' if body and (self.spoiled or revision in state.get('misrendered', [])) else body
 
     def garbled(self):
         state = json.loads((self.base / 'state/systemd.json').read_text())
