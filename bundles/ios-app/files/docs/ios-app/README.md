@@ -55,11 +55,16 @@ Besides recording the [settings](#settings), an adopter:
 3. To run checks on a second Mac, sets the Git config value that
    `testHostConfig` names to that Mac's SSH destination, once home-infra's
    lane lock helper there lists `testLane`.
-4. Sets up the
+4. Adds itself to the Mac mini's nightly test runs, which find flaky tests:
+   once `bin/check-ios` passes on its `main`, puts `ios_app("<repository>")`
+   in `SUITES` in home-infra's `scripts/mac_mini_nightly_tests.py`, in place
+   of any entry it has there. The runs use `bin/check-ios --here` and report
+   in the adopter's repository.
+5. Sets up the
    [Sentry intake and triage](../../.agents/scripts/sentry-cli/README.md#setup)
    and [AppTelemetry](../../Packages/AppTelemetry/README.md#use) as their
    pages describe.
-5. To release or manage TestFlight testers, sets `ASC_KEY_PATH`,
+6. To release or manage TestFlight testers, sets `ASC_KEY_PATH`,
    `ASC_KEY_ID`, and `ASC_ISSUER_ID` for an App Store Connect API key, which
    Xcode also signs with, whose role can upload and submit builds, such as
    App Manager. A release also needs `sentry` and `gh` signed in, and `llm`
