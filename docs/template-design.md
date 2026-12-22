@@ -360,9 +360,11 @@ The starter no longer ships a task guide, a td rule in the managed
 
 Documentation, agent instructions, comments, and other nonfunctional changes
 do not require deployment or a package release. Keep required checks and
-assess all changes since the last successful release. Projects with automatic
-deployment must document a supported way to skip it. Follow explicit
-deployment requests.
+assess all changes since the last successful release, or only the change at
+hand where the deployment itself reads every commit since then
+([issue #186](https://github.com/jubishop/project-starter/issues/186)).
+Projects with automatic deployment must document a supported way to skip it.
+Follow explicit deployment requests.
 
 
 ## Project Starter 2.0 — 2026-10-09
