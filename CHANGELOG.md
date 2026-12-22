@@ -3,6 +3,70 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.27.2 — 2026-12-22
+
+### Synced
+
+- The engineering policy says that a closed terminal reaches
+  `bin/check-application` too
+  ([issue #175](https://github.com/jubishop/project-starter/issues/175)): a
+  script with something to clean up takes the first SIGINT, SIGTERM, or SIGHUP
+  as its stop and ignores later ones. 4.27.1's text named only SIGTERM, so the
+  terminal's SIGHUP ended a script that followed it before it could clean up.
+- When Ctrl-C or a closed terminal stops a push, the `pre-push` hook gives
+  `bin/pre-push-application` up to 7 minutes to clean up. Before, Ctrl-C killed
+  that script within a second, and a closed terminal ended the hook ahead of
+  it.
+- `run_with_cleanup()` in `bin/_checks.py` takes the time a stopped command
+  gets to clean up as its second argument, `cleanup_seconds`
+  ([issue #176](https://github.com/jubishop/project-starter/issues/176)). A
+  push gate that runs `bin/check --full` through it needs more than the 5
+  minutes that `bin/check` gives `bin/check-application`, as the policy now
+  says. With the same limit, the gate killed `bin/check` first and left
+  `bin/check-application` running.
+- In the `ios-app` bundle, a stopped release ends its gate through
+  `run_with_cleanup()` too. After Ctrl-C, which reaches the gate itself, the
+  release now waits 6 minutes before it sends a SIGTERM, which can cut the
+  gate's cleanup short.
+
+An adopter that doesn't enable `ios-app` receives the first three.
+
+### Manual follow-up
+
+Groceries and PodHaven change their `bin/check-application`, which handles only
+SIGTERM. A closed terminal ends it at once, which leaves the step Groceries was
+running to go on, and ends PodHaven's check before its `bin/check-ios` has
+cleaned up. Have the first SIGINT, SIGTERM, or SIGHUP raise `SystemExit` there,
+and ignore later ones, but leave a signal that is already ignored as it is, as
+`nohup` sets SIGHUP. Then run `bin/check --full`. An adopter still on an earlier
+release takes the follow-up of each release between. After 4.27.1, the sync
+itself changes no [checked file](docs/releases.md#checked-files-in-bundles).
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The adopters' own tests
+that name a managed module, in artisanalsoftware.com, Health, home-infra,
+PodHaven, and Trading, passed with this release's files. Health's
+`bin/check-application` already handles SIGTERM and SIGHUP, and
+[its own issue](https://github.com/jubishop/health/issues/47) has it ignore a
+second stop after Ctrl-C too.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites, and the
+smoke check with QMD 2.9.0, on macOS 27.0.1 with Python 3.15.3; Homebrew
+upgraded Git from 2.56.1 to 2.98.0 during that run. `bin/check-linux` passed the
+suites on Ubuntu 26.04.1 with Python 3.14.4.
+
+In a fixture adopter, `bin/check --full`, a push gate that runs it, the
+`pre-push` hook, and `git push` were each stopped by SIGINT, SIGHUP, and SIGTERM
+to the process group, and by SIGTERM and SIGHUP to one process, each followed by
+all three again. The application and the gate cleaned up in full each time,
+unless only `git push` or its hook's shell got the stop, which neither passes
+on. The same held when an interactive bash, zsh, or fish lost its terminal. On
+4.27.1's code, Ctrl-C on the push killed the gate. In a clone of Groceries, the
+change above stopped the running step when its terminal closed. No real build,
+build slot, or Simulator took part.
+
 ## 4.27.1 — 2026-12-22
 
 ### Synced
