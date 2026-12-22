@@ -61,11 +61,12 @@ def held(environment, root, place=None):
     if not wrapper or os.path.basename(os.path.realpath(wrapper)) != WRAPPER:
         yield None
         return
+    # Read before anything opens here, which could take the number of a descriptor that was named but never passed.
+    passed = inherited(environment)
     channel, theirs = socket.socketpair()
     with channel:
         with tempfile.TemporaryDirectory(prefix="ios-app-build-slot-") as folder:
             os.symlink(os.path.abspath(__file__), os.path.join(folder, TOOL))
-            passed = inherited(environment)
             environment = {key: value for key, value in environment.items() if passed or key != DESCRIPTOR}
             environment.update({"PATH": folder + os.pathsep + environment["PATH"], CHANNEL: str(theirs.fileno())})
             # The slot's record shows this command. The wrapper reports its wait on the check's standard error.

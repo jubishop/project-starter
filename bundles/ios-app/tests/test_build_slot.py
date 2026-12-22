@@ -218,6 +218,16 @@ class BuildSlotTests(Fixture):
         release.touch()
         self.finish(other, other_output)
 
+    def test_a_build_slot_named_without_its_descriptor_leaves_the_wait_supervised(self):
+        # As when a script between the slot's holder and this run closed the descriptor, whose number then names a file
+        # this run opened, or one it opens next. A supervisor that failed would leave a stopped run's wait in line.
+        for number in range(3, 9):
+            with self.subTest(number):
+                script, output = self.script("lend", "true", BUILD_SLOT_FD=str(number))
+                self.finish(script, output)
+                self.assertNotIn("Traceback", output.read_text())
+                self.assertEqual(len(self.taken()), number - 2)
+
     def test_leaves_a_free_validation_slot_to_a_run_that_waits_for_one_and_holds_its_own_until_it_ends(self):
         lock = self.take()
         release = self.base / "release"
