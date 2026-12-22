@@ -302,6 +302,15 @@ class OptionTests(Fixture):
             self.update_systemd(misrendered=[revision])
             result = app.deploy(revision, check=False)
             self.assertIn(f'Rolled back to releases/{first}', result.stdout)
+        self.write_pages(pages={**PAGES, '/moved': PAGES['/privacy']})
+        for path in ('/privacy', '/health'):
+            with self.subTest('and so does one that redirects a page to one with the right text', path=path):
+                revision = app.commit(f'Move {path}')
+                app.build_release(revision)
+                self.update_systemd(redirecting={revision: {path: '/moved'}})
+                result = app.deploy(revision, check=False)
+                self.assertIn(f'Rolled back to releases/{first}', result.stdout)
+                self.assertEqual(app.active_revision(), first)
         with self.subTest('a page that only the public route changes fails the deployment'):
             self.write_pages('public-pages.json', {'/privacy': '<a href="mailto:x"></a><a class="__cf_email__"></a>'})
             _, result = app.release_and_deploy('Change the app', check=False)
@@ -312,6 +321,12 @@ class OptionTests(Fixture):
             checks = [{'path': '/privacy', 'excludes': '__cf_email__'}]
             result = self.release_kit(app, app.configure(caddy=False, **{**OPTIONS, 'healthChecks': checks}))
             self.assertIn(f'DEPLOY FAILED: Public health check failed: https://{SERVICE}.example.com/privacy answered '
+                          '308.', result.stderr)
+        with self.subTest('and so does a health path that it redirects'):
+            self.write_pages('public-pages.json', {})
+            self.write_pages('public-redirects.json', ['/health'])
+            _, result = app.release_and_deploy('Change the app again', check=False)
+            self.assertIn(f'DEPLOY FAILED: Public health check failed: https://{SERVICE}.example.com/health answered '
                           '308.', result.stderr)
 
     def test_a_rollback_requires_the_pages_that_the_previous_release_had_right(self):

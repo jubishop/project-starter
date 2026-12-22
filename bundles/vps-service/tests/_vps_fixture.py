@@ -7,8 +7,8 @@ which runs the kit with sleeps skipped and answers Resend and R2 itself. Fake sy
 ExecStart= as systemd would, and its OnFailure= units when it fails. On the CI side, fake ssh runs the installed
 receiver as the forced command, or the installer's root script against the host directory; fake gh answers from the
 adopter's Git history; and fake curl answers the public checks. A small HTTP server stands in for the app: it answers
-its health path, and state/pages.json's pages, while the app's units are active and the current release is not marked
-broken.
+its health path, and state/pages.json's pages, or redirects them, while the app's units are active and the current
+release is not marked broken.
 """
 import http.server
 import json
@@ -446,7 +446,7 @@ redirects = Path(os.environ['FIXTURE_STATE']) / 'public-redirects.json'
 redirected = redirects.exists() and path in json.loads(redirects.read_text())
 for name in ('public-pages.json', 'pages.json'):
     pages = Path(os.environ['FIXTURE_STATE']) / name
-    if '--output' in sys.argv or redirected:
+    if redirected:
         break
     if pages.exists() and path in (listed := json.loads(pages.read_text())):
         print(listed[path])
@@ -510,6 +510,11 @@ class AppServer(http.server.ThreadingHTTPServer):
         self.spoiled = self.spoiled or revision in state.get('spoiling', [])
         return 'misrendered' if body and (self.spoiled or revision in state.get('misrendered', [])) else body
 
+    def redirect(self, path):
+        """Return where the current release redirects a path, as state's "redirecting" says, or None."""
+        state = json.loads((self.base / 'state/systemd.json').read_text())
+        return state.get('redirecting', {}).get(self.revision(), {}).get(path)
+
     def garbled(self):
         state = json.loads((self.base / 'state/systemd.json').read_text())
         return self.revision() in state.get('garbled', [])
@@ -521,6 +526,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # A release that answers its port with something other than HTTP, such as TLS.
             self.wfile.write(b'garbage\r\n\r\n')
             self.close_connection = True
+            return
+        if location := self.server.redirect(self.path):
+            self.send_response(308)
+            self.send_header('Location', location)
+            self.end_headers()
             return
         body = '' if self.path == '/health' else self.server.page(self.path)
         ok = body is not None and self.server.healthy()
