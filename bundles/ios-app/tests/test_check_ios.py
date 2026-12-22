@@ -11,6 +11,8 @@ from ios_fixture import RUNTIMES, Fixture
 
 CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus",
                "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
+# How a check whose pass can't count starts.
+UNRECORDED = "This check's pass won't be recorded"
 
 
 class CheckIOSTests(Fixture):
@@ -62,6 +64,7 @@ class CheckIOSTests(Fixture):
                          (self.git("rev-parse", "HEAD"), str(run), None))
         self.assertRegex(record["toolchain"], r"^Xcode 27\.0 Build version 27A266a; check scripts [0-9a-f]{12}$")
         self.assertIn(f"Check evidence: {run}\n", result.stdout)
+        self.assertNotIn(UNRECORDED, result.stdout)
 
         # A reuse and a verification accept the recorded pass without running anything.
         self.clear_events()
@@ -161,12 +164,25 @@ class CheckIOSTests(Fixture):
                                 input=f"refs/heads/main {commit} refs/heads/main {earlier}\n", check=False)
         self.assertEqual(gate.returncode, 0, gate.stderr)
 
-    def test_an_uncommitted_change_runs_the_check_but_records_no_pass(self):
+    def test_an_uncommitted_change_runs_the_check_but_records_no_pass_and_says_so_before_the_first_step(self):
         self.write("ios/App/New.swift", "struct New {}\n")
         result = self.check(check=0)
-        self.assertIn("This pass is not recorded", result.stdout)
+        before, _, after = result.stdout.partition("==> Swift format check")
+        self.assertIn(UNRECORDED, before)
+        self.assertIn("This pass is not recorded", after)
         self.assertEqual(self.records(), [])
         self.assertIn("ios/App/New.swift", self.events("xcrun")[0])
+
+    def test_a_change_during_the_check_leaves_its_pass_unrecorded_without_a_notice_at_the_start(self):
+        release = self.base / "release"
+        process, output = self.start(FAKE_HOLD_build=str(release))
+        self.wait_for(f"{release}.started", "the build", process)
+        self.write("ios/App/New.swift", "struct New {}\n")
+        release.touch()
+        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertIn("This pass is not recorded", output.read_text())
+        self.assertNotIn(UNRECORDED, output.read_text())
+        self.assertEqual(self.records(), [])
 
     def test_output_that_is_not_utf_8_passes_into_the_log(self):
         self.check(check=0, FAKE_OUTPUT_test="Command line invocation:\nApp log: caf\udce9\n** TEST SUCCEEDED **")

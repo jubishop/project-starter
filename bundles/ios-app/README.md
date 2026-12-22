@@ -137,7 +137,9 @@ under `.build/xcode/check/`, and `bin/check-ios` keeps the newest three. The
 covered files, those a pass covers, are the files `checkedPaths` names,
 `.swift-format`, and [AppTelemetry](#apptelemetry)'s production files. A pass
 on a checkout whose covered files and `.project-starter.json` match `HEAD` is
-recorded in `ios-app-checks/` in the clone's Git directory, for 7 days. Its
+recorded in `ios-app-checks/` in the clone's Git directory, for 7 days. Any
+other check still runs, since checking uncommitted work helps while editing,
+but says before its first step that its pass won't be recorded. A pass's
 key covers the commit's covered files and the settings the check reads, from
 `project` to `checkedPaths` in the
 [table](files/docs/ios-app/README.md#swift-checks). The pass also records the

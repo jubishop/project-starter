@@ -44,14 +44,18 @@ class ValidationSlotTests(Fixture):
         release = self.base / "release"
         first, first_output = self.start(FAKE_HOLD_build=str(release))
         self.wait_for(f"{release}.started", "the first check's build", first)
+        # What the second check would call uncommitted is committed by the time it has the checkout to itself.
+        self.write("ios/App/New.swift", "struct New {}\n")
         # A format difference ends the second check soon after it starts.
         second, second_output = self.start(FAKE_STATUS_LINT="1", FAKE_OUTPUT_LINT="App.swift:1:1: warning: [Spacing]")
         self.wait_for_text(second_output, "Waiting for the other bin/check-ios run in this checkout", second)
         self.assertEqual(self.steps().count("swift-format lint"), 1)
+        self.commit("Add New")
         release.touch()
         self.assertEqual(first.wait(timeout=60), 0, first_output.read_text())
         self.assertEqual(second.wait(timeout=60), 1, second_output.read_text())
         self.assertIn("The other bin/check-ios run in this checkout ended", second_output.read_text())
+        self.assertNotIn("won't be recorded", second_output.read_text())
         self.assertEqual(self.steps().count("swift-format lint"), 2)
 
     def simulator_limits(self):
