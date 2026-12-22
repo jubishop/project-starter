@@ -1,0 +1,13 @@
+# Dependabot updates only the actions that the bundles' composite actions pin to a commit, which adopters can't update
+# themselves. Everything else here floats. See docs/template-design.md#floating-action-tags--2026-10-15.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: [/bundles/*/files/.github/actions/*]
+    schedule:
+      interval: weekly
+    # A briefly compromised release is likely pulled within the seven days before Dependabot proposes it.
+    cooldown:
+      default-days: 7
+    # An existing label: with none given, Dependabot creates its defaults.
+    labels: [dependencies]

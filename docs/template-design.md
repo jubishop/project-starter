@@ -496,6 +496,10 @@ anyone reviews it; scheduled CI, the strict QMD smoke check, health checks,
 and automatic rollback limit that risk. This supersedes the 2026-09-08 rule
 against unbounded version selectors and the per-release tested versions above.
 
+Dependabot returned on 2026-12-21 for one narrow exception, the actions that
+bundles pin to a commit; see
+[floating action tags](#floating-action-tags--2026-10-15).
+
 ### Floating action tags — 2026-10-15
 
 Workflows reference GitHub Actions by major tag, such as
@@ -514,6 +518,18 @@ secrets. Such jobs pin each third-party action to a commit SHA and say why
 beside it. GitHub's own `actions/*` keep their major tags, because those jobs
 already trust GitHub's runners. The user considered floating
 `tailscale/github-action` the same day and kept the pin.
+
+On 2026-12-21, the user decided that Dependabot keeps the bundles' pins
+current, now only `tailscale/github-action` in the `vps-service` bundle's
+`vps-ssh` action. An adopter can't update that pin, because the file is
+managed and a change there stops its next sync, so without an updater a
+security fix would reach no adopter until someone noticed it. Each week,
+[`.github/dependabot.yml`](../.github/dependabot.yml) checks only the bundles'
+composite actions and opens a pull request here for a release at least seven
+days old, since a compromised one is likely pulled sooner. A
+[release](releases.md) then carries the merged pin to adopters. A scheduled
+check that files an issue was rejected: it is more code to maintain and leaves
+the update itself to someone.
 
 ### Direct starter syncs — 2026-10-15
 
