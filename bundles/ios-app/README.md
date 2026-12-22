@@ -91,7 +91,8 @@ pass and the gate's approval.
   warning, or analyzer warning; a warning line in its build log; a test run
   that didn't pass, passed no test, or skipped one; a runtime warning; or a
   runtime diagnostic, such as the Main Thread Checker's, in the tests'
-  output.
+  output. It fails a test run that exports no output too, as when an Xcode
+  release renames those files, since then it scanned nothing.
 - `bin/check-ios` runs the format check, each package's tests, a Release
   build for the Simulator, and the test plan on each destination: a
   Simulator of the newest iPhone or iPad that it creates on the newest iOS

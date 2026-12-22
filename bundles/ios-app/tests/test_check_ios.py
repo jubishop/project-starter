@@ -299,6 +299,7 @@ class CheckSwiftResultsTests(Fixture):
 
     def results(self, *options, build=None, summary=None, tests=None, output="The test host started\n",
                 log="** TEST SUCCEEDED **\n"):
+        """Check a bundle with these results. The tests' output exports as no file when output is None."""
         bundle, build_log = self.base / "Tests.xcresult", self.base / "tests.log"
         bundle.mkdir(exist_ok=True)
         build_log.write_text(log)
@@ -307,7 +308,9 @@ class CheckSwiftResultsTests(Fixture):
         (bundle / "summary.json").write_text(json.dumps(summary or {"result": "Passed", "passedTests": 5,
                                                                     "failedTests": 0, "skippedTests": 0}))
         (bundle / "tests.json").write_text(json.dumps(tests or {"testNodes": []}))
-        (bundle / "output.txt").write_text(output)
+        (bundle / "output.txt").unlink(missing_ok=True)
+        if output is not None:
+            (bundle / "output.txt").write_text(output)
         return self.run_command(str(self.repo / "bin/check-swift-results"), str(bundle), "--build-log",
                                 str(build_log), *options, check=False)
 
@@ -348,10 +351,20 @@ class CheckSwiftResultsTests(Fixture):
                 self.assertIn(problem, result.stderr)
                 self.assertIn(problem, json.loads((self.base / "Tests.validation/problems.json").read_text())[0])
 
+    def test_fails_a_test_run_whose_output_was_not_exported_or_is_empty(self):
+        # A scan of nothing finds no runtime diagnostic, so a passing run needs output that was scanned.
+        for output in (None, "", "\n"):
+            with self.subTest(output):
+                result = self.results(output=output)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("the tests' exported standard output and error are missing or empty", result.stderr)
+        self.assertEqual(self.results().returncode, 0)
+
     def test_a_build_only_bundle_needs_only_a_clean_build_and_the_app_intents_notice_is_no_warning(self):
         notice = ("2026-10-13 16:01:06.345 appintentsmetadataprocessor[47552:59012224] warning: Metadata extraction "
                   "skipped, no AppIntents.framework dependency found")
-        result = self.results("--build-only", summary={"result": "Failed"}, log=f"{notice}\n** BUILD SUCCEEDED **\n")
+        result = self.results("--build-only", summary={"result": "Failed"}, output=None,
+                              log=f"{notice}\n** BUILD SUCCEEDED **\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Tests.xcresult: the build passed with no warnings", result.stdout)
         self.assertNotIn("summary", [event[3] for event in self.events("xcrun") if event[2] == "get"])

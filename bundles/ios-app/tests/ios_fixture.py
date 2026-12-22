@@ -116,7 +116,8 @@ elif tool == "xcrun" and args[0] == "xcresulttool":
     if args[1] == "export":
         output = Path(option("--output-path")) / "Run" / "StandardOutputAndStandardError-App.txt"
         output.parent.mkdir(parents=True)
-        output.write_text((bundle / "output.txt").read_text())
+        if (bundle / "output.txt").exists():
+            output.write_text((bundle / "output.txt").read_text())
     else:
         name = "build" if args[2] == "build-results" else args[3]
         print((bundle / (name + ".json")).read_text())
