@@ -226,6 +226,11 @@ names them and runs only what failed so once more, on the build it has
   runner", as one did seconds after its clone had booted. It runs whole, with
   any stopped tests of other bundles, on as many Simulators as before. If it
   fails to launch again, what failed so runs a last time, as stopped tests do.
+- **Missing code coverage** is the one build warning that may come with either.
+  A test plan collects coverage unless it says not to, and when no test runner
+  ended by itself, as when none launched, `xcodebuild` warns that "No profile
+  data files were written". On 2026-12-22, a small app's only test bundle
+  failed to launch on a clone that had just booted, and left it.
 
 Screenr's own check settled these kinds and where each runs again
 ([#714](https://github.com/jubishop/screenr/issues/714),

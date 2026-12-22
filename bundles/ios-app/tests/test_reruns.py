@@ -77,6 +77,19 @@ class RerunTests(Reruns):
             with self.subTest(failing=failing):
                 self.assertIn("the result bundle counts errorCount 1", self.check_with(1, **failing).stderr)
 
+    def test_excuses_the_coverage_that_a_run_whose_tests_never_ran_did_not_write(self):
+        # On December 22, 2026, a clone that had just booted didn't launch the small app's only test bundle.
+        folder = "/build/ProfileData/CLONE"
+        coverage = (f"Failed to merge raw profiles in directory {folder} to destination {folder}/Coverage.profdata: No "
+                    f"profile data files were written to '{folder}'")
+        unlaunched = {"failures": [UNLAUNCHED_HOST], "passed": 0, "warnings": [coverage]}
+        self.check_with(0, Tests=unlaunched, Rerun=unlaunched)
+        self.assertEqual(len(self.ran_tests()), 3)
+        for failing in ({"Tests": {"warnings": [coverage]}}, {"Tests": unlaunched, "Rerun": {"warnings": [coverage]}},
+                        {"Tests": {**unlaunched, "warnings": [coverage, "Another warning"]}}):
+            with self.subTest(failing=failing):
+                self.assertIn("the result bundle counts warningCount", self.check_with(1, **failing).stderr)
+
     def test_reruns_unlaunched_bundles_whole_with_the_stopped_tests_outside_them_on_as_many_simulators(self):
         # The stopped UI test runs again with its bundle. No test passed in the first run, so it left no output.
         result = self.check_with(0, Tests={"failures": [STOPPED, KILLED, UNLAUNCHED], "passed": 0})

@@ -132,7 +132,8 @@ def simulators():
 def results(name, only):
     # The summary, test tree, and build results of a test run, whose name its result bundle begins with, such as Tests:
     # clean, unless FAKE_FAILURES gives the run failures, as testFailures lists them, how many tests passed, or errors
-    # of the build's own. A bundle that didn't launch also leaves two build errors, its failure and the error under it.
+    # or warnings of the build's own. A bundle that didn't launch also leaves two build errors, its failure and the
+    # error under it.
     run = json.loads(setting("FAILURES", "{}")).get(name, {})
     failures, passed = run.get("failures", []), run.get("passed", 5)
     failed = {failure.get("testIdentifierURL") or failure["targetName"] for failure in failures}
@@ -143,13 +144,15 @@ def results(name, only):
     tests += [{"nodeType": "Test Case", "nodeIdentifier": failure.get("testIdentifierString", failure.get("testName")),
                "nodeIdentifierURL": failure.get("testIdentifierURL", ""), "result": "Failed",
                "children": [{"nodeType": "Failure Message", "name": failure["failureText"]}]} for failure in failures]
+    warnings = run.get("warnings", [])
     errors = run.get("errors", []) + [text for failure in failures if "testIdentifierURL" not in failure for text in (
         "Simulator device failed to launch", failure["testName"] + " (" + failure["failureText"] + ")")]
     return ({"result": "Failed" if failures else "Passed", "passedTests": passed, "skippedTests": 0,
              "failedTests": run.get("failed", len(failed)), "testFailures": failures},
             {"testNodes": tests + run.get("nodes", [])},
-            {"errorCount": len(errors), "warningCount": 0, "analyzerWarningCount": 0,
-             "errors": [{"issueType": "Uncategorized", "message": error} for error in errors]})
+            {"errorCount": len(errors), "warningCount": len(warnings), "analyzerWarningCount": 0,
+             "errors": [{"issueType": "Uncategorized", "message": error} for error in errors],
+             "warnings": [{"issueType": "Uncategorized", "message": warning} for warning in warnings]})
 
 
 if tool == "xcodebuild":

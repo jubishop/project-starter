@@ -44,6 +44,9 @@ UNLAUNCHED = re.compile(r"Failed to install or launch the test runner\b")
 # The build error for one launch that failed. Beside a stopped test it is no failure of its own: once a clone had been
 # shut down, xcodebuild restarted the test runner on it, and an app that failed to launch there once then ran.
 LAUNCH_ERROR = re.compile(r"Simulator device failed to launch [\w.-]+\.")
+# The build warning of a run that collects code coverage, as a test plan does unless it says not to, when no test runner
+# ended by itself, as when none launched, so none wrote its coverage.
+NO_COVERAGE = re.compile(r"Failed to merge raw profiles in directory .+: No profile data files were written to .+")
 
 
 def test_name(url):
@@ -84,10 +87,18 @@ def launch_errors(build, bundles):
         for error in errors)
 
 
+def only_missing_coverage(build):
+    """Report whether the result bundle's build warnings are only the one for a run that wrote no coverage."""
+    warnings = [warning.get("message") or "" for warning in build.get("warnings") or []]
+    return build.get("warningCount") == len(warnings) and all(NO_COVERAGE.fullmatch(text) for text in warnings)
+
+
 def build_problems(build, log, outside=None):
     counts = {key: build.get(key, "missing") for key in ("errorCount", "warningCount", "analyzerWarningCount")}
     if outside and launch_errors(build, outside["bundles"]):
         counts["errorCount"] = 0
+    if outside and only_missing_coverage(build):
+        counts["warningCount"] = 0
     problems = [f"the result bundle counts {key} {count}" for key, count in counts.items() if count != 0]
     if not log.strip():
         problems.append("the build log is missing or empty")
