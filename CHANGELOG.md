@@ -3,6 +3,83 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.27.1 — 2026-12-22
+
+### Synced
+
+- A SIGTERM or a closed terminal stops `bin/check --full` as Ctrl-C does
+  ([issue #174](https://github.com/jubishop/project-starter/issues/174)): it
+  sends `bin/check-application` a SIGTERM and waits up to 5 minutes for it to
+  clean up. Before, it ended at once and left `bin/check-application` running
+  with its slots and locks. Later stops no longer end the wait, such as the
+  SIGTERM that a release sends its gate after Ctrl-C.
+- In the `ios-app` bundle, a stopped release whose gate is `bin/check --full`
+  therefore stops the gate's `bin/check-ios` and lets it delete its
+  Simulators. The release waits up to 11 minutes for its gate, up from 5,
+  since `bin/check` can take 10 to end `bin/check-application`.
+- In the `ios-app` bundle, a check that waits for a build slot still takes a
+  lane on the second Mac when one frees first
+  ([issue #173](https://github.com/jubishop/project-starter/issues/173)), and
+  then gives up its place in line and its slots here. Before, a check stopped
+  looking for a lane once it had a validation slot. Since 4.27.0 lets every
+  waiting check get one, they could all wait here, up to the wrapper's limit,
+  while the lanes were free.
+
+An adopter that doesn't enable `ios-app` receives `bin/_checks.py`, the
+engineering policy's text on stops, and the new version.
+
+### Manual follow-up
+
+Health changes its own `bin/check-application`. It deletes its Simulator in a
+`finally` block, which the SIGTERM that `bin/check` and its push gate now send
+would skip, leaving the Simulator booted and its tests running. Have the first
+SIGTERM or SIGHUP raise `SystemExit` there, and ignore later ones, so none cuts
+the cleanup short. Then run `bin/check --full`.
+
+For an adopter that enables `ios-app`, which only Groceries does so far: the
+sync changes `bin/check-ios`, a
+[checked file](docs/releases.md#checked-files-in-bundles), so commit it
+without `[skip ci]`, with the deploy-skip trailers, and run
+`bin/check --full`, which runs the iOS checks again. An adopter still on an
+earlier release comes straight to this one, skipping 4.27.0, and takes the
+follow-up of each release between.
+
+PodHaven, once it enables `ios-app`, takes 4.27.0's two steps, and two more so
+that a stopped release, whose gate there is `bin/check --full`, ends only once
+`bin/check-ios` has cleaned up:
+
+1. In `bin/check-application`, set the SIGTERM handler before the tooling
+   suites start, not just before the Swift checks. A SIGTERM during a suite
+   otherwise ends the script and leaves the suite running.
+2. In `check_ios()` in `bin/_swift_phases.py`, call `process.wait()` after
+   `process.terminate()`. After Ctrl-C, the `with` block alone waits only a
+   quarter of a second.
+
+Its scripts that call `_ios_slots` and `_ios_build_slot.held()` need no
+change for this release: `held()` only gains an optional argument, which
+`bin/check-ios` uses to try the second Mac.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The adopters' own tests
+that name a managed module, in artisanalsoftware.com, Health, home-infra,
+PodHaven, and Trading, passed with this release's files.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.27.0's code, the new tests
+failed: a SIGTERM ended `bin/check` or a release while the application checks
+ran on, and a check that waited for a build slot never took a lane that freed.
+
+With the primary Mac's own `build-slots` wrapper, in a private slot folder,
+and a fake second Mac, two checks waited for the only build slot while both
+lanes were busy. Once the lanes freed, both ran there and left the wrapper's
+line. With fake Xcode tools, a SIGTERM to `bin/check --full` in Health left its
+Simulator behind until `bin/check-application` had the change above. PodHaven's
+two changes were tried on its adoption branch, with a stand-in for
+`bin/check-ios`. No real build or second Mac took part.
+
 ## 4.27.0 — 2026-12-22
 
 ### Synced
