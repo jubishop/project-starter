@@ -361,6 +361,8 @@ class Release(Fixture):
 
     def test_a_stopped_release_stops_its_archive_and_removes_the_build_secrets(self):
         folder, started = self.use_build_secrets("APP_KEY=server-key\n"), self.base / "started"
+        # Under nohup the release would inherit an ignored SIGHUP; it starts with the default for one handled here.
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, lambda *_: None))
         # A second stop, as a closed terminal's shell can send, doesn't cut the cleanup short: one of another kind at the
         # same moment, or the same one while xcodebuild is still stopping.
         for stop, second, pause in ((signal.SIGTERM, signal.SIGHUP, 0), (signal.SIGHUP, signal.SIGHUP, 0.2)):
