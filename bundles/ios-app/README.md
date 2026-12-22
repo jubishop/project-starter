@@ -161,8 +161,9 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
   on the Mac shares them in `~/.cache/ios-app/`, since they share its cores.
   Waiting runs take slots in the order they began waiting, and a command
   inside a slot's holder, such as a check that the adopter's
-  `bin/check-application` starts while holding one, reuses its slot. A check in a [second Mac's](#second-mac) lane takes none, since the
-  lanes limit the checks there.
+  `bin/check-application` starts while holding one, reuses its slot. A check
+  in a [second Mac's](#second-mac) lane takes none, since the lanes limit the
+  checks there.
 - **Simulator limit:** a check runs at most `IOS_APP_SIMULATORS_ALONE`
   Simulators at once, 3 by default, or
   `IOS_APP_SIMULATORS_BESIDE_ANOTHER`, 2 by default, when another check holds
@@ -222,8 +223,10 @@ count. An adopter's script that takes both does the same when it passes
   a script that doesn't pass its `Place`, or one that holds a slot for the
   check nested in it, which can't give back a slot it only reuses. A check
   nested in a run that passes it a build slot reuses that slot too. A script
-  must keep the order as well: one that takes the My Mac test lock and only
-  then builds waits for a build slot that checks waiting for the lock can hold.
+  must keep the order as well. One that takes the My Mac test lock and only
+  then builds waits for a build slot that checks waiting for the lock can hold,
+  and one that takes only a build slot and then runs a check has that check
+  wait for a validation slot with the build slot in hand.
 - **Rejected orders:** taking the build slot first, or taking it second and
   then waiting at the front of the line for a validation slot, each have a
   check wait for a validation slot with the build slot in hand. Two runs like
@@ -234,7 +237,11 @@ count. An adopter's script that takes both does the same when it passes
 - **What it costs:** more runs can work at once than the count, by at most one
   for each build slot. The Mac already allowed as many, since Screenr's checks
   take build slots but no validation slot. An added slot never keeps a waiting
-  run from a counted one, so steady builds can't starve the line.
+  run from a counted one, so steady builds can't starve the line. Each
+  waiting check also stands in the wrapper's line from the start, where a wait
+  has a limit, 2 hours on the primary Mac, and the validation line has none. So
+  the last of many checks can give up where it once waited longer and passed
+  ([jubishop/zshrc#911](https://github.com/jubishop/zshrc/issues/911)).
 - **Why 30 seconds:** the wrapper gives an interactive call a build slot at
   once, so only the validation slots limit interactive checks. The time keeps
   such a check from giving its slot away just because a loaded Mac starts the

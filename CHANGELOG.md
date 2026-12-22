@@ -16,6 +16,8 @@ follow-up it cannot apply. See [releases](docs/releases.md).
   again. It takes a free one, or adds one past the count, so more runs can
   work at once than `IOS_APP_VALIDATION_SLOTS`, by at most one for each build
   slot. Checks from before this release can run beside it without deadlock.
+  More checks can wait for a build slot at once, so the last of a long line can
+  reach the wrapper's limit on a wait and fail.
 - A check nested in a run that holds a build slot and passes it on reuses that
   slot. Before, it waited for a second one.
 - `bin/check-ios` says before its first step when its pass won't be recorded,
