@@ -71,10 +71,15 @@ if args[0] == "issue" and args[1] in ("resolve", "unresolve", "archive"):
     spec = option("--in", "")
     if state.get("stuck"):
         sys.exit(0)
+    # As in Sentry, only reopening or archiving drops a link to a fixing commit, and an issue that is already resolved
+    # stays as it is.
+    link = item.pop("linkedCommit", None) if args[1] != "resolve" else item.get("linkedCommit")
     if args[1] == "unresolve":
         item.update(status="unresolved", substatus="ongoing", statusDetails={})
     elif args[1] == "archive":
         item.update(status="ignored", substatus="archived_until_escalating", statusDetails={})
+    elif item["status"] == "resolved":
+        pass
     elif spec.startswith("@commit:"):
         if state.get("reject_commit"):
             sys.exit("Sentry has no commit in repository")
@@ -83,7 +88,8 @@ if args[0] == "issue" and args[1] in ("resolve", "unresolve", "archive"):
             "inCommit": {"id": commit}}
         item.update(status="resolved", substatus=None, statusDetails=details)
     else:
-        details = {"inNextRelease": True} if spec == "@next" else {"inRelease": spec} if spec else {}
+        details = {"inNextRelease": True} if spec == "@next" else {"inRelease": spec} if spec else {
+            "inCommit": {"id": link}} if link else {}
         item.update(status="resolved", substatus=None, statusDetails=details)
     save()
     sys.exit(0)

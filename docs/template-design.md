@@ -1488,6 +1488,18 @@ gives the setup; these choices shaped it:
   rather than taking them as settings, and an empty project list leaves it
   nothing to do and needs no other Sentry setting, for an app without Sentry
   yet.
+- A service's Sentry issue closes plainly, never in a commit or the next
+  release, and `close_sentry_issue.py` refuses those two outside the app's
+  project
+  ([issue #183](https://github.com/jubishop/project-starter/issues/183)).
+  Sentry keeps an issue resolved in a commit resolved through every later
+  event until a release lists the commit, which only the app's releases do,
+  and one resolved in the next release through events from the newest release
+  it knows, which can be the one still running. Refusing in the script also
+  covers a closeout already written in a tracking issue. `--resolve` reopens
+  the issue first, since Sentry otherwise keeps an earlier resolution, or a
+  link to a commit that named the issue (its `update_groups` and
+  `has_pending_commit_resolution`, read 2026-12-22).
 - Each difference took the better side. From PodHaven: leaving out
   `diagnostic-run` probe events, restoring a resolution that only probes
   regressed, the closeout's commit, release, and next-release modes, and

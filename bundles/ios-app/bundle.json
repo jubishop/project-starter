@@ -2,7 +2,7 @@
   "description": "Shared tooling and Swift code for iOS apps built with Xcode and Swift packages: build output ignores, Swift checks with a second-Mac test lane, TestFlight and App Store release commands, Sentry intake and triage, and the AppTelemetry package",
   "settings": {
     "sentryOrg": "The Sentry organization's slug; unset while sentryProjects is []",
-    "sentryProjects": "The slugs of the Sentry projects the app and its services report to, the app's first; [] until there is one",
+    "sentryProjects": "The slugs of the Sentry projects the app and its services report to; the first must be the app's own, and the bundle takes every other as a service's; [] until there is one",
     "sentryLabels": "Each Sentry project's labels for its intake issues beyond the kind and priority, such as {\"app-ios\": [\"area: ios\"]}; {} for none",
     "sentryIntakePriority": "The priority label each Sentry intake issue starts at, such as p2; unset while sentryProjects is []",
     "project": "The Xcode project's path from the repository root, such as ios/App.xcodeproj",

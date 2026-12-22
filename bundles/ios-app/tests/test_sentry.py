@@ -541,15 +541,17 @@ class HelperTests(AdopterTests):
         self.assertIn("must not exist yet", self.helper("search_related_errors.py", "--period", "1d", "--query", "x",
                                                    "--out", str(self.work / "related.json"), code=1).stderr)
 
-    def test_close_sentry_issue_records_each_mode_and_fails_without_readback(self):
-        def close(state, *args, code=0):
-            fake = state.pop("fake", {})
-            self.write_sentry({"issues": {"1001": dict(self.ISSUE, **state)},
-                               "api": {f"organizations/{ORG}/issues/1001/activities/": {"activity": [
-                                   {"type": "set_resolved_in_commit", "data": {"commit": {"id": SHA}}}]}},
-                               **fake})
-            return self.helper("close_sentry_issue.py", "1001", *args, code=code)
+    def close(self, state, *args, code=0):
+        """Run close_sentry_issue.py on an issue in the given state, whose "fake" configures the fake CLI instead."""
+        fake = state.pop("fake", {})
+        self.write_sentry({"issues": {"1001": dict(self.ISSUE, **state)},
+                           "api": {f"organizations/{ORG}/issues/1001/activities/": {"activity": [
+                               {"type": "set_resolved_in_commit", "data": {"commit": {"id": SHA}}}]}},
+                           **fake})
+        return self.helper("close_sentry_issue.py", "1001", *args, code=code)
 
+    def test_close_sentry_issue_records_each_mode_and_fails_without_readback(self):
+        close = self.close
         resolved = close({"status": "resolved"}, "--commit", SHA).stdout
         self.assertEqual(resolved, f"Sentry issue 1001 is resolved in commit {SHA}.\n")
         self.assertEqual([call[:2] for call in self.calls(self.sentry_state)[-3:-1]],
@@ -571,6 +573,45 @@ class HelperTests(AdopterTests):
         self.assertIn("full 40-character", close({}, "--commit", "abc", code=2).stderr)
         self.assertIn("one of the arguments", close({}, code=2).stderr)
         self.assertIn("Sentry authentication is required", close({"fake": {"auth": False}}, "--next", code=1).stderr)
+
+    def test_close_sentry_issue_keeps_a_service_failure_that_returns_from_staying_resolved(self):
+        def changes():
+            return [call[1] for call in self.calls(self.sentry_state)
+                    if call[0] == "issue" and call[1] in ("resolve", "unresolve", "archive")]
+
+        def closed(state, mode):
+            output = self.close({"project": {"slug": "app-server"}, **state}, mode).stdout
+            issue = json.loads(self.sentry_state.read_text())["issues"]["1001"]
+            return output, issue["status"], issue["statusDetails"]
+
+        for mode in (["--commit", SHA], ["--next"]):
+            refused = self.close({"project": {"slug": "app-server"}}, *mode, code=1).stderr
+            self.assertIn(f"{mode[0]} fits only the app's project, app-ios, the first of sentryProjects: in app-server",
+                          refused)
+            self.assertIn("--resolve", refused)
+        self.assertEqual(changes(), [])
+        plainly = ("Sentry issue 1001 is resolved.\n", "resolved", {})
+        self.assertEqual(closed({}, "--resolve"), plainly)
+        self.assertEqual(closed({}, "--archive"),
+                         ("Sentry issue 1001 is archived until it escalates.\n", "ignored", {}))
+        # A resolution in a commit or the next release, or a commit that named the issue, gives way to a plain one.
+        for guard in ({"inCommit": {"id": SHA}}, {"inNextRelease": True}, {"inRelease": "abc"}):
+            self.assertEqual(closed({"status": "resolved", "statusDetails": guard}, "--resolve"), plainly)
+        self.assertEqual(closed({"linkedCommit": SHA}, "--resolve"), plainly)
+        before = changes()
+        self.assertEqual(closed({"status": "resolved"}, "--resolve"),
+                         ("Sentry issue 1001 was already resolved.\n", "resolved", {}))
+        self.assertEqual(changes(), before)
+
+        # The app's project is the first the settings list, whatever its name.
+        manifest_path = self.adopter / ".project-starter.json"
+        original = manifest_path.read_text()
+        self.addCleanup(manifest_path.write_text, original)
+        manifest = json.loads(original)
+        manifest["bundles"]["ios-app"] = dict(SETTINGS, sentryProjects=["app-server", "app-ios"])
+        manifest_path.write_text(json.dumps(manifest))
+        self.assertIn("fits only the app's project, app-server", self.close({}, "--next", code=1).stderr)
+        self.assertIn("in the next release", closed({}, "--next")[0])
 
 
 if __name__ == "__main__":
