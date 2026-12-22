@@ -53,9 +53,9 @@ second stop after Ctrl-C too.
 ### Verified
 
 `bin/check` passed the maintainer, `ios-app`, and `vps-service` suites, and the
-smoke check with QMD 2.9.0, on macOS 27.0.1 with Python 3.15.3; Homebrew
-upgraded Git from 2.56.1 to 2.98.0 during that run. `bin/check-linux` passed the
-suites on Ubuntu 26.04.1 with Python 3.14.4.
+smoke check with QMD 2.9.0, on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0.
+`bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1.
 
 In a fixture adopter, `bin/check --full`, a push gate that runs it, the
 `pre-push` hook, and `git push` were each stopped by SIGINT, SIGHUP, and SIGTERM
