@@ -3,6 +3,77 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.27.0 — 2026-12-22
+
+### Synced
+
+- In the `ios-app` bundle, `bin/check-ios` gives its validation slot back once
+  it has waited 30 seconds for a build slot, so a run that builds nothing can
+  work meanwhile
+  ([issue #171](https://github.com/jubishop/project-starter/issues/171)).
+  Before, two checks that only waited, for up to 2 hours, kept every other run
+  out. Once it has its build slot, the check never waits for a validation slot
+  again. It takes a free one, or adds one past the count, so more runs can
+  work at once than `IOS_APP_VALIDATION_SLOTS`, by at most one for each build
+  slot. Checks from before this release can run beside it without deadlock.
+- A check nested in a run that holds a build slot and passes it on reuses that
+  slot. Before, it waited for a second one.
+- `bin/check-ios` says before its first step when its pass won't be recorded,
+  since the covered files or `.project-starter.json` differ from `HEAD`, and
+  that committing first avoids a second run
+  ([issue #170](https://github.com/jubishop/project-starter/issues/170)).
+  Before, it said so only once the whole check had passed.
+- `bin/check-swift-results` fails a test run whose exported standard output
+  and error are missing or empty
+  ([issue #169](https://github.com/jubishop/project-starter/issues/169)).
+  Before, it passed such a run as free of runtime diagnostics, though it had
+  scanned nothing.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, which only Groceries does so far: the
+sync changes `bin/check-ios` and `bin/check-swift-results`,
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it
+without `[skip ci]`, with the deploy-skip trailers, and run
+`bin/check --full`, which runs the iOS checks again. An adopter still on an
+earlier release takes that release's follow-up too.
+
+PodHaven, once it enables `ios-app`, changes two of its own scripts:
+
+1. In `bin/_swift_phases.py`, make a `slots.Place` and pass it to both
+   `slots.validation_slot()` and `build_slot.held()`, so its phases give their
+   validation slot back too while they wait for a build slot.
+2. In `bin/with-my-mac-lock`, take a build slot with
+   `_ios_build_slot.held()` before the My Mac test lock, and let the command
+   inherit it. Today its command waits for a build slot while it holds that
+   lock, and checks that wait for the lock can now hold every build slot, so
+   neither would go on until the wrapper gave up.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the bundle's changed, and Groceries has no file of its own that imports
+or names a managed module, so no adopter's imports or script tests can
+change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.26.2's bundle, the new tests
+failed: a run that builds nothing waited behind a check that only waited for a
+build slot, a check nested in a run with a build slot waited for a second one,
+a check of uncommitted files started with no notice, and a test run that
+exported no output passed.
+
+With the primary Mac's own `build-slots` wrapper, in a private slot folder, a
+4.26.2 check held the only validation slot while it waited behind this
+release's check for the only build slot. Both passed, and so did a script that
+waited for the validation slot. The new `bin/check-swift-results` passed
+result bundles that Groceries' and PodHaven's checks had made with Xcode 27.3,
+and failed PodHaven's once the export wrote no file.
+
 ## 4.26.2 — 2026-12-22
 
 ### Synced
