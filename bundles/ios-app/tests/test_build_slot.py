@@ -78,8 +78,8 @@ with slots.validation_slot("a script", place):
     with build_slot.held(os.environ, os.getcwd(), *([place] if mode == "lend" else [])) as slot:
         sys.exit(subprocess.run(command, pass_fds=(slot,)).returncode)
 '''
-# Runs until the test makes the file it names, once it wrote .started beside it.
-HOLD = 'touch "$0.started"; until [ -e "$0" ]; do sleep 0.05; done'
+# Runs until the test makes the file it names, once it wrote .started beside it, or for about a minute.
+HOLD = 'touch "$0.started"; n=0; until [ -e "$0" ] || [ $((n += 1)) -gt 1200 ]; do sleep 0.05; done'
 
 
 class BuildSlotTests(Fixture):

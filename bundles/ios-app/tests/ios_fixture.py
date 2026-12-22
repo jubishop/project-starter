@@ -6,9 +6,11 @@ output that xcrun xcresulttool later reads back, and simctl keeps its Simulators
 names.
 """
 
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -321,16 +323,18 @@ class Fixture(unittest.TestCase):
         return self.start_command(str(checkout / "bin/check-ios"), *args, cwd=checkout, **env)
 
     def start_command(self, *command, cwd=None, **env):
-        """Start a command as start() does."""
+        """Start a command as start() does, in a session of its own. The cleanup ends its whole process group, so a
+        failed test leaves nothing that a script started."""
         output = self.base / f"check-{len(list(self.base.glob('check-*.log')))}.log"
         stream = output.open("w")
         self.addCleanup(stream.close)
         process = subprocess.Popen(command, cwd=cwd or self.repo, env={**self.env, **env}, stdout=stream,
-                                   stderr=subprocess.STDOUT, text=True)
+                                   stderr=subprocess.STDOUT, text=True, start_new_session=True)
 
         def stop():
             if process.poll() is None:
-                process.kill()
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
             process.wait()
         self.addCleanup(stop)
         return process, output
