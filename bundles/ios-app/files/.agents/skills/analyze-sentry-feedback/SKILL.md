@@ -126,9 +126,10 @@ Decide what the feedback is: a defect, a request for something new, or
 confusion about how the app is meant to work. Trace the screen and action
 that the message, screenshots, and logs point to through the current
 codebase, down to any server code behind it, and check the product docs
-before calling intended behavior a defect. A test report sent on purpose,
-such as one `docs/sentry-triage.md` describes, is no one's report: record
-that, and close its issue as `track-sentry-findings` closes a stale build's.
+before calling intended behavior a defect. Spam, or a test report sent on
+purpose, such as one `docs/sentry-triage.md` describes, is no one's report:
+record that, and close its issue as `track-sentry-findings` closes a stale
+build's.
 
 ## Step 5: Synthesize
 
