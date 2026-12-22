@@ -216,12 +216,12 @@ They share these rules:
   build settings through an xcconfig that lives under `.build/` only for the
   archive. The file must sit outside the repository or be ignored and
   untracked, and a value with `$`, whitespace, or a final backslash, which
-  Xcode would alter, is refused. `xcodebuild` prints each setting an xcconfig holds and records
-  it in its derived data, so the release's logs and errors show a secret's
-  name, such as `<APP_KEY>`, wherever its value would appear, and the derived
-  data goes as soon as the archive ends, even when it fails or when Ctrl-C, a
-  SIGTERM, or a closed terminal stops the release. The archived app still holds each value its own
-  settings use.
+  Xcode would alter, is refused. `xcodebuild` prints each setting an xcconfig
+  holds and records it in its derived data, so the release's logs and errors
+  show a secret's name, such as `<APP_KEY>`, wherever its value would appear,
+  and the derived data goes as soon as the archive ends, even when it fails
+  or when Ctrl-C, a SIGTERM, or a closed terminal stops the release. The
+  archived app still holds each value its own settings use.
 
 ### Release tests
 

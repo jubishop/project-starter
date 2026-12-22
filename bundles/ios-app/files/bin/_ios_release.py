@@ -508,15 +508,13 @@ def build_secrets(found):
     return secrets
 
 
-def secrets_xcconfig(secrets, folder):
-    """Write the build-time secrets as an xcconfig in the release's folder, under .build/, which Git ignores."""
-    path = folder / "secrets.xcconfig"
+def write_xcconfig(secrets, path):
+    """Write the build-time secrets as an xcconfig that only this user can read."""
     # Xcode reads // as a comment's start and drops a final semicolon, so an empty substitution splits or follows them.
     lines = [f"{name} = " + re.sub(r"/(?=/)|;$", r"\g<0>$()", value) for name, value in secrets.items()]
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w") as stream:
         stream.write("\n".join(lines) + "\n")
-    return path
 
 
 def secret_filter(secrets):
@@ -534,7 +532,8 @@ def secret_filter(secrets):
 
 @contextmanager
 def stops_held():
-    """Hold back Ctrl-C and the other stops until the block ends, so none cuts short the removal of build secrets."""
+    """Hold back a first stop until the block ends, so it doesn't cut short the removal of build secrets. After a first
+    stop, run ignores the rest."""
     held = signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
     try:
         yield
@@ -659,19 +658,20 @@ def archive_and_upload(found, credentials, tag, commit, notes):
     archive = folder / f"{found.binary}.xcarchive"
     signing = ["-allowProvisioningUpdates", "-authenticationKeyPath", str(credentials.key_path),
                "-authenticationKeyID", credentials.key_id, "-authenticationKeyIssuerID", credentials.issuer_id]
-    derived, secrets = folder / "DerivedData", build_secrets(found)
-    xcconfig = secrets_xcconfig(secrets, folder) if secrets else None
+    # Under .build/, which Git ignores.
+    derived, xcconfig, secrets = folder / "DerivedData", folder / "secrets.xcconfig", build_secrets(found)
     try:
+        if secrets:
+            write_xcconfig(secrets, xcconfig)
         xcodebuild("Archiving", folder / "archive.log", [
             "archive", "-project", found.project, "-scheme", found.scheme, "-configuration", "Release",
             "-destination", "generic/platform=iOS", "-archivePath", str(archive), "-derivedDataPath",
-            str(derived), "-skipMacroValidation", *signing, *(["-xcconfig", str(xcconfig)] if xcconfig else []),
+            str(derived), "-skipMacroValidation", *signing, *(["-xcconfig", str(xcconfig)] if secrets else []),
             f"CURRENT_PROJECT_VERSION={tag.build}"], secrets)
     finally:
         # The build system records every setting in its derived data, which nothing after the archive reads.
         with stops_held():
-            if xcconfig:
-                xcconfig.unlink(missing_ok=True)
+            xcconfig.unlink(missing_ok=True)
             shutil.rmtree(derived, ignore_errors=True)
     problems = [] if git("rev-parse", "HEAD") == commit else [f"HEAD moved from {commit[:12]}"]
     changed = git("status", "--porcelain", "--untracked-files=all")
@@ -787,10 +787,19 @@ def require_uploaded(tag):
 
 def run(main):
     """Run a release command's main, reporting a failure in its message and exiting 1. A SIGTERM or a closed terminal
-    stops it as Ctrl-C does, so the archive's secrets are removed either way."""
-    for stop in STOPS:
-        if signal.getsignal(stop) != signal.SIG_IGN:  # As nohup sets SIGHUP.
-            signal.signal(stop, signal.default_int_handler)
+    stops it as Ctrl-C does, so the archive's secrets are removed either way. Only the first stop counts: a closed
+    terminal can send two at once, and a second KeyboardInterrupt would skip that removal."""
+    stopped = False
+
+    def stop(_number, _frame):
+        nonlocal stopped
+        if not stopped:
+            stopped = True
+            raise KeyboardInterrupt
+
+    for number in STOPS:
+        if signal.getsignal(number) != signal.SIG_IGN:  # As nohup sets SIGHUP.
+            signal.signal(number, stop)
     try:
         sys.exit(main())
     except KeyboardInterrupt:

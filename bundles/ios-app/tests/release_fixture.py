@@ -227,8 +227,10 @@ class Fixture(unittest.TestCase):
             ios_fixture.write_tool(tools, name, FAKES)
         (tools / "python3").symlink_to(sys.executable)
         gitconfig = base / "gitconfig"
+        # Git's automatic maintenance would repack the template in the background while a test copies it.
         gitconfig.write_text("[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n"
-                             "[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n")
+                             "[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n"
+                             "[maintenance]\n\tauto = false\n")
         cls.base_env = {key: value for key, value in os.environ.items()
                         if not key.startswith(("GIT_", "FAKE_", "IOS_APP_", "ASC_", "SENTRY_")) and key != "SDKROOT"}
         cls.base_env.update(PATH=os.pathsep.join([str(tools), "/usr/bin", "/bin"]), HOME=str(home),

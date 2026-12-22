@@ -1680,8 +1680,8 @@ their settings; these choices shaped them:
   after the upload, which a failed release never reached. A stopped release
   interrupts `xcodebuild` rather than killing it, since the compilers of a
   killed one went on writing derived data after its deletion. A closed
-  terminal's SIGHUP counts as a stop, and a second stop waits until the
-  secrets are gone, since a shell can send both
+  terminal's SIGHUP counts as a stop, and only the first stop counts, since a
+  shell can send two at once and the second would cut the removal short
   ([issue #154](https://github.com/jubishop/project-starter/issues/154)).
 - The app's first App Store version gets no What's New text, which Apple
   refuses for it, as fastlane's `deliver` skips it.

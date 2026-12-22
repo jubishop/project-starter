@@ -361,8 +361,10 @@ class Release(Fixture):
 
     def test_a_stopped_release_stops_its_archive_and_removes_the_build_secrets(self):
         folder, started = self.use_build_secrets("APP_KEY=server-key\n"), self.base / "started"
-        for stop in (signal.SIGTERM, signal.SIGHUP):
-            with self.subTest(stop=stop.name):
+        # A second stop, as a closed terminal's shell can send, doesn't cut the cleanup short: one of another kind at the
+        # same moment, or the same one while xcodebuild is still stopping.
+        for stop, second, pause in ((signal.SIGTERM, signal.SIGHUP, 0), (signal.SIGHUP, signal.SIGHUP, 0.2)):
+            with self.subTest(stop=stop.name, pause=pause):
                 started.unlink(missing_ok=True)
                 with subprocess.Popen([str(self.repo / "bin/testflight")], cwd=self.repo, stdin=subprocess.DEVNULL,
                                       env={**self.env, "FAKE_ARCHIVE_HANGS": str(started)}, stdout=subprocess.PIPE,
@@ -371,9 +373,8 @@ class Release(Fixture):
                     while not started.exists() and release.poll() is None and time.monotonic() < deadline:
                         time.sleep(0.05)
                     release.send_signal(stop)
-                    # A second stop, as a closed terminal's shell can send, doesn't cut the cleanup short.
-                    time.sleep(0.2)
-                    release.send_signal(stop)
+                    time.sleep(pause)
+                    release.send_signal(second)
                     output = release.communicate(timeout=30)
                 self.assertEqual(release.returncode, 130, output)
                 self.assertIn("stopped before the command finished", output[1])
