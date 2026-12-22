@@ -376,10 +376,11 @@ handed over during a try stays unused until the try ends, usually in seconds.
   for each build slot. The Mac already allowed as many, since Screenr's checks
   take build slots but no validation slot. An added slot never keeps a waiting
   run from a counted one, so steady builds can't starve the line. Each
-  waiting check also stands in the wrapper's line from the start, where a wait
-  has a limit, 2 hours on the primary Mac, and the validation line has none. So
-  the last of many checks can give up where it once waited longer and passed
-  ([jubishop/zshrc#911](https://github.com/jubishop/zshrc/issues/911)).
+  waiting check also stands in the wrapper's line from the start. There the
+  primary Mac's wrapper gives up once no call ahead has taken a slot for 2
+  hours, as when every holder hangs
+  ([jubishop/zshrc#911](https://github.com/jubishop/zshrc/issues/911)), while
+  the validation line has no limit.
 - **Why 30 seconds:** the wrapper gives an interactive call a build slot at
   once, so only the validation slots limit interactive checks. The time keeps
   such a check from giving its slot away just because a loaded Mac starts the
