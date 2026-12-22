@@ -69,6 +69,17 @@ def finish(name, output):
     sys.exit(int(setting("STATUS_" + name, "0")))
 
 
+def built(folder, name):
+    # Print FAKE_BUILT_<name>, such as a linker's warning, only when nothing is built in the folder yet, as an
+    # incremental build does.
+    made = folder / name
+    if not made.exists():
+        made.parent.mkdir(parents=True, exist_ok=True)
+        made.touch()
+        if setting("BUILT_" + name):
+            print(setting("BUILT_" + name), flush=True)
+
+
 def simulators():
     path = Path(setting("SIMULATORS"))
     return json.loads(path.read_text()) if path.is_file() else {"default": {}}
@@ -85,6 +96,7 @@ if tool == "xcodebuild":
         sys.exit(int(setting("FIRST_LAUNCH_STATUS", "0")))
     else:
         action = args[-1]
+        built(Path(option("-derivedDataPath")) / "Build", action)
         hold(action)
         bundle = Path(option("-resultBundlePath"))
         bundle.mkdir(parents=True)
@@ -151,6 +163,7 @@ elif tool == "swift":
     if args == ["--version"]:
         print("swift-driver version: 1.0 Apple Swift version 6.4")
     else:
+        built(Path(option("--scratch-path")), "SWIFT")
         finish("SWIFT", "Test Suite 'All tests' passed\nExecuted 3 tests, with 0 failures (0 unexpected)")
 elif tool == "sw_vers":
     print(setting("MACOS", "27.0"))

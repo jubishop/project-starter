@@ -4,6 +4,7 @@ tools."""
 import hashlib
 import json
 import os
+import shutil
 import unittest
 
 from ios_fixture import RUNTIMES, Fixture
@@ -29,13 +30,17 @@ class CheckIOSTests(Fixture):
                                     "ios/AppKit/Sources/AppKit/Kit.swift"])
         (swift,) = self.events("swift")
         self.assertEqual(swift[1:], ["test", "--package-path", "ios/AppKit", "--scratch-path",
-                                     str(self.repo / ".build/xcode/packages/ios-AppKit")])
+                                     str(self.repo / ".build/xcode/packages/ios-AppKit"), "-Xswiftc",
+                                     "-warnings-as-errors"])
         build, test = (event for event in self.events("xcodebuild") if event[-1] in ("build", "test"))
         derived = ["-derivedDataPath", str(self.repo / ".build/xcode/DerivedData")]
         self.assertEqual(build[1:], ["-hideShellScriptEnvironment", "-project", "ios/App.xcodeproj", "-scheme", "App",
-                                     *derived, "-skipMacroValidation", "-configuration", "Release", "-destination",
-                                     "generic/platform=iOS Simulator", "-resultBundlePath",
-                                     str(run / "Release.xcresult"), "build"])
+                                     *derived, "-skipMacroValidation",
+                                     "SWIFT_TREAT_WARNINGS_AS_ERRORS=$(IOS_APP_ERRORS_WHEN_SILENCED_"
+                                     "$(SWIFT_SUPPRESS_WARNINGS:default=NO))",
+                                     "IOS_APP_ERRORS_WHEN_SILENCED_NO=YES", "IOS_APP_ERRORS_WHEN_SILENCED_YES=NO",
+                                     "-configuration", "Release", "-destination", "generic/platform=iOS Simulator",
+                                     "-resultBundlePath", str(run / "Release.xcresult"), "build"])
         (created,) = [event for event in self.events("xcrun") if event[1:3] == ["simctl", "create"]]
         self.assertRegex(created[3], r"ios-app-check-app-\d+$")
         self.assertEqual(created[4:], ["iphone-18-pro", "runtime-27-0"])
@@ -184,6 +189,29 @@ class CheckIOSTests(Fixture):
         self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
         self.assertEqual(self.records(), [])
         self.assertEqual(json.loads((self.runs()[0] / "run.json").read_text())["result"], "failed")
+
+    def test_a_warning_an_earlier_run_s_build_printed_fails_each_run_until_it_is_fixed(self):
+        # The linker, for one, warns only when it links, so a build that keeps the last one's output prints nothing.
+        warning = "ld: warning: search path '/nonexistent' not found"
+        for name, step in (("SWIFT", "Package tests in ios/AppKit"), ("build", "Release build"),
+                           ("test", "Tests on iPhone")):
+            with self.subTest(name):
+                shutil.rmtree(self.repo / ".build", ignore_errors=True)
+                for run in range(2):
+                    result = self.check(check=1, **{f"FAKE_BUILT_{name}": warning})
+                    self.assertIn(warning, result.stderr)
+                    self.assertIn(step, result.stderr)
+                self.check(check=0)
+
+    def test_a_stopped_run_s_warning_fails_the_next_run(self):
+        # A run stopped once its build printed a warning never judges its log.
+        warning = 'Assets.xcassets: warning: The file "icon.png" for the image set "Icon" does not exist.'
+        process, _ = self.start(FAKE_BUILT_build=warning, FAKE_HOLD_build=str(self.base / "building"))
+        self.wait_for(self.base / "building.started", "the build", process)
+        self.wait_for_text(self.runs()[0] / "release-build.log", warning, process)
+        process.kill()
+        process.wait()
+        self.assertIn(warning, self.check(check=1, FAKE_BUILT_build=warning).stderr)
 
     def test_fails_on_a_package_test_warning_skip_or_empty_run_before_building(self):
         swift_testing = "Test run with 2 tests in 1 suite passed after 0.1 seconds."

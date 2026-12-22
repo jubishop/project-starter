@@ -96,8 +96,9 @@ pass and the gate's approval.
   build for the Simulator, and the test plan on each destination: a
   Simulator of the newest iPhone or iPad that it creates on the newest iOS
   runtime and deletes, or My Mac with the display awake. It fails on any
-  warning or skipped test, and stops a step past its time limit or silent for
-  15 minutes. However it is stopped, short of SIGKILL, it deletes its
+  warning, [every time](#warnings-in-incremental-builds), or skipped test,
+  and stops a step past its time limit or silent for 15 minutes. However it
+  is stopped, short of SIGKILL, it deletes its
   Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
   only the first counts (`bin/_ios_stops.py`). So a stopped release sends its
   gate a SIGTERM, as the [second Mac](#second-mac) does its check when the
@@ -107,6 +108,26 @@ pass and the gate's approval.
 - `bin/pre-push-ios` refuses a push that changes the
   [covered files](#evidence) without a recorded pass for them, at once,
   without running the check.
+
+### Warnings in incremental builds
+
+A check builds in `.build/xcode/`, on top of the checkout's last check. On
+2026-12-21, Xcode 27.3 and its `swift test` printed a Swift compiler's, the
+linker's, or an asset catalog's warning only in the build that ran that step,
+so a second check of the same files passed and recorded it
+([issue #165](https://github.com/jubishop/project-starter/issues/165)).
+
+- **Swift warnings are errors:** a failed file compiles again in every build,
+  which costs nothing. `bin/check-ios` passes
+  `SWIFT_TREAT_WARNINGS_AS_ERRORS` itself, so an adopter sets nothing. Xcode
+  builds remote packages with `SWIFT_SUPPRESS_WARNINGS`, and the Swift driver
+  refuses the two together, so the value passed is a build setting that
+  expands to `NO` where that one is `YES`. `swift test` leaves
+  `-Xswiftc -warnings-as-errors` out of remote packages itself.
+- **Any other warning starts the folder over:** as a build prints one, the
+  check marks the folder it builds in, `DerivedData` or a package's own, and
+  the next build there removes the folder first. So a warning costs a full
+  build each time until it is fixed, even when its run was killed.
 
 ### Evidence
 
@@ -213,11 +234,11 @@ mid-run.
 `tests/test_second_mac.py` adds a fake `ssh`, lane lock helper, `sudo`, and
 `launchctl` that run the host's side on this Mac, and
 `tests/test_build_slot.py` stand-in build wrappers. They cover each command,
-the slots and locks, each way to stop a check or a release's gate, the push
-gate, and the lanes: a pass and a failure there, two checks at once, the
-Simulator limit, the shared mirror, My Mac tests that wait for each other,
-each refusal, a busy host, a wait for whichever frees first, and a lost
-connection.
+the slots and locks, a warning only an earlier build printed, each way to
+stop a check or a release's gate, the push gate, and the lanes: a pass and a
+failure there, two checks at once, the Simulator limit, the shared mirror, My
+Mac tests that wait for each other, each refusal, a busy host, a wait for
+whichever frees first, and a lost connection.
 
 ## TestFlight and App Store releases
 
