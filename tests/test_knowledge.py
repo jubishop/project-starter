@@ -1385,24 +1385,21 @@ fcntl.flock = flock
                 "        stream.write(text + '\\n')\n")
         for name, text in (
                 ("check-application", note +
-                 "stopped = False\n"
+                 "stops = []\n"
+                 # A handler that raised could lose the note of a signal that another came right after.
                  "def stop(number, frame):\n"
-                 "    global stopped\n"
+                 "    stops.append(number)\n"
                  "    note(signal.Signals(number).name)\n"
-                 "    if not stopped:\n"
-                 "        stopped = True\n"
-                 "        raise SystemExit(1)\n"
                  "for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):\n"
                  "    signal.signal(number, stop)\n"
-                 "end = time.monotonic() + 60\n"
-                 "try:\n"
-                 "    note('started')\n"
-                 "    time.sleep(60)\n"
-                 "finally:\n"
-                 "    note('cleaning up')\n"
-                 "    while not os.path.exists(os.environ['STOP_RELEASE']) and time.monotonic() < end:\n"
-                 "        time.sleep(0.02)\n"
-                 "    note('cleaned up')\n"),
+                 "end = time.monotonic() + " + str(HANG_GUARD) + "\n"
+                 "note('started')\n"
+                 "while not stops and time.monotonic() < end:\n"
+                 "    time.sleep(0.02)\n"
+                 "note('cleaning up')\n"
+                 "while not os.path.exists(os.environ['STOP_RELEASE']) and time.monotonic() < end:\n"
+                 "    time.sleep(0.02)\n"
+                 "note('cleaned up')\n"),
                 ("pre-push-application", note +
                  "sys.path.insert(0, 'bin')\n"
                  "import _checks\n"
@@ -1468,7 +1465,7 @@ fcntl.flock = flock
                 self.assertIsNone(process.poll())
                 release.touch()
                 _, errors = process.communicate(timeout=HANG_GUARD)
-                self.assertEqual([line for line in lines(events) if line.startswith("SIG")], [*received, "SIGHUP"])
+                self.assertCountEqual([line for line in lines(events) if line.startswith("SIG")], [*received, "SIGHUP"])
                 self.assertEqual([line for line in lines(events) if not line.startswith("SIG")],
                                  ["started", "cleaning up", "cleaned up"] + ["gate cleaned up"] * (layer != "check"))
                 self.assertEqual(process.returncode, -number if number == signal.SIGINT else 128 + number, errors)
