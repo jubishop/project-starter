@@ -38,17 +38,16 @@ would skip, leaving the Simulator booted and its tests running. Have the first
 SIGTERM or SIGHUP raise `SystemExit` there, and ignore later ones, so none cuts
 the cleanup short. Then run `bin/check --full`.
 
-For an adopter that enables `ios-app`, which only Groceries does so far: the
-sync changes `bin/check-ios`, a
+For an adopter that enables `ios-app`, Groceries and PodHaven: the sync
+changes `bin/check-ios`, a
 [checked file](docs/releases.md#checked-files-in-bundles), so commit it
 without `[skip ci]`, with the deploy-skip trailers, and run
 `bin/check --full`, which runs the iOS checks again. An adopter still on an
 earlier release comes straight to this one, skipping 4.27.0, and takes the
 follow-up of each release between.
 
-PodHaven, once it enables `ios-app`, takes 4.27.0's two steps, and two more so
-that a stopped release, whose gate there is `bin/check --full`, ends only once
-`bin/check-ios` has cleaned up:
+PodHaven, whose release gate is `bin/check --full`, also makes two changes, so
+that a stopped release ends only once `bin/check-ios` has cleaned up:
 
 1. In `bin/check-application`, set the SIGTERM handler before the tooling
    suites start, not just before the Swift checks. A SIGTERM during a suite
@@ -57,9 +56,10 @@ that a stopped release, whose gate there is `bin/check --full`, ends only once
    `process.terminate()`. After Ctrl-C, the `with` block alone waits only a
    quarter of a second.
 
-Its scripts that call `_ios_slots` and `_ios_build_slot.held()` need no
-change for this release: `held()` only gains an optional argument, which
-`bin/check-ios` uses to try the second Mac.
+Its scripts that call `_ios_slots` and `_ios_build_slot.held()` took 4.27.0's
+two steps when it adopted the bundle, and need no change for this release:
+`held()` only gains an optional argument, which `bin/check-ios` uses to try the
+second Mac.
 
 Every other adopter takes the
 [sync-only](docs/releases.md#sync-only-releases) path. The adopters' own tests
