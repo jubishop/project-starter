@@ -1590,9 +1590,9 @@ and an adopter's wiring; these choices shaped them:
   be a second limit.
 - Each app's phases that only it needs, such as PodHaven's timing phases,
   macro pin check, Sentry probe builds, argument coverage, and signing
-  renewal, and Screenr's settled Simulator templates, parallel clones,
-  reruns of failures from outside the tests, Simulator relay, and shared
-  package cache, stay in that app. Its migration,
+  renewal, and Screenr's settled Simulator templates, reruns of failures from
+  outside the tests, Simulator relay, and shared package cache, stay in that
+  app. Its migration,
   [jubishop/podhaven#1264](https://github.com/jubishop/podhaven/issues/1264)
   or [jubishop/screenr#897](https://github.com/jubishop/screenr/issues/897),
   keeps them through its own `bin/check-application` or moves one here as a

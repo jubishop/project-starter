@@ -1,4 +1,5 @@
-"""Exercise the Mac-wide validation slots and the per-checkout lock that bin/check-ios takes."""
+"""Exercise the Mac-wide validation slots, the Simulator limit they decide, and the per-checkout lock that
+bin/check-ios takes."""
 
 import fcntl
 import os
@@ -53,9 +54,31 @@ class ValidationSlotTests(Fixture):
         self.assertIn("The other bin/check-ios run in this checkout ended", second_output.read_text())
         self.assertEqual(self.steps().count("swift-format lint"), 2)
 
-    def test_rejects_a_slot_count_that_is_not_a_positive_integer(self):
-        self.assertIn("IOS_APP_VALIDATION_SLOTS must be a positive integer",
-                      self.check(check=1, IOS_APP_VALIDATION_SLOTS="0").stderr)
+    def simulator_limits(self):
+        """The most Simulators each test run so far let xcodebuild run its parallel tests on."""
+        return [args[args.index("-parallel-testing-worker-count") + 1]
+                for args in self.events("xcodebuild") if args[-1] == "test"]
+
+    def test_runs_fewer_simulators_while_another_check_holds_a_slot(self):
+        # The other check takes its slot while this one still builds, so this one's tests make room for it.
+        release = self.base / "release"
+        process, output = self.start(FAKE_HOLD_build=str(release))
+        self.wait_for(f"{release}.started", "the check's build", process)
+        other = self.hold(self.home / ".cache/ios-app/validation-slot-2.lock", "pid 1: bin/check-ios in /elsewhere\n")
+        release.touch()
+        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(self.simulator_limits(), ["2"])
+        settings = {"IOS_APP_SIMULATORS_ALONE": "4", "IOS_APP_SIMULATORS_BESIDE_ANOTHER": "1"}
+        self.check(check=0, **settings)
+        other.close()
+        self.check(check=0, **settings)
+        self.assertEqual(self.simulator_limits(), ["2", "1", "4"])
+
+    def test_rejects_a_count_that_is_not_a_positive_integer_before_any_step(self):
+        for variable in ("IOS_APP_VALIDATION_SLOTS", "IOS_APP_SIMULATORS_ALONE", "IOS_APP_SIMULATORS_BESIDE_ANOTHER"):
+            self.assertIn(f"{variable} must be a positive integer, not '0'",
+                          self.check(check=1, **{variable: "0"}).stderr)
+        self.assertNotIn("swift-format lint", self.steps())
 
 
 if __name__ == "__main__":

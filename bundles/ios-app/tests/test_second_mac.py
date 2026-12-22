@@ -334,8 +334,6 @@ class SecondMacTests(SecondMac):
         self.check("--here", check=0)
         self.assertFalse(self.ssh_events.exists())
         self.assertIn("xcodebuild test", self.steps())
-        # Only a lane limits the Simulators; here, the test plan alone decides.
-        self.assertNotIn("-parallel-testing-worker-count", self.events_file.read_text())
 
     def test_runs_here_while_every_lane_is_taken_and_a_slot_here_is_free(self):
         self.hold_lanes("other bin/check-ios from studio for 0123456789ab", "third bin/check-ios")

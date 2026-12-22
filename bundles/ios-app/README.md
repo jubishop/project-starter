@@ -132,6 +132,40 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
   adopter's `bin/check-application` starts while holding one, reuses its
   slot. A check in a [second Mac's](#second-mac) lane takes none, since the
   lanes limit the checks there.
+- **Simulator limit:** a check runs at most `IOS_APP_SIMULATORS_ALONE`
+  Simulators at once, 3 by default, or
+  `IOS_APP_SIMULATORS_BESIDE_ANOTHER`, 2 by default, when another check holds
+  a validation slot as its tests on a Simulator start. In a lane, the lane's
+  limit replaces both. `bin/check-ios` passes the limit to `xcodebuild` as
+  `-parallel-testing-worker-count`. A target that the test plan runs in
+  parallel uses exactly that many clones, for which `xcodebuild` first shuts
+  the check's own Simulator down, and any other target runs on that Simulator
+  alone. Without the limit, Xcode 27.3 made five clones for eight test classes
+  on an M5 Pro.
+  - **Why these numbers:** they are the second Mac's. On the primary Mac,
+    Screenr's accessibility audits timed out with five or more whole checks at
+    once and passed with three (2026-10-14), and its Simulator tests took 17
+    minutes on three clones, against 26 on two (2026-12-03), as Screenr's
+    [measurements](https://github.com/jubishop/screenr/blob/main/docs/development-workflow.md#parallel-simulator-tests)
+    say. Two checks run at most four Simulators when each starts its tests
+    beside the other, but five when the first started its tests alone, which
+    no one has measured. If tests time out then, set the first number to 2.
+- **Build slot:** some Macs limit builds Mac-wide with wrappers: `xcodebuild`
+  and `swift` on `PATH` link to a script named `build-slots`, and a call that
+  builds or tests first takes a slot, which can mean hours of waiting. There,
+  a check takes one slot through the wrapper after its format check and holds
+  it to the end, so no step waits for one within its time limit. The wrapper
+  reports its wait in the check's output, and the check fails when the wrapper
+  gives up. `bin/_ios_build_slot.py` hands the slot over. On a Mac without
+  such wrappers, the check takes none.
+  - **Why the whole check holds it:** Screenr's own check does, and Groceries'
+    `bin/check-application` instead pauses a step's limit while the wrapper
+    says it waits. Pausing would let the check wait again before each step,
+    such as with its Simulator booted or the My Mac test lock held, and depends
+    on the wrapper's wording
+    ([issue #158](https://github.com/jubishop/project-starter/issues/158)).
+  - **Order:** a check takes its validation slot, then the build slot, then
+    the My Mac test lock, so checks can't deadlock.
 - **My Mac test lock:** one My Mac test run at a time on each Mac, the second
   one too, with `caffeinate` keeping the display awake, since UIKit on the
   Mac backgrounds every scene while the displays sleep. A check that finds it
@@ -156,15 +190,10 @@ another macOS for My Mac, or lacks the helper, and when the connection fails
 mid-run.
 
 - **Lanes:** the helper sets how many there are and gives any app's check a
-  free one, telling it the lane's number and Simulator limit. An app's checks
-  can run in several at once, since each lane has a checkout of its own,
-  `lane-<number>`, beside the mirror they share.
-- **Simulator limit:** `bin/check-ios` passes the limit to `xcodebuild` as
-  `-parallel-testing-worker-count`. A target that the test plan runs in
-  parallel uses exactly that many clones, for which `xcodebuild` first shuts
-  the check's own Simulator down, and any other target runs on that Simulator
-  alone. Outside a lane, the check sets no limit, so `xcodebuild` picks the
-  number of clones; Xcode 27.3 made five for eight test classes on an M5 Pro.
+  free one, telling it the lane's number and
+  [Simulator limit](#slots-and-locks). An app's checks can run in several at
+  once, since each lane has a checkout of its own, `lane-<number>`, beside
+  the mirror they share.
 - **Mirror:** each check pushes to a ref of its own, which later checks delete
   after a week. Pushes and checkouts hold `mirror.lock` shared, and deleting
   refs and `git gc` need it alone, so they wait for a later check while
@@ -175,7 +204,8 @@ mid-run.
 `tests/ios_fixture.py` syncs the bundle into a fixture adopter with fake
 `xcodebuild`, `xcrun`, `swift`, `sw_vers`, and `caffeinate`, and
 `tests/test_second_mac.py` adds a fake `ssh`, lane lock helper, `sudo`, and
-`launchctl` that run the host's side on this Mac. They cover each command,
+`launchctl` that run the host's side on this Mac, and
+`tests/test_build_slot.py` stand-in build wrappers. They cover each command,
 the slots and locks, the push gate, and the lanes: a pass and a failure
 there, two checks at once, the Simulator limit, the shared mirror, My Mac
 tests that wait for each other, each refusal, a busy host, a wait for

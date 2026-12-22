@@ -42,6 +42,7 @@ class CheckIOSTests(Fixture):
         udid = next(event for event in self.events("xcrun") if event[1:3] == ["simctl", "bootstatus"])[3]
         self.assertEqual(test[test.index("-testPlan"):], ["-testPlan", "App", "-destination",
                                                           f"platform=iOS Simulator,id={udid}",
+                                                          "-parallel-testing-worker-count", "3",
                                                           "-collect-test-diagnostics", "never", "-resultBundlePath",
                                                           str(run / "Tests-iPhone.xcresult"), "test"])
         self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
