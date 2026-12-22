@@ -1666,9 +1666,12 @@ their settings; these choices shaped them:
   should choose who tests.
 - Build-time secrets reach the archive as an xcconfig under `.build/` that
   lives only for the archive, from a file that must sit outside the
-  repository or be ignored and untracked. Values with `$` are refused rather
-  than escaped, and `$()` splits slashes and follows a final `;`, since Xcode
-  would read `//` as a comment and drop the `;`.
+  repository or be ignored and untracked. Values with `$`, whitespace, or a
+  final backslash are refused rather than escaped, since Xcode trims outer
+  spaces, splits compiler flags at inner ones, and joins the next line after
+  the backslash, and the log would then show parts of a value that no longer
+  match it. `$()` splits slashes and follows a final `;`, since Xcode would
+  read `//` as a comment and drop the `;`.
 - A release's logs replace each secret's value with its name. Dropping only
   the block of settings `xcodebuild` starts its output with was rejected: an
   archive with Xcode 27.3 on 2026-12-21 also logged the values in compiler
@@ -1676,7 +1679,9 @@ their settings; these choices shaped them:
   derived data held them too, so it goes when the archive ends rather than
   after the upload, which a failed release never reached. A stopped release
   interrupts `xcodebuild` rather than killing it, since the compilers of a
-  killed one went on writing derived data after its deletion
+  killed one went on writing derived data after its deletion. A closed
+  terminal's SIGHUP counts as a stop, and a second stop waits until the
+  secrets are gone, since a shell can send both
   ([issue #154](https://github.com/jubishop/project-starter/issues/154)).
 - The app's first App Store version gets no What's New text, which Apple
   refuses for it, as fastlane's `deliver` skips it.

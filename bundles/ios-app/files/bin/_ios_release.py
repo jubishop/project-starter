@@ -47,6 +47,7 @@ DEFAULT_TIMEOUT_SECONDS = 2 * 60 * 60
 # How often a release polls App Store Connect while it waits. Tests shorten it.
 POLL_SECONDS = float(os.environ.get("IOS_APP_RELEASE_POLL_SECONDS", 30))
 FAILURES = (asc.Failure, _sentry.Failure)
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 VERSION_SETTING = re.compile(r'(?m)^([ \t]*MARKETING_VERSION[ \t]*=[ \t]*)("?)([^";\s]*)("?)([ \t]*;?[ \t]*)$')
 VERSION = re.compile(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,2}")
 STORE_VERSION = re.compile(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?")
@@ -55,6 +56,9 @@ BUNDLE_ID = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 TAG_PREFIX = re.compile(r"[A-Za-z](?:[A-Za-z0-9._-]*[A-Za-z_-])?")
 TRAILER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 SECRET_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# What Xcode doesn't take whole in a build setting: it expands $, trims whitespace or splits a list of flags at it, so
+# the log would show only parts of the value, and joins the next line after a final backslash.
+ALTERED = re.compile(r"[$\s]|\\$")
 # What xcodebuild's output can add to or drop from a build setting's value: shell quoting, and an xcconfig's $().
 QUOTING = rb"""(?:[\\'"]|\$\(\))*"""
 # App Store Connect rejects text with emoji, so notes drop pictographs and the characters that join or modify them.
@@ -497,8 +501,9 @@ def build_secrets(found):
         name, value = name.strip(), value.strip()
         if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
             value = value[1:-1]
-        if not equals or not SECRET_NAME.fullmatch(name) or "$" in value:
-            raise asc.Failure(f"Line {number} of {source} must be NAME=value, with no $ in the value.")
+        if not equals or not SECRET_NAME.fullmatch(name) or ALTERED.search(value):
+            raise asc.Failure(f"Line {number} of {source} must be NAME=value, with no $, whitespace, or final "
+                              "backslash in the value.")
         secrets[name] = value
     return secrets
 
@@ -527,6 +532,16 @@ def secret_filter(secrets):
     return lambda line: values.sub(lambda match: f"<{names[match.lastindex - 1]}>".encode(), line)
 
 
+@contextmanager
+def stops_held():
+    """Hold back Ctrl-C and the other stops until the block ends, so none cuts short the removal of build secrets."""
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
 def xcodebuild(label, log_path, arguments, secrets, env=None):
     """Run xcodebuild with its output in a log that shows each secret's name in place of its value, since xcodebuild
     prints every setting an -xcconfig file holds."""
@@ -543,11 +558,12 @@ def xcodebuild(label, log_path, arguments, secrets, env=None):
                     stream.write(without_secrets(line))
             except BaseException:
                 # Interrupted rather than killed, xcodebuild first stops the compilers that write its derived data.
-                process.send_signal(signal.SIGINT)
-                try:
-                    process.communicate(timeout=10)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+                with stops_held():
+                    process.send_signal(signal.SIGINT)
+                    try:
+                        process.communicate(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
                 raise
     except OSError as error:
         raise asc.Failure(f"{label} failed: {error}") from None
@@ -653,9 +669,10 @@ def archive_and_upload(found, credentials, tag, commit, notes):
             f"CURRENT_PROJECT_VERSION={tag.build}"], secrets)
     finally:
         # The build system records every setting in its derived data, which nothing after the archive reads.
-        if xcconfig:
-            xcconfig.unlink(missing_ok=True)
-        shutil.rmtree(derived, ignore_errors=True)
+        with stops_held():
+            if xcconfig:
+                xcconfig.unlink(missing_ok=True)
+            shutil.rmtree(derived, ignore_errors=True)
     problems = [] if git("rev-parse", "HEAD") == commit else [f"HEAD moved from {commit[:12]}"]
     changed = git("status", "--porcelain", "--untracked-files=all")
     problems += [f"these files changed:\n{changed}"] if changed else []
@@ -769,9 +786,11 @@ def require_uploaded(tag):
 
 
 def run(main):
-    """Run a release command's main, reporting a failure in its message and exiting 1. A SIGTERM stops it as Ctrl-C
-    does, so the archive's secrets are removed either way."""
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    """Run a release command's main, reporting a failure in its message and exiting 1. A SIGTERM or a closed terminal
+    stops it as Ctrl-C does, so the archive's secrets are removed either way."""
+    for stop in STOPS:
+        if signal.getsignal(stop) != signal.SIG_IGN:  # As nohup sets SIGHUP.
+            signal.signal(stop, signal.default_int_handler)
     try:
         sys.exit(main())
     except KeyboardInterrupt:

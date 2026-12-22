@@ -16,12 +16,16 @@ follow-up it cannot apply. See [releases](docs/releases.md).
   `<APP_KEY>`, in place of its value, in compiler commands and build scripts'
   output too. The archive's derived data, which also held the values and
   stayed after a failed release, is deleted as soon as the archive ends. A
-  SIGTERM now stops a release command as Ctrl-C does, so the derived data and
-  the secrets' temporary xcconfig go then too. The archived app still holds
-  each value its own settings use.
+  SIGTERM or a closed terminal now stops a release command as Ctrl-C does, so
+  the derived data and the secrets' temporary xcconfig go then too, and a
+  second stop no longer cuts that short. The archived app still holds each
+  value its own settings use.
 - A secret with three slashes in a row, or a final `;`, reaches the archive
   whole. Before, Xcode dropped the `;`, and everything from the second of the
   slashes on.
+- A release refuses a secret with whitespace or a final backslash, as it does
+  one with `$`. Xcode trims or splits such a value, so a log could show parts
+  of it, or joins it to the next setting. Groceries' secrets have neither.
 
 An adopter that doesn't enable `ios-app` receives only the new version.
 
@@ -45,16 +49,16 @@ change.
 macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
 them on Ubuntu 26.04.1 with Python 3.14.4. On 4.24.0's bundle, the new
 release tests failed: a failed archive printed its secrets in its error, a
-successful one left them in `archive.log`, and one stopped by a SIGTERM left
-them in its log, derived data, and xcconfig.
+successful one left them in `archive.log`, and one stopped by a SIGTERM or a
+SIGHUP left them in its log, derived data, and xcconfig.
 
 With Xcode 27.3, the release's archive step ran the real `xcodebuild` on a
 small app whose Info.plist, compiler flags, and build script use made-up
 secrets. The log held each only by name, and after an archive that succeeded,
 failed, or was stopped at any of several points, no other file but the
-archived app and its debug symbols held one. A plain archive of the same app left them in its log and
-its derived data. Values with spaces, quotes, a final `;`, repeated slashes,
-and accented letters reached the build whole.
+archived app and its debug symbols held one. A plain archive of the same app
+left them in its log and its derived data. Values with quotes, a final `;`,
+repeated slashes, and accented letters reached the build whole.
 
 ## 4.24.0 — 2026-12-21
 

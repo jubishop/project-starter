@@ -8,6 +8,7 @@ tester route of the fake.
 import fcntl
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -324,7 +325,7 @@ class Release(Fixture):
         return self.repo / ".build/xcode/releases/v1.0.1b10"
 
     def test_a_release_leaves_no_build_secret_in_its_folder_or_output(self):
-        folder = self.use_build_secrets("APP_KEY=server-key///with 'quotes' = and-more;\n"
+        folder = self.use_build_secrets("APP_KEY=server-key///with'quotes'=and-more;\n"
                                         "SERVER=https://secret.example.com\n"
                                         "DSN=https://secret.example.com/dsn-token\nUNSET=\n")
         for failed in (True, False):
@@ -347,22 +348,38 @@ class Release(Fixture):
                     self.assertIn("error: Signing failed <APP_KEY> <SERVER> <DSN>", result.stderr)
                     self.assertIn("** ARCHIVE FAILED **", result.stderr)
 
+    def test_a_build_secret_that_xcode_would_alter_is_refused_without_being_shown(self):
+        self.use_build_secrets("")
+        for line in ("KEY=server$key", 'KEY="server-key "', "KEY=server key", "KEY=server\tkey", "KEY=server-key\\"):
+            with self.subTest(line=line):
+                (self.base / "build.env").write_text(f"# The server key\n{line}\n")
+                result = self.run_command("bin/testflight", code=1)
+                self.assertIn("Line 2 of", result.stderr)
+                self.assertIn("with no $, whitespace, or final backslash in the value", result.stderr)
+                self.assertNotIn("server", result.stdout + result.stderr)
+                self.assertEqual(self.archives(), [])
+
     def test_a_stopped_release_stops_its_archive_and_removes_the_build_secrets(self):
         folder, started = self.use_build_secrets("APP_KEY=server-key\n"), self.base / "started"
-        with subprocess.Popen([str(self.repo / "bin/testflight")], cwd=self.repo, stdin=subprocess.DEVNULL,
-                              env={**self.env, "FAKE_ARCHIVE_HANGS": str(started)}, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True) as release:
-            deadline = time.monotonic() + 60
-            while not started.exists() and release.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.05)
-            release.terminate()
-            output = release.communicate(timeout=30)
-        self.assertEqual(release.returncode, 130, output)
-        self.assertIn("stopped before the command finished", output[1])
-        # xcodebuild was interrupted, not killed, so its compilers stop before its derived data goes.
-        [archive] = self.archives()
-        self.assertTrue(archive["interrupted"])
-        self.assertEqual([path.name for path in folder.iterdir()], ["archive.log"])
+        for stop in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(stop=stop.name):
+                started.unlink(missing_ok=True)
+                with subprocess.Popen([str(self.repo / "bin/testflight")], cwd=self.repo, stdin=subprocess.DEVNULL,
+                                      env={**self.env, "FAKE_ARCHIVE_HANGS": str(started)}, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True) as release:
+                    deadline = time.monotonic() + 60
+                    while not started.exists() and release.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    release.send_signal(stop)
+                    # A second stop, as a closed terminal's shell can send, doesn't cut the cleanup short.
+                    time.sleep(0.2)
+                    release.send_signal(stop)
+                    output = release.communicate(timeout=30)
+                self.assertEqual(release.returncode, 130, output)
+                self.assertIn("stopped before the command finished", output[1])
+                # xcodebuild was interrupted, not killed, so its compilers stop before its derived data goes.
+                self.assertTrue(self.archives()[-1]["interrupted"])
+                self.assertEqual([path.name for path in folder.iterdir()], ["archive.log"])
 
 
 class Testers(Fixture):

@@ -43,7 +43,7 @@ with open(os.environ["FAKE_EVENTS"], "a") as stream:
 sys.exit(int(os.environ.get("FAKE_GATE_STATUS", "0")))
 '''
 FAKES = r'''
-import json, os, plistlib, re, subprocess, sys, time, urllib.parse, urllib.request, uuid
+import json, os, plistlib, re, signal, subprocess, sys, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 event = {"tool": tool, "args": args}
@@ -96,10 +96,15 @@ if tool == "xcodebuild" and "archive" in args:
         derived.mkdir()
         (derived / "manifest.json").write_text(json.dumps(values))
     if setting("ARCHIVE_HANGS"):
+        # Like the real one, it stops at a SIGINT even when it inherited an ignored one, as a shell's background job does.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
         Path(setting("ARCHIVE_HANGS")).touch()
         try:
             time.sleep(60)
         except KeyboardInterrupt:
+            # Its compilers can still write derived data until it exits.
+            time.sleep(1)
+            (derived / "late.json").write_text(json.dumps(values))
             event["interrupted"] = True
             finish(130)
     version = re.search(r"MARKETING_VERSION = (\S+)", Path(setting("VERSION_FILE")).read_text())[1]
