@@ -15,8 +15,9 @@ from test_second_mac import ENDS_SOON, HOST, SecondMac
 # xcodebuild and swift as links to one script, as on a Mac with such wrappers, that then runs the next tool on PATH. A
 # call that builds or tests takes the one slot, a lock on FAKE_BUILD_SLOT that the tool inherits as BUILD_SLOT_FD,
 # unless it inherited it already, and records its arguments in FAKE_BUILD_SLOT.taken. It waits for a held one until it
-# is free, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. With FAKE_BUILD_SLOT_BROKEN, it runs the tool without a slot.
-# While the file FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may take the slot.
+# is free, for up to 2 minutes, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. With FAKE_BUILD_SLOT_BROKEN, it runs the
+# tool without a slot. While the file FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may take the
+# slot.
 WRAPPER = r'''
 import fcntl, json, os, sys, time
 name, args, path = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["FAKE_BUILD_SLOT"]
@@ -42,7 +43,7 @@ def turn():
 with open(path, "a+") as slot:
     quick = args[0] in ("-version", "-checkFirstLaunchStatus", "--version")
     if not quick and not inherited() and not os.environ.get("FAKE_BUILD_SLOT_BROKEN"):
-        waiting = False
+        waiting, end = False, time.monotonic() + 120
         while True:
             try:
                 if not turn():
@@ -50,7 +51,7 @@ with open(path, "a+") as slot:
                 fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                if os.environ.get("FAKE_BUILD_SLOT_GIVE_UP"):
+                if os.environ.get("FAKE_BUILD_SLOT_GIVE_UP") or time.monotonic() > end:
                     sys.exit(name + ": gave up after waiting for one of 1 build slots")
             if not waiting:
                 print(name + ": waiting for one of 1 build slots, held by:\n  another job", file=sys.stderr, flush=True)

@@ -16,7 +16,8 @@ import unittest
 
 SOURCE = Path(__file__).resolve().parents[1] / "starter"
 # Seconds to wait for a step that takes a few seconds even on a heavily loaded Mac, so that only a hang fails the wait.
-# It exceeds bin/knowledge's own 60-second refresh limit, which a lookup reaches before this guard does.
+# It exceeds bin/knowledge's own 60-second refresh limit, which a lookup reaches before this guard does. A process that
+# waits for its test has a limit too, since a stopped suite leaves it running with nothing to release it.
 HANG_GUARD = 120
 
 
@@ -74,7 +75,9 @@ with open(os.environ["EVENTS"], "a") as stream:
     stream.write(json.dumps(record) + "\\n")
 if sys.argv[1] in ("update", "embed", "cleanup"):
     time.sleep(float(os.environ.get("QMD_TEST_DELAY", "0.02")))
-    while sys.argv[1] == "cleanup" and Path(os.environ.get("CLEANUP_GATE", "/nonexistent")).exists():
+    end = time.monotonic() + 120
+    while (sys.argv[1] == "cleanup" and Path(os.environ.get("CLEANUP_GATE", "/nonexistent")).exists()
+           and time.monotonic() < end):
         time.sleep(0.01)
     if sys.argv[1] == "update" and os.environ.get("FAIL_UPDATE"):
         sys.exit(23)
@@ -1101,7 +1104,8 @@ original = fcntl.flock
 def flock(file, operation):
     if "--worker" in sys.argv and operation == fcntl.LOCK_UN:
         Path(os.environ["RELEASE_READY"]).touch()
-        while Path(os.environ["RELEASE_GATE"]).exists():
+        end = time.monotonic() + 120
+        while Path(os.environ["RELEASE_GATE"]).exists() and time.monotonic() < end:
             time.sleep(0.01)
     return original(file, operation)
 fcntl.flock = flock
@@ -1577,7 +1581,8 @@ fcntl.flock = flock
     def test_nohup_keeps_a_check_running_past_its_closed_terminal(self):
         started, release = self.base / "started", self.base / "release"
         application = self.repo / "bin/check-application"
-        application.write_text('#!/bin/sh\n: >"$STARTED"\nuntil [ -e "$RELEASE" ]; do /bin/sleep 0.05; done\n')
+        application.write_text('#!/bin/sh\n: >"$STARTED"\nn=0\n'
+                               'until [ -e "$RELEASE" ] || [ $((n += 1)) -gt 1200 ]; do /bin/sleep 0.05; done\n')
         application.chmod(0o755)
         self.commit()
         self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_IGN))
