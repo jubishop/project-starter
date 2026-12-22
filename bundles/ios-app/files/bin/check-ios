@@ -458,7 +458,6 @@ def run_on_second_mac(found, args, lane, place, xcode):
     revision = app.git("rev-parse", "HEAD").strip()
     holder = f"{found['testLane']} bin/check-ios from {socket.gethostname()} for {revision[:12]}"
     arguments = ["--test-timeout", f"{args.test_timeout:g}"]
-    my_mac = app.MY_MAC in found["destinations"]
     attempted = shown = None
     while True:
         if attempted is None or time.monotonic() - attempted >= REMOTE_POLL_SECONDS:
@@ -474,7 +473,7 @@ def run_on_second_mac(found, args, lane, place, xcode):
                 prune_runs(output)
                 return output, status
             output.rmdir()
-        if place.poll(ready=lambda: not my_mac or slots.my_mac_holder() is None):
+        if place.poll():
             print(f"Running on this Mac: the second Mac is busy with {lane.holder}, and a validation slot here is "
                   "free.", flush=True)
             return None

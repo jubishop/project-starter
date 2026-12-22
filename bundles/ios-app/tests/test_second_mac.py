@@ -218,13 +218,16 @@ class SecondMac(Fixture):
     def head(self, checkout):
         return self.run_command("git", "rev-parse", "HEAD", cwd=checkout).stdout.strip()
 
-    def remote_tests(self):
-        """The destination of each test run on the host and the workers it asked for, or None, in the order they
-        began."""
+    def runs_at(self, events):
+        """The destination of each test run that recorded to events and the workers it asked for, or None, in the order
+        they began."""
         def option(args, name):
             return args[args.index(name) + 1].partition(",")[0] if name in args else None
         return [(option(args, "-destination"), option(args, "-parallel-testing-worker-count"))
-                for args in self.events("xcodebuild", self.remote_events) if args[-1] == "test"]
+                for args in self.events("xcodebuild", events) if args[-1] == "test"]
+
+    def remote_tests(self):
+        return self.runs_at(self.remote_events)
 
 
 class SecondMacTests(SecondMac):
@@ -440,6 +443,19 @@ class SecondMacTests(SecondMac):
 
 class SecondMacWithMyMacTests(SecondMac):
     settings = {**SETTINGS, "destinations": ["My Mac", "iPhone"]}
+
+    def test_runs_other_tests_here_while_the_lanes_and_my_mac_are_busy(self):
+        self.hold_lanes("nightly test runs", "third bin/check-ios")
+        my_mac = self.hold(self.home / ".cache/ios-app/my-mac-tests.lock", text="pid 1: bin/check-ios in /elsewhere\n")
+        process, output = self.start()
+        self.wait_for_text(output, "Waiting for the My Mac test lock", process)
+        self.assertIn("a validation slot here is free", output.read_text())
+        # It built its app and ran its Simulator's tests here meanwhile, but not those on My Mac.
+        self.assertEqual(self.steps().count("xcodebuild build"), 1)
+        self.assertEqual(self.runs_at(self.events_file), [(SIMULATOR, "3")])
+        my_mac.close()
+        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(self.runs_at(self.events_file), [(SIMULATOR, "3"), (MY_MAC, None)])
 
     def test_my_mac_tests_there_wait_for_each_other_while_other_work_goes_on(self):
         release, second = self.base / "release", self.second_checkout()
