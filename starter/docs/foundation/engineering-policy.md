@@ -252,7 +252,14 @@ pushes skip it; their kind of change already runs `bin/check`.
 Put a project's own pre-push checks in an executable
 `bin/pre-push-application`. Once the document checks pass, the hook runs it
 from the checkout root with Git's arguments, standard input, and
-environment, and its failure refuses the push.
+environment, and its failure refuses the push. When Ctrl-C or a closed
+terminal stops the push, the hook gives that script 7 minutes to clean up. A
+Python one runs `bin/check --full` with `run_with_cleanup()` from
+`bin/_checks.py` and a limit of 6, `CLEANUP_SECONDS + 60`, since `bin/check`
+gives `bin/check-application` 5: each must outlast the one it runs, or it
+leaves that running. Git passes no stop on to its hook, so a SIGTERM to
+`git push` alone leaves the hook and its checks running; send it to the
+push's process group instead.
 
 Never push past it with `git push --no-verify` to deliver pages that fail.
 Bypass it only when the hook itself is broken, after

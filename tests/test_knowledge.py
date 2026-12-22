@@ -1415,7 +1415,8 @@ fcntl.flock = flock
             script.chmod(0o755)
         self.commit()
         # Each layer runs the one before it.
-        layers = {"check": ["bin/check", "--full"], "push gate": ["bin/pre-push-application"]}
+        layers = {"check": ["bin/check", "--full"], "push gate": ["bin/pre-push-application"],
+                  "pre-push hook": ["bin/knowledge-hook", "pre-push", "origin", "url"]}
         # What the application gets from each stop. bin/check can't tell whether a SIGHUP reached it too.
         stops = ((signal.SIGINT, os.killpg, ["SIGINT"]), (signal.SIGHUP, os.killpg, ["SIGHUP", "SIGTERM"]),
                  (signal.SIGTERM, os.kill, ["SIGTERM"]), (signal.SIGHUP, os.kill, ["SIGTERM"]))
