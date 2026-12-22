@@ -89,7 +89,7 @@ class SmokeTests(unittest.TestCase):
             self.assertEqual(report["status"], "failed")
             self.assertIn("model download stalled", report["error"])
 
-    def test_a_stop_ends_its_command_and_removes_its_folder(self):
+    def test_a_stop_ends_all_it_runs_and_removes_its_folder(self):
         # A closed terminal sends the first, and the stopped bin/check then sends the second.
         self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, lambda *_: None))
         with tempfile.TemporaryDirectory() as temporary:
@@ -98,7 +98,16 @@ class SmokeTests(unittest.TestCase):
             folder.mkdir()
             shutil.copytree(ROOT / "starter", repo)
             subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
-            (repo / "bin/setup").write_text('#!/bin/sh\n: > "$STARTED"\nexec sleep 30\n')
+            # A killed command leaves two processes: a lookup's QMD, in its group, and the index worker, in a session of
+            # its own, whose arguments name the checkout. Each would download the models again without the folder.
+            (repo / "bin/setup").write_text(
+                "#!/usr/bin/env python3\nimport os, subprocess, sys, time\n"
+                "command = [sys.executable, '-c', 'import time; time.sleep(30)']\n"
+                "left = [subprocess.Popen(command), subprocess.Popen([*command, os.getcwd()], start_new_session=True)]\n"
+                "with open(os.environ['STARTED'] + '.new', 'w') as stream:\n"
+                "    stream.write(' '.join(str(process.pid) for process in left))\n"
+                "os.rename(stream.name, os.environ['STARTED'])\n"
+                "time.sleep(30)\n")
             qmd = base / "qmd"
             qmd.write_text("#!/bin/sh\necho 'qmd 2.8.3'\n")
             qmd.chmod(0o755)
@@ -120,7 +129,17 @@ class SmokeTests(unittest.TestCase):
                     self.assertEqual(list(folder.iterdir()), [])
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
+                    # Ended, each stays until init collects it. Unstopped, each runs for 30 seconds.
+                    deadline = time.monotonic() + 10
+                    for pid in map(int, started.read_text().split()):
+                        with self.assertRaises(ProcessLookupError):
+                            while time.monotonic() < deadline:
+                                os.kill(pid, 0)
+                                time.sleep(0.05)
                 finally:
+                    for pid in map(int, started.read_text().split() if started.exists() else ()):
+                        with suppress(ProcessLookupError):
+                            os.kill(pid, signal.SIGKILL)
                     with suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGKILL)
 
