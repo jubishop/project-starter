@@ -46,6 +46,16 @@ push as the sync, have it call
 before that build, in place of its own start over after a warning, which that
 covers. Without it, the first check in each new worktree builds the server twice.
 
+PodHaven's own phases, in `bin/_swift_phases.py`, build in the check's
+`DerivedData`, often after `bin/check-ios` ran on its second Mac. In the same
+push as the sync, have `test_phase()` call
+`app.prepare_builds(DERIVED_DATA, app.settings("project", "packageTests"))`
+before its build, which still marks the folder after a warning. Without it, the
+next check on the same Mac deletes what the phases built, and their own build
+can fail after a package update. Have `NEW_PASS` there also match the last line
+of a check that ran tests again, which says `, after a rerun of …` before
+`. Evidence:`, or PodHaven runs such a check of uncommitted files twice.
+
 For an adopter that enables `ios-app`, Groceries, PodHaven, and Screenr once
 its adoption lands: the sync changes
 [checked files](docs/releases.md#checked-files-in-bundles), so commit it
@@ -57,7 +67,10 @@ Mac spends about two minutes on the template. An adopter still on an earlier
 release takes the follow-up of each release between.
 
 Screenr then removes its own rerun, in `bin/check-application` and
-`bin/_ios_reruns.py`, since the bundle's replaces it.
+`bin/_ios_reruns.py`, since the bundle's replaces it. Its `bin/ios-packages`
+calls `prepare_builds()` too, before a `swift` command that builds in
+`.build/xcode/packages/ios-ScreenrKit`, as its README's command for one test
+does, or the next check deletes that build.
 
 Every other adopter takes the
 [sync-only](docs/releases.md#sync-only-releases) path. Groceries' and
