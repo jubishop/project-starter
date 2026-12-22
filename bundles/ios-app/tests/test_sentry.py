@@ -550,6 +550,10 @@ class HelperTests(AdopterTests):
                            **fake})
         return self.helper("close_sentry_issue.py", "1001", *args, code=code)
 
+    def saved(self):
+        """Return the issue as the fake Sentry CLI left it."""
+        return json.loads(self.sentry_state.read_text())["issues"]["1001"]
+
     def test_close_sentry_issue_records_each_mode_and_fails_without_readback(self):
         close = self.close
         resolved = close({"status": "resolved"}, "--commit", SHA).stdout
@@ -562,6 +566,17 @@ class HelperTests(AdopterTests):
         released = close({"fake": {"commit_release": "1.0+8"}}, "--commit", SHA).stdout
         self.assertIn("resolved in release 1.0+8, the first release that contains", released)
         self.assertIn("resolved in release 2.0.", close({}, "--release", "2.0").stdout)
+        # Sentry leaves a resolved issue as it is, so one resolved plainly or in a commit is reopened first. One
+        # resolved in a release stays, since a later next release would hide a failure in the releases between.
+        for earlier, now in (({}, {"inNextRelease": True}), ({"inCommit": {"id": SHA}}, {"inNextRelease": True}),
+                             ({"inRelease": "1.0"}, {"inRelease": "1.0"}), ({"inNextRelease": True},) * 2):
+            output = close({"status": "resolved", "statusDetails": earlier}, "--next").stdout
+            self.assertEqual(self.saved()["statusDetails"], now)
+            self.assertIn("was already resolved in " if earlier == now else "is resolved in the next release", output)
+        # A commit that named the issue, which Sentry shows only once the issue is resolved, holds back no later event.
+        for mode in (["--release", "2.0"], ["--next"]):
+            close({"linkedCommit": SHA}, *mode)
+            self.assertNotIn("linkedCommit", self.saved())
         self.assertIn("is archived until it escalates", close({}, "--archive").stdout)
         already = close({"status": "ignored", "substatus": "archived_until_escalating"}, "--archive").stdout
         self.assertIn("was already archived", already)
@@ -581,7 +596,7 @@ class HelperTests(AdopterTests):
 
         def closed(state, mode):
             output = self.close({"project": {"slug": "app-server"}, **state}, mode).stdout
-            issue = json.loads(self.sentry_state.read_text())["issues"]["1001"]
+            issue = self.saved()
             return output, issue["status"], issue["statusDetails"]
 
         for mode in (["--commit", SHA], ["--next"]):

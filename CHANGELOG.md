@@ -30,8 +30,12 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 - `sentryProjects` must list the app's own project first, as the release
   commands and `summarize_metrickit_diagnostic.py` already took it. The
   setting's description now says so.
-- `--resolve` replaces a resolution in a commit or release with a plain one.
-  Before, it called such an issue already resolved and left it so.
+- `close_sentry_issue.py` replaces an earlier resolution that its mode doesn't
+  fit. Before, `--resolve` left an issue resolved in a commit or release as it
+  was, and `--next` one resolved plainly or in a commit, and both reported
+  success. Each mode but `--archive` now also clears a link to a commit whose
+  message named the issue, which can hold back later failures, by reopening the
+  issue first.
 - The closeouts that `analyze-sentry-issue` and `analyze-sentry-feedback` write
   give a service's issue `--resolve`, once any fix is deployed. A closeout
   already in a tracking issue needs no edit, since the script refuses the other

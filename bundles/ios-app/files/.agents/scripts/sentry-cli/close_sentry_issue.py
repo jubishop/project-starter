@@ -6,26 +6,27 @@ exactly one mode; it fails unless Sentry recorded the closure the mode makes:
 
   --commit SHA       A merged commit, given as its full SHA, fixes the app's error: resolve the issue in it, so only
                      builds that contain the fix regress it. Sentry holds back every later event, from any build,
-                     until a release lists the commit. An already resolved issue is reopened first, since Sentry
-                     ignores the request otherwise. When a release already contains the commit, Sentry records the
+                     until a release lists the commit. When a release already contains the commit, Sentry records the
                      first such release instead, which the issue's newest resolution activity must attribute to the
                      commit. If Sentry rejects the commit, such as one it hasn't received, the issue is resolved in
                      the next release, and it says so.
-  --release VERSION  Resolve the issue in that Sentry release, so only it and later releases regress it. An already
-                     resolved issue is reopened first, as for --commit.
+  --release VERSION  Resolve the issue in that Sentry release, so only it and later releases regress it.
   --next             The work on the app's error closes without a fix commit, such as a stale-build recurrence: resolve
                      the issue in the next release, so no event from the newest release Sentry knows regresses it.
   --archive          The error is accepted as expected behavior: archive the issue until it escalates, so the daily
                      intake ignores it.
   --resolve          Resolve the issue plainly, so its next event regresses it: a service's error, once any fix is
-                     deployed, or a feedback item whose work is done, which gets no later events. The issue is
-                     reopened first, which drops a resolution in a commit or release.
+                     deployed, or a feedback item whose work is done, which gets no later events.
 
 --commit and --next work only in the app's project, which sentryProjects must list first. In a service's, they could
 keep a failure that comes back resolved: only the app's releases list commits, and the service's newest release can be
-the one still running. An issue already resolved plainly with --resolve, or archived until it escalates with --archive,
-gets only the readback. The commit's repository is the GitHub repository, GH_REPO or else the one origin names, as
+the one still running. The commit's repository is the GitHub repository, GH_REPO or else the one origin names, as
 Sentry's GitHub integration names it.
+
+An issue already resolved plainly with --resolve, archived until it escalates with --archive, or resolved in a release
+with --next, which a later one would only loosen, gets only the readback. Otherwise every mode but --archive reopens
+the issue first: until then, Sentry keeps an earlier resolution, and the link to a commit whose message named the
+issue, which holds back later events as --commit does.
 """
 
 import argparse
@@ -91,7 +92,7 @@ def main():
     repository = _sentry.repository() if args.commit else None
     _sentry.require_auth()
     issue_id, target = args.issue_id, f"{config.org}/{args.issue_id}"
-    project, status, substatus, _, _, plain = read(config, issue_id)
+    project, status, substatus, commit, release, plain = read(config, issue_id)
     if (args.commit or args.next) and project != config.projects[0]:
         raise Failure(f"{'--commit' if args.commit else '--next'} fits only the app's project, {config.projects[0]}, "
                       f"the first of sentryProjects: in {project}, it could keep a failure that comes back resolved. "
@@ -103,8 +104,12 @@ def main():
     if args.resolve and plain:
         print(f"Sentry issue {issue_id} was already resolved.")
         return 0
-    # Reopening also drops the link to a commit whose message named the issue, which an unresolved issue doesn't show.
-    if args.resolve or (status == "resolved" and (args.commit or args.release)):
+    if args.next and status == "resolved" and not plain and not commit:
+        print(f"Sentry issue {issue_id} was already resolved in "
+              + (f"release {release}." if release else "the next release."))
+        return 0
+    # Even an unresolved issue, which doesn't show whether a commit named it.
+    if not args.archive:
         _sentry.sentry("issue", "unresolve", target)
 
     rejected = False
@@ -132,7 +137,8 @@ def main():
             first_release = release
     if (status != ("ignored" if args.archive else "resolved") or (args.archive and substatus != ARCHIVED)
             or (expected_commit and commit != expected_commit and not first_release)
-            or (args.release and release != args.release) or (args.resolve and not plain)):
+            or (args.release and release != args.release) or (args.resolve and not plain)
+            or ((args.next or rejected) and (plain or commit))):
         raise Failure(f"Sentry did not record the closure: issue {issue_id} reads status {status}"
                       + (f" ({substatus})" if substatus else "") + (f" in commit {commit}" if commit else "")
                       + (f" in release {release}" if release else "") + ".")

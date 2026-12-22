@@ -1498,10 +1498,12 @@ gives the setup; these choices shaped it:
   event until a release lists the commit, which only the app's releases do,
   and one resolved in the next release through events from the newest release
   it knows, which can be the one still running. Refusing in the script also
-  covers a closeout already written in a tracking issue. `--resolve` reopens
-  the issue first, since Sentry otherwise keeps an earlier resolution, or a
-  link to a commit that named the issue (its `update_groups` and
-  `has_pending_commit_resolution`, read 2026-12-22).
+  covers a closeout already written in a tracking issue. Every mode but
+  `--archive` reopens the issue first, since Sentry otherwise keeps an earlier
+  resolution, or a link to a commit that named the issue (its `update_groups`
+  and `has_pending_commit_resolution`, read 2026-12-22). `--next` leaves an
+  issue already resolved in a release alone, since a rerun would move that
+  release forward and hide a failure from the ones between.
 - Each difference took the better side. From PodHaven: leaving out
   `diagnostic-run` probe events, restoring a resolution that only probes
   regressed, the closeout's commit, release, and next-release modes, and
