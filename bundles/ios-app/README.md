@@ -221,6 +221,12 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
   `bin/check-application` starts while holding one, reuses its slot. A check
   in a [second Mac's](#second-mac) lane takes none, since the lanes limit the
   checks there.
+  - **CPU load tests use them too:** the primary Mac's `cpu-load`, in the
+    private jubishop/zshrc repository, waits for these slots and its place in
+    their queue, then holds every slot, so a load test and a check never
+    overlap. A change to how `bin/_ios_slots.py` keeps them, such as its
+    folder, file names, records, or variables, needs one in that repository's
+    `bin/cpu-load` too.
 - **Simulator limit:** a check runs at most `IOS_APP_SIMULATORS_ALONE`
   Simulators at once, 3 by default, or
   `IOS_APP_SIMULATORS_BESIDE_ANOTHER`, 2 by default, when another check holds
