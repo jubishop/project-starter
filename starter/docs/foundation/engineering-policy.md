@@ -345,12 +345,12 @@ when asked. A project that deploys on push documents its supported skip
 mechanism and a manual override for edits a path filter cannot classify.
 
 Where the deployment reads skip trailers from every commit since the last
-one, as the `vps-service` bundle's does, assess only your own commit or pull
-request, and record only the reason. Trailers on a pull request's last commit
-must hold for all of it, since a squash merge may keep only those. Without
-them, a Project Starter sync commit or a home guidance review's audit commit
-can make the next push deploy. When a project starts deciding this way, record
-them, mapping each name to a one-line value, as `syncCommitTrailers` in
+deployment, as the `vps-service` bundle's does, assess only your own commit or
+pull request, and record only the reason. Trailers on a pull request's last
+commit must hold for all of it, since a squash merge may keep only those.
+Without them, a Project Starter sync commit or a home guidance review's audit
+commit can make the next push deploy. When a project starts deciding this way,
+record them, mapping each name to a one-line value, as `syncCommitTrailers` in
 `.project-starter.json` for sync commits, and in `~/bin/guidance-review`'s
 `ADOPTER_SETTINGS` for audit commits, as `~/docs/guidance-review.md`
 describes.
