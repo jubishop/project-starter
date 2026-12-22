@@ -318,11 +318,15 @@ class Fixture(unittest.TestCase):
         """Start bin/check-ios in the background, in self.repo or another checkout, its output in a file, and return
         the process and that file."""
         checkout = checkout or self.repo
+        return self.start_command(str(checkout / "bin/check-ios"), *args, cwd=checkout, **env)
+
+    def start_command(self, *command, cwd=None, **env):
+        """Start a command as start() does."""
         output = self.base / f"check-{len(list(self.base.glob('check-*.log')))}.log"
         stream = output.open("w")
         self.addCleanup(stream.close)
-        process = subprocess.Popen([str(checkout / "bin/check-ios"), *args], cwd=checkout,
-                                   env={**self.env, **env}, stdout=stream, stderr=subprocess.STDOUT, text=True)
+        process = subprocess.Popen(command, cwd=cwd or self.repo, env={**self.env, **env}, stdout=stream,
+                                   stderr=subprocess.STDOUT, text=True)
 
         def stop():
             if process.poll() is None:

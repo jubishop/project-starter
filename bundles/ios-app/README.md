@@ -156,12 +156,12 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
 ### Slots and locks
 
 - **Validation slots:** a check on this Mac holds one of
-  `IOS_APP_VALIDATION_SLOTS`, 2 by default, for its whole run. Every
-  `ios-app` adopter on the Mac shares them in `~/.cache/ios-app/`, since
-  they share its cores. Waiting runs take slots in the order they began
-  waiting, and a command inside a slot's holder, such as a check that the
-  adopter's `bin/check-application` starts while holding one, reuses its
-  slot. A check in a [second Mac's](#second-mac) lane takes none, since the
+  `IOS_APP_VALIDATION_SLOTS`, 2 by default, except while it waits for a
+  [build slot](#validation-and-build-slots-together). Every `ios-app` adopter
+  on the Mac shares them in `~/.cache/ios-app/`, since they share its cores.
+  Waiting runs take slots in the order they began waiting, and a command
+  inside a slot's holder, such as a check that the adopter's
+  `bin/check-application` starts while holding one, reuses its slot. A check in a [second Mac's](#second-mac) lane takes none, since the
   lanes limit the checks there.
 - **Simulator limit:** a check runs at most `IOS_APP_SIMULATORS_ALONE`
   Simulators at once, 3 by default, or
@@ -179,8 +179,9 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
     minutes on three clones, against 26 on two (2026-12-03), as Screenr's
     [measurements](https://github.com/jubishop/screenr/blob/main/docs/development-workflow.md#parallel-simulator-tests)
     say. Two checks run at most four Simulators when each starts its tests
-    beside the other, but five when the first started its tests alone, which
-    no one has measured. If tests time out then, set the first number to 2.
+    beside the other, but five when the first started its tests alone, and
+    three checks, which three build slots allow, as many as seven. No one has
+    measured either. If tests time out then, set the first number to 2.
 - **Build slot:** some Macs limit builds Mac-wide with wrappers: `xcodebuild`
   and `swift` on `PATH` link to a script named `build-slots`, and a call that
   builds or tests first takes a slot, which can mean hours of waiting. There,
@@ -195,14 +196,49 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
     such as with its Simulator booted or the My Mac test lock held, and depends
     on the wrapper's wording
     ([issue #158](https://github.com/jubishop/project-starter/issues/158)).
-  - **Order:** a check takes its validation slot, then the build slot, then
-    the My Mac test lock, so checks can't deadlock.
 - **My Mac test lock:** one My Mac test run at a time on each Mac, the second
   one too, with `caffeinate` keeping the display awake, since UIKit on the
   Mac backgrounds every scene while the displays sleep. A check that finds it
   held runs its tests on other destinations first.
 - **Checkout lock:** one check at a time per checkout, since checks share its
   derived data.
+
+#### Validation and build slots together
+
+A check takes its validation slot, then the build slot, then the My Mac test
+lock. Once it has waited 30 seconds for the build slot, it gives its validation
+slot back, so a run that builds nothing, such as an adopter's tooling tests,
+can work meanwhile
+([issue #171](https://github.com/jubishop/project-starter/issues/171)). With
+the build slot in hand, it takes a validation slot again without waiting: a
+free one, or when none is free or another run waits for one, one more than the
+count. An adopter's script that takes both does the same when it passes
+`_ios_build_slot.held()` its `Place`.
+
+- **Why it can't deadlock:** no check waits for a validation slot while it
+  holds the build slot, or for either while it holds the My Mac test lock. So
+  the holder of a build slot always finishes, even when every validation slot
+  belongs to a run that waits for that build slot: a check from before 4.27.0,
+  a script that doesn't pass its `Place`, or one that holds a slot for the
+  check nested in it, which can't give back a slot it only reuses. A check
+  nested in a run that passes it a build slot reuses that slot too. A script
+  must keep the order as well: one that takes the My Mac test lock and only
+  then builds waits for a build slot that checks waiting for the lock can hold.
+- **Rejected orders:** taking the build slot first, or taking it second and
+  then waiting at the front of the line for a validation slot, each have a
+  check wait for a validation slot with the build slot in hand. Two runs like
+  those above, waiting for that build slot, would then stop every check until
+  the wrapper gave up. Counting runs that build nothing apart would leave a
+  waiting check its slot, and need each adopter's script to say which kind it
+  is.
+- **What it costs:** more runs can work at once than the count, by at most one
+  for each build slot. The Mac already allowed as many, since Screenr's checks
+  take build slots but no validation slot. An added slot never keeps a waiting
+  run from a counted one, so steady builds can't starve the line.
+- **Why 30 seconds:** the wrapper gives an interactive call a build slot at
+  once, so only the validation slots limit interactive checks. The time keeps
+  such a check from giving its slot away just because a loaded Mac starts the
+  wrapper slowly.
 
 ### Second Mac
 

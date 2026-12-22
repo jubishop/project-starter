@@ -1,8 +1,11 @@
 """Exercise the build slot bin/check-ios holds on a Mac whose xcodebuild and swift are wrappers that limit builds."""
 
 import fcntl
+import itertools
 import json
 import os
+from pathlib import Path
+import sys
 import time
 import unittest
 
@@ -12,6 +15,7 @@ from ios_fixture import Fixture, write_tool
 # call that builds or tests takes the one slot, a lock on FAKE_BUILD_SLOT that the tool inherits as BUILD_SLOT_FD,
 # unless it inherited it already, and records its arguments in FAKE_BUILD_SLOT.taken. It waits for a held one until it
 # is free, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. With FAKE_BUILD_SLOT_BROKEN, it runs the tool without a slot.
+# While the file FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may take the slot.
 WRAPPER = r'''
 import fcntl, json, os, sys, time
 name, args, path = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["FAKE_BUILD_SLOT"]
@@ -26,12 +30,22 @@ def inherited():
         return False
 
 
+def turn():
+    try:
+        with open(path + ".turn") as stream:
+            return stream.read() == os.environ.get("FAKE_RUN")
+    except FileNotFoundError:
+        return True
+
+
 with open(path, "a+") as slot:
     quick = args[0] in ("-version", "-checkFirstLaunchStatus", "--version")
     if not quick and not inherited() and not os.environ.get("FAKE_BUILD_SLOT_BROKEN"):
         waiting = False
         while True:
             try:
+                if not turn():
+                    raise BlockingIOError
                 fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
@@ -47,6 +61,25 @@ with open(path, "a+") as slot:
         os.environ["BUILD_SLOT_FD"] = str(slot.fileno())
     os.execv(tool, [tool, *args])
 '''
+
+# An adopter's own script, which takes a validation slot, then runs its later arguments. As its first says, it takes the
+# build slot too before that: "keep" keeps the validation slot while it waits, as bin/check-ios did through 4.26.2, and
+# "lend" gives it back meanwhile, as bin/check-ios does.
+SCRIPT = '''
+import os, subprocess, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.getcwd(), "bin"))
+import _ios_build_slot as build_slot, _ios_slots as slots
+mode, *command = sys.argv[1:]
+place = slots.Place("a script")
+with slots.validation_slot("a script", place):
+    if mode == "none":
+        sys.exit(subprocess.run(command).returncode)
+    with build_slot.held(os.environ, os.getcwd(), *([place] if mode == "lend" else [])) as slot:
+        sys.exit(subprocess.run(command, pass_fds=(slot,)).returncode)
+'''
+# Runs until the test makes the file it names, once it wrote .started beside it.
+HOLD = 'touch "$0.started"; until [ -e "$0" ]; do sleep 0.05; done'
 
 
 class BuildSlotTests(Fixture):
@@ -70,6 +103,15 @@ class BuildSlotTests(Fixture):
         path = self.base / "build-slot.lock.taken"
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
+    def script(self, mode, *command, cwd=None, **env):
+        return self.start_command(sys.executable, "-c", SCRIPT, mode, *command, cwd=cwd, **env)
+
+    def validation_slot(self, number):
+        return self.home / f".cache/ios-app/validation-slot-{number}.lock"
+
+    def finish(self, process, output):
+        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+
     def test_a_wait_for_the_slot_longer_than_a_step_s_limit_uses_up_none_of_it(self):
         # The limit leaves each fake step time to finish on a loaded Mac.
         minutes = 0.2
@@ -84,6 +126,8 @@ class BuildSlotTests(Fixture):
         self.assertEqual(output.read_text().count("waiting for one of 1 build slots"), 1)
         self.assertEqual(len(self.taken()), 1)
         self.assertEqual(self.steps().count("xcodebuild test"), 1)
+        # Waits under half a minute, as a slow start of the wrapper could take, leave its validation slot alone.
+        self.assertNotIn("validation slot", output.read_text())
         self.take()
 
     def test_a_step_that_hangs_once_it_has_the_slot_is_still_stopped(self):
@@ -112,6 +156,88 @@ class BuildSlotTests(Fixture):
             except BlockingIOError:
                 self.assertLess(time.monotonic(), deadline, "the killed check still holds its build slot")
                 time.sleep(0.05)
+
+    def test_a_run_that_builds_nothing_takes_the_validation_slot_of_a_check_that_waits_for_the_build_slot(self):
+        lock = self.take()
+        env = {"IOS_APP_VALIDATION_SLOTS": "1", "IOS_APP_CHECK_LEND_SECONDS": "0.2"}
+        check, output = self.start(**env)
+        self.wait_for_text(output, "waiting for one of 1 build slots", check)
+        release = self.base / "release"
+        script, script_output = self.script("none", "sh", "-c", HOLD, str(release), **env)
+        self.wait_for(f"{release}.started", "the script's work", script)
+        self.assertIsNone(check.poll(), output.read_text())
+        # The check never waits for a validation slot while it holds the build slot, so it adds one.
+        lock.close()
+        self.finish(check, output)
+        self.assertIsNone(script.poll(), script_output.read_text())
+        self.assertIn("Gave back validation slot 1", output.read_text())
+        self.assertIn("Took validation slot 2", output.read_text())
+        # Its Simulators make room for the script, which still works.
+        test = next(event for event in self.events("xcodebuild") if event[-1] == "test")
+        self.assertEqual(test[test.index("-parallel-testing-worker-count") + 1], "2")
+        release.touch()
+        self.finish(script, script_output)
+
+    def test_runs_that_take_both_slots_finish_in_any_order_they_get_the_build_slot(self):
+        # Two runs hold the validation slots while they wait for the build slot: one keeps its own, and one nested in a
+        # slot's holder can't give that one back. A third lent its slot, so waiting for one with the build slot in hand
+        # would be for good. A script that builds nothing waits for a validation slot meanwhile. The scripts take their
+        # slots with the calls bin/check-ios makes, for less time.
+        turn = Path(f"{self.slot}.turn")
+        env = {"IOS_APP_CHECK_LEND_SECONDS": "0"}
+        nested = [sys.executable, "-c", SCRIPT, "lend", "true"]
+        for order in itertools.permutations(("lend", "keep", "nested")):
+            with self.subTest(order):
+                turn.write_text("nobody")
+                runs = {"lend": self.script("lend", "true", FAKE_RUN="lend", **env)}
+                self.wait_for_text(runs["lend"][1], "Gave back validation slot 1", runs["lend"][0])
+                runs["keep"] = self.script("keep", "true", FAKE_RUN="keep", **env)
+                runs["nested"] = self.script("none", *nested, FAKE_RUN="nested", **env)
+                for name in ("keep", "nested"):
+                    self.wait_for_text(runs[name][1], "waiting for one of 1 build slots", runs[name][0])
+                tooling = self.script("none", "true", **env)
+                self.wait_for_text(tooling[1], "Waiting for a validation slot", tooling[0])
+                for name in order:
+                    turn.write_text(name)
+                    self.finish(*runs[name])
+                self.finish(*tooling)
+
+    def test_a_check_nested_in_a_holder_of_both_slots_reuses_them(self):
+        lock = self.take()
+        release = self.base / "release"
+        env = {"IOS_APP_VALIDATION_SLOTS": "1", "IOS_APP_CHECK_LEND_SECONDS": "0"}
+        script, output = self.script("lend", "bin/check-ios", **env)
+        self.wait_for_text(output, "Gave back validation slot 1", script)
+        other, other_output = self.script("none", "sh", "-c", HOLD, str(release), **env)
+        self.wait_for(f"{release}.started", "the other script's work", other)
+        lock.close()
+        self.finish(script, output)
+        self.assertIn("Took validation slot 2", output.read_text())
+        self.assertNotIn("Waiting for a validation slot", output.read_text())
+        self.assertEqual(len(self.taken()), 1)
+        release.touch()
+        self.finish(other, other_output)
+
+    def test_leaves_a_free_validation_slot_to_a_run_that_waits_for_one_and_holds_its_own_until_it_ends(self):
+        lock = self.take()
+        release = self.base / "release"
+        check, output = self.start(IOS_APP_CHECK_LEND_SECONDS="0", IOS_APP_VALIDATION_SLOTS="1",
+                                   FAKE_HOLD_boot=str(release))
+        self.wait_for_text(output, "Gave back validation slot 1", check)
+        # A run in line for the slot that has yet to look again since it came free.
+        with (self.home / ".cache/ios-app/validation-queue/1.lock").open("w") as ticket:
+            fcntl.flock(ticket, fcntl.LOCK_EX)
+            lock.close()
+            self.wait_for(f"{release}.started", "the Simulator's boot", check)
+        self.assertRegex(self.validation_slot(2).read_text(), rf"^pid {check.pid} since .+: bin/check-ios in ")
+        with self.validation_slot(1).open() as free, self.validation_slot(2).open() as held:
+            fcntl.flock(free, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            release.touch()
+            self.finish(check, output)
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual(self.validation_slot(2).read_text(), "")
 
     def test_fails_before_building_when_the_wrapper_gives_up_and_stops_waiting_when_terminated(self):
         self.take()
