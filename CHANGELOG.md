@@ -3,6 +3,87 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.28.1 — 2026-12-22
+
+### Synced
+
+- The engineering policy no longer asks an agent to reassess every change since
+  the last release, or to record the deployed revision, where the deployment
+  reads skip trailers from every commit since then, as the `vps-service`
+  bundle's does ([issue #186](https://github.com/jubishop/project-starter/issues/186)).
+  There, an agent assesses only its own commit or pull request. The policy and
+  that bundle's page add that trailers on a pull request's last commit must hold
+  for all of it, since a squash merge may keep only those.
+- In the `ios-app` bundle, no thread that `bin/check-ios` starts, those for a
+  second Mac's lane included, can take a stop from the main thread
+  ([issue #187](https://github.com/jubishop/project-starter/issues/187)). On
+  Linux, one could take a closed terminal's SIGHUP or the SIGTERM after it, and
+  the check went on until its step printed or ended. That made this repository's
+  own tests flaky; no Mac was seen to do it.
+- `close_sentry_issue.py` refuses `--commit` and `--next` for an issue outside
+  the app's project, and names that project and `--resolve`
+  ([issue #183](https://github.com/jubishop/project-starter/issues/183)). In a
+  service's project, either could keep a failure that comes back resolved, and
+  so out of the daily intake: only the app's releases list the commits that
+  Sentry waits for, and the newest release, whose events `--next` ignores, can
+  be the one still running. `--archive` works as before.
+- `sentryProjects` must list the app's own project first, as the release
+  commands and `summarize_metrickit_diagnostic.py` already took it. The
+  setting's description now says so.
+- `--resolve` replaces a resolution in a commit or release with a plain one.
+  Before, it called such an issue already resolved and left it so.
+- The closeouts that `analyze-sentry-issue` and `analyze-sentry-feedback` write
+  give a service's issue `--resolve`, once any fix is deployed. A closeout
+  already in a tracking issue needs no edit, since the script refuses the other
+  modes.
+- `analyze-sentry-issue` resolves a Sentry URL by the numeric ID in its path
+  ([issue #185](https://github.com/jubishop/project-starter/issues/185)).
+  Before, its command gave the CLI the whole URL, which reported a live issue
+  as possibly deleted.
+- `analyze-sentry-feedback` says that spam's tracking issue closes as a
+  deliberate test report's does
+  ([issue #184](https://github.com/jubishop/project-starter/issues/184)).
+
+An adopter that enables neither bundle receives only the policy and the new
+version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries and PodHaven, and Screenr once
+its adoption lands: the sync changes `bin/check-ios`, a
+[checked file](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs
+the iOS checks again, push, and confirm CI. The change to that file does nothing
+for a check on a Mac, so the sync can wait for the next change that needs those
+checks anyway. An adopter still on an earlier release takes the follow-up of
+each release between, with one check for them all.
+
+Groceries then drops from its `docs/sentry-triage.md` what the bundle now says:
+how to close a `groceries-server` issue, and that triage closes spam's tracking
+issue. Groceries, PodHaven, and Screenr's plan already list the app's Sentry
+project first.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. PodHaven's own tests that
+run managed scripts passed with this release's files, and Groceries has none.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.28.0's code, the
+new tests failed.
+
+In `bin/check-linux`'s container, the stop test that had been flaky ran with
+only its SIGHUP, 8 at a time on 3 CPUs. It failed 3 of 24 runs on 4.28.0 and
+none of 48 with this release's `bin/check-ios`. The `ios-app` tests now also
+fail when a command that handles stops starts a thread that a stop could reach.
+
+No real Sentry issue was changed: a fake Sentry CLI stood in, which leaves a
+resolved issue as it is and keeps a commit's link until the issue is reopened,
+as Sentry's source does. Reading a live issue by the numeric ID in its URL
+worked, and by the whole URL failed.
+
 ## 4.28.0 — 2026-12-22
 
 ### Synced
