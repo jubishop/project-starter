@@ -3,7 +3,73 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.28.0 — 2026-12-22
+
+### Synced
+
+This release also carries everything in [4.27.2](#4272--2026-12-22), which was
+never tagged, so adopters go from 4.27.1 straight to this one. What it adds to
+that is all in the `ios-app` bundle.
+
+- `bin/check-ios` clones its Simulator from a template that booted once and
+  settled, instead of creating a new one, and boots the clone only when tests
+  run on it, not just on `xcodebuild`'s clones of it
+  ([issue #177](https://github.com/jubishop/project-starter/issues/177)). The
+  first check after an Xcode or iOS runtime update makes the template, and
+  deletes those of earlier ones. A check that is stopped while making one
+  leaves none. The new `bin/_ios_simulators.py` holds the rules, most of them
+  from Screenr's own check.
+- When every failure of a test run came from outside its tests, `bin/check-ios`
+  names them, runs only those once more, and passes if they pass
+  ([issue #178](https://github.com/jubishop/project-starter/issues/178)): tests
+  whose runner something stopped, as quitting Device Hub, Xcode's Simulator
+  app, does, and test bundles that a Simulator didn't install or launch. Any
+  other failure, or one in the rerun, fails the check. `run.json`, the recorded
+  pass, the last line, and `--reuse` name what ran again.
+- `bin/check-ios` builds from scratch once a package version differs from the
+  last build's, where modules built against the old headers failed to load
+  ([issue #179](https://github.com/jubishop/project-starter/issues/179)).
+
+### Manual follow-up
+
+Take [4.27.2's follow-up](#4272--2026-12-22) with this release's: Groceries and
+PodHaven change their `bin/check-application` to handle every kind of stop.
+
+For an adopter that enables `ios-app`, Groceries, PodHaven, and Screenr once
+its adoption lands: the sync changes
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it
+without `[skip ci]`, with any deploy-skip trailers, and run
+`bin/check --full`, which runs the iOS checks again. Expect that check to take
+longer: no earlier one recorded the package versions its output was built with,
+so each checkout and lane builds from scratch once, and the first check on each
+Mac spends about two minutes on the template. An adopter still on an earlier
+release takes the follow-up of each release between.
+
+Screenr then removes its own rerun, in `bin/check-application` and
+`bin/_ios_reruns.py`, since the bundle's replaces it.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Groceries' and
+PodHaven's own tests that run managed scripts passed with this release's files.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.27.2's code, the
+new tests failed.
+
+On this Mac, with Xcode 27.3 and iOS 27.0, a small app's checks made a template
+and ran on its clones. A SIGTERM while a template settled, and one during a
+clone, left neither a half-made template nor a running Simulator. A check whose
+clone was shut down during a UI test ran that test again and passed.
+
 ## 4.27.2 — 2026-12-22
+
+This version was never tagged, since a flaky test of this repository's own
+`bin/check` failed `main`'s CI
+([issue #182](https://github.com/jubishop/project-starter/issues/182)). 4.28.0
+carries its changes, so sync that one and take the follow-up below with its.
 
 ### Synced
 
