@@ -56,8 +56,9 @@ the pick as triage notes. If nothing is unresolved, say so and stop.
 
 ## Step 1: Resolve the reference
 
-Resolve the URL or ID to the numeric ID, short ID, project, permalink, status,
-and substatus with
+Resolve the reference, the short ID or numeric ID given or the numeric ID in a
+URL's path, to the numeric ID, short ID, project, permalink, status, and
+substatus with
 `sentry issue view <org>/<reference> --fresh --json --fields id,shortId,project,issueCategory,permalink,status,substatus`.
 Stop unless the project is one of `sentryProjects`. Tell the user the short ID
 and numeric ID in one line before fetching evidence, and echo any notes.
