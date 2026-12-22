@@ -23,7 +23,10 @@ follow-up it cannot apply. See [releases](docs/releases.md).
   push gate that runs `bin/check --full` through it needs more than the 5
   minutes that `bin/check` gives `bin/check-application`, as the policy now
   says. With the same limit, the gate killed `bin/check` first and left
-  `bin/check-application` running.
+  `bin/check-application` running. A caller whose own handler then ignores
+  later stops also goes on ignoring them once the command has ended. Before,
+  `run_with_cleanup()` turned them back on, and a second stop could cut the
+  caller's own cleanup short.
 - In the `ios-app` bundle, a stopped release ends its gate through
   `run_with_cleanup()` too. After Ctrl-C, which reaches the gate itself, the
   release now waits 6 minutes before it sends a SIGTERM, which can cut the

@@ -737,7 +737,7 @@ def run_with_cleanup(command, cleanup_seconds=CLEANUP_SECONDS, **options):
     The first SIGINT, SIGTERM, or SIGHUP is the stop. Later ones are ignored, since one stop can send several: a closed
     terminal's SIGHUP reaches both a release and its gate, which the release then sends a SIGTERM. The stop raises what
     the caller's handler for it does, or else SystemExit with a shell's status for the signal. A signal that the caller
-    ignores, as nohup makes it ignore SIGHUP, stays ignored.
+    ignores, as nohup makes it ignore SIGHUP, stays ignored, as does one that its handler has ignored from then on.
 
     Ctrl-C reaches the command as well as this process, and another signal can cut a cleanup short, as SIGTERM does in
     a Python command that handles only Ctrl-C. So the command gets cleanup_seconds before it is sent a SIGTERM, then as
@@ -796,7 +796,9 @@ def run_with_cleanup(command, cleanup_seconds=CLEANUP_SECONDS, **options):
                 raise
     finally:
         for number, handler in handlers.items():
-            signal.signal(number, handler)
+            # The caller's handler may have had later stops ignored, so that they can't cut its own cleanup short.
+            if signal.getsignal(number) is stop:
+                signal.signal(number, handler)
     if status:
         raise subprocess.CalledProcessError(status, command)
 

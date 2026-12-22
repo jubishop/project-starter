@@ -1557,6 +1557,23 @@ fcntl.flock = flock
                 result = self.run_command(sys.executable, "-c", runner, command, str(int(number)))
                 self.assertEqual(result.stdout, raised + "\n")
 
+    def test_a_caller_that_ignores_later_stops_goes_on_ignoring_them(self):
+        # As a push gate does that has something of its own to clean up once its bin/check --full has ended.
+        command = "import os, signal, time; os.kill(os.getppid(), signal.SIGTERM); time.sleep(10)"
+        runner = ("import os, signal, sys\n"
+                  "sys.path.insert(0, 'bin')\n"
+                  "import _checks\n"
+                  "def stop(number, frame):\n"
+                  "    signal.signal(number, signal.SIG_IGN)\n"
+                  "    raise SystemExit(0)\n"
+                  "signal.signal(signal.SIGTERM, stop)\n"
+                  "try:\n"
+                  "    _checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]])\n"
+                  "finally:\n"
+                  "    os.kill(os.getpid(), signal.SIGTERM)\n"
+                  "    print('cleaned up')\n")
+        self.assertEqual(self.run_command(sys.executable, "-c", runner, command).stdout, "cleaned up\n")
+
     def test_nohup_keeps_a_check_running_past_its_closed_terminal(self):
         started, release = self.base / "started", self.base / "release"
         application = self.repo / "bin/check-application"
