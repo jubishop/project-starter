@@ -20,7 +20,7 @@ import time
 sys.dont_write_bytecode = True
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "starter/bin"))
-from _checks import change_base, check_whitespace, skill_errors, validate
+from _checks import change_base, check_whitespace, run_with_cleanup, skill_errors, validate
 from _knowledge import git
 
 # The knowledge module, the commands and hooks that load it, its collections, and the smoke check that runs them.
@@ -118,7 +118,7 @@ def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" and changed(SWIFT_PACKAGES):
         print("The ios-app bundle's Swift packages changed, so " + SWIFT_TESTS + " tests them in the Simulator.",
               flush=True)
-        subprocess.run([str(root / SWIFT_TESTS)], check=True)
+        run_with_cleanup([str(root / SWIFT_TESTS)])
     print("Guide, starter, and bundle checks passed on " + sys.platform + ".")
     return 0
 

@@ -8,16 +8,20 @@ checkouts never share one; it first deletes the Simulators of earlier runs that 
 the one earlier versions shared. The build and the last run's results stay in .cache/swift in this checkout, and the
 resolved packages are removed after each run. Needs Xcode with an iOS Simulator runtime.
 """
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "files/bin"))
+import _ios_stops as stops  # noqa: E402
+
 ROOT = HERE.parents[2]
 CACHE = ROOT / ".cache/swift"
 # A run names its Simulator for its checkout and process ID, so a later run can tell whether the run that made it ended.
@@ -29,8 +33,15 @@ TOOL_SECONDS = 300
 
 
 def simctl(*args):
+    """Run simctl in a session of its own, so a Ctrl-C can't end it amid creating or deleting a Simulator."""
     return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True,
-                          timeout=TOOL_SECONDS).stdout
+                          timeout=TOOL_SECONDS, start_new_session=True).stdout
+
+
+def note(text, stream):
+    """Report on a Simulator, though the output may have nowhere to go, as once a terminal has closed."""
+    with suppress(OSError):
+        print(text, file=stream, flush=True)
 
 
 def ended(pid):
@@ -54,8 +65,8 @@ def delete(udid):
         # Another run deleted it first.
         if "Invalid device" in detail:
             return True
-        print(detail + "\nSimulator " + udid + " was not deleted. Delete it with: xcrun simctl delete " + udid,
-              file=sys.stderr, flush=True)
+        note(detail + "\nSimulator " + udid + " was not deleted. Delete it with: xcrun simctl delete " + udid,
+             sys.stderr)
         return False
     return True
 
@@ -88,7 +99,7 @@ def create_simulator():
         raise RuntimeError(runtime["name"] + " supports no iPhone.")
     name = "Project Starter Swift tests in " + ROOT.name + ", process " + str(os.getpid())
     udid = simctl("create", name, iphones[0], runtime["identifier"]).strip()
-    print("Created Simulator " + name + " (" + udid + ") on " + runtime["name"] + ".", flush=True)
+    note("Created Simulator " + name + " (" + udid + ") on " + runtime["name"] + ".", sys.stdout)
     return udid
 
 
@@ -100,10 +111,12 @@ def main():
         print(__doc__.strip(), file=sys.stderr)
         return 2
     delete_left_behind()
-    udid = create_simulator()
-    destination = "platform=iOS Simulator,id=" + udid
     packages = sorted(path.parent for path in HERE.glob("*/Package.swift"))
+    udid = None
     try:
+        with stops.held():
+            udid = create_simulator()
+        destination = "platform=iOS Simulator,id=" + udid
         for package in packages:
             results = CACHE / "results" / (package.name + ".xcresult")
             # Each run's logs and results replace the last run's, so the cache holds one build.
@@ -115,20 +128,18 @@ def main():
                             "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
                             "-resultBundlePath", str(results)], cwd=package, check=True)
     finally:
-        delete(udid)
-        # sentry-cocoa's binary artifacts take over 3 GB once resolved; SwiftPM's own cache restores them next run.
-        shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
+        with stops.held():
+            if udid:
+                delete(udid)
+            # sentry-cocoa's binary artifacts take over 3 GB once resolved; SwiftPM's own cache restores them next run.
+            shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
     print("Swift package tests passed for iOS in the Simulator: " + ", ".join(p.name for p in packages) + ".")
     return 0
 
 
-def stop(signum, frame):
-    raise KeyboardInterrupt
-
-
 if __name__ == "__main__":
-    # A terminated run stops its tests and deletes its Simulator, as Control-C does.
-    signal.signal(signal.SIGTERM, stop)
+    # A terminated run, or one whose terminal closes, stops its tests and deletes its Simulator, as Control-C does.
+    stops.catch()
     try:
         sys.exit(main())
     except KeyboardInterrupt:

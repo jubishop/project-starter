@@ -16,7 +16,9 @@ import tempfile
 import time
 import unittest
 
-TEST_SWIFT = Path(__file__).resolve().parent / "test-swift"
+ROOT = Path(__file__).resolve().parents[3]
+TEST_SWIFT = "bundles/ios-app/tests/test-swift"
+STOPS = "bundles/ios-app/files/bin/_ios_stops.py"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 # A Simulator that no run of test-swift made, which every run must leave alone.
 FOREIGN = {"name": "iPhone 18 Pro", "udid": "FOREIGN-UDID", "state": "Shutdown"}
@@ -24,12 +26,26 @@ FOREIGN = {"name": "iPhone 18 Pro", "udid": "FOREIGN-UDID", "state": "Shutdown"}
 SHARED = {"name": "Project Starter Swift tests", "udid": "SHARED-UDID", "state": "Shutdown"}
 
 XCRUN = r'''
-import fcntl, json, os, sys, uuid
+import fcntl, json, os, sys, time, uuid
 path = os.environ["FAKE_SIMULATORS"]
 args = sys.argv[1:]
 if args[:1] != ["simctl"]:
     sys.exit("unexpected xcrun call: " + " ".join(args))
 args = args[1:]
+
+
+def hold(name):
+    # Make the file FAKE_HOLD_<name> names, with .started added, then wait until the test makes the file itself.
+    release = os.environ.get("FAKE_HOLD_" + name)
+    if release:
+        open(release + ".started", "w").close()
+        deadline = time.monotonic() + 60
+        while not os.path.exists(release) and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+
+if args[0] == "delete":
+    hold("delete")
 with open(path + ".lock", "w") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     with open(path) as stream:
@@ -62,12 +78,22 @@ with open(path + ".lock", "w") as lock:
     with open(path + ".new", "w") as stream:
         json.dump(state, stream)
     os.replace(path + ".new", path)
+if args[0] == "create":
+    hold("create")
 '''
 
 XCODEBUILD = r'''
-import fcntl, json, os, sys, time
+import fcntl, json, os, signal, sys, time
 path = os.environ["FAKE_SIMULATORS"]
 args = sys.argv[1:]
+
+
+def stop(number, frame):
+    time.sleep(float(os.environ.get("FAKE_STOP_SECONDS", "0")))
+    sys.exit(130)
+
+
+signal.signal(signal.SIGINT, stop)
 udid = args[args.index("-destination") + 1].rpartition("id=")[2]
 
 
@@ -123,26 +149,44 @@ class TestSwiftTests(unittest.TestCase):
                     "FAKE_SIMULATORS": str(self.simulators), "PYTHONDONTWRITEBYTECODE": "1"}
         self.runs = []
         self.addCleanup(self.stop_runs)
+        # A run would inherit a signal this suite ignores, SIGHUP under nohup or SIGINT in a shell's background job; it
+        # starts with the default for one handled here.
+        for number, handler in ((signal.SIGHUP, lambda *_: None), (signal.SIGINT, signal.default_int_handler)):
+            self.addCleanup(signal.signal, number, signal.signal(number, handler))
 
     def stop_runs(self):
         """Kill each run's process group, which holds any fake xcodebuild a run left running."""
         for run in self.runs:
             try:
                 os.killpg(run.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):  # macOS refuses a group whose processes have all ended.
                 pass
             run.communicate()
 
-    def start(self, checkout, **env):
-        """Start test-swift from a checkout of its own that holds one test package."""
-        tests = self.work / checkout / "bundles/ios-app/tests"
-        (tests / "SomeTests").mkdir(parents=True)
-        (tests / "SomeTests/Package.swift").write_text("// swift-tools-version: 6.4\n")
-        shutil.copy2(TEST_SWIFT, tests / "test-swift")
-        run = subprocess.Popen([sys.executable, str(tests / "test-swift")], env={**self.env, **env}, text=True,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    def copy(self, checkout, *names):
+        for name in names:
+            path = self.work / checkout / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, path)
+
+    def start(self, checkout, command=TEST_SWIFT, **env):
+        """Start test-swift, or a command that runs it, from a checkout of its own that holds one test package."""
+        self.copy(checkout, TEST_SWIFT, STOPS)
+        package = self.work / checkout / "bundles/ios-app/tests/SomeTests/Package.swift"
+        package.parent.mkdir()
+        package.write_text("// swift-tools-version: 6.4\n")
+        run = subprocess.Popen([sys.executable, str(self.work / checkout / command)], env={**self.env, **env},
+                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         self.runs.append(run)
         return run
+
+    def wait_for(self, path, run):
+        deadline = time.monotonic() + 30
+        while not Path(path).exists():
+            if run.poll() is not None:
+                self.fail(f"test-swift ended before {path}: " + self.finish(run)[1])
+            self.assertLess(time.monotonic(), deadline, f"test-swift never made {path}")
+            time.sleep(0.05)
 
     def finish(self, run):
         stdout, stderr = run.communicate(timeout=60)
@@ -194,6 +238,61 @@ class TestSwiftTests(unittest.TestCase):
         status, output = self.finish(running)
         self.assertNotEqual(status, 0, output)
         self.assertEqual([device["udid"] for device in self.state()["devices"]], [FOREIGN["udid"]])
+
+    def test_a_closed_terminal_or_ctrl_c_deletes_the_simulator_whatever_stop_follows(self):
+        for number in (signal.SIGHUP, signal.SIGINT):
+            with self.subTest(number.name):
+                self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
+                delete = self.work / f"{number.name}-delete"
+                run = self.start(number.name, FAKE_TEST_SECONDS="60", FAKE_HOLD_delete=str(delete))
+                self.wait_until_testing(1, run)
+                os.killpg(run.pid, number)
+                self.wait_for(f"{delete}.started", run)
+                for second in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+                    os.killpg(run.pid, second)
+                    time.sleep(0.2)
+                delete.touch()
+                status, output = self.finish(run)
+                self.assertEqual(status, 130, output)
+                self.assertEqual(self.state()["devices"], [FOREIGN], output)
+
+    def test_a_stop_while_simctl_creates_the_simulator_deletes_it(self):
+        create = self.work / "create"
+        run = self.start("checkout", FAKE_HOLD_create=str(create))
+        self.wait_for(f"{create}.started", run)
+        os.killpg(run.pid, signal.SIGINT)
+        time.sleep(0.2)
+        create.touch()
+        status, output = self.finish(run)
+        self.assertEqual(status, 130, output)
+        self.assertEqual(self.state(), {"devices": [FOREIGN], "tested": []}, output)
+
+    def test_ctrl_c_on_bin_check_lets_the_swift_tests_delete_their_simulator(self):
+        checkout = self.work / "checkout"
+        self.copy("checkout", "bin/check", "bin/sync", ".github/workflows/check.yml", STOPS)
+        (checkout / "bundles/ios-app/bundle.json").write_text('{"description": "A sample bundle."}\n')
+        shutil.copytree(ROOT / "starter", checkout / "starter", ignore=shutil.ignore_patterns("__pycache__", ".cache"))
+        (checkout / "docs").mkdir()
+        (checkout / "docs/README.md").write_text("# Design\n")
+        for tests in ("tests", "bundles/ios-app/tests"):
+            (checkout / tests).mkdir(parents=True, exist_ok=True)
+            (checkout / tests / "test_one.py").write_text(
+                "import unittest\n\n\nclass OneTests(unittest.TestCase):\n    def test_one(self):\n        pass\n")
+        # Only the test package differs from origin's default branch, so bin/check runs the Swift tests but not its
+        # real-QMD smoke check, and it runs neither in GitHub Actions.
+        self.env = {key: value for key, value in self.env.items() if not key.startswith(("GIT_", "GITHUB_"))}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        for args in (("init", "--quiet"), ("add", "--all"),
+                     ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet",
+                      "--message", "Fixture"), ("update-ref", "refs/remotes/origin/HEAD", "HEAD")):
+            subprocess.run(["git", *args], cwd=checkout, env=self.env, check=True)
+        run = self.start("checkout", "bin/check", FAKE_TEST_SECONDS="60", FAKE_STOP_SECONDS="2")
+        self.wait_until_testing(1, run)
+        os.killpg(run.pid, signal.SIGINT)
+        status, output = self.finish(run)
+        self.assertEqual(status, -signal.SIGINT, output)
+        self.assertIn("test-swift stopped before it finished.", output)
+        self.assertEqual(self.state()["devices"], [FOREIGN], output)
 
     def test_a_run_deletes_the_shared_simulator_of_earlier_versions_but_no_other(self):
         similar = dict(FOREIGN, name="Project Starter Swift tests 2", udid="SIMILAR-UDID")
