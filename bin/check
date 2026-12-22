@@ -8,7 +8,7 @@ runs bin/smoke-qmd with this machine's real QMD, and a change to the ios-app bun
 the iOS Simulator. The check has no modes: it always runs everything.
 """
 import ast
-from concurrent.futures import as_completed, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import os
 from pathlib import Path
 import re
@@ -35,6 +35,8 @@ SWIFT_PACKAGES = (SWIFT_TESTS, ":(glob)bundles/ios-app/**/*.swift", ":(glob)bund
 TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
 # How long the suites get to end by themselves after Ctrl-C.
 SUITE_STOP_SECONDS = 10
+# How often the wait for the suites lets a stop through that another thread took.
+STOP_POLL_SECONDS = 0.5
 
 
 def catch_stops():
@@ -50,6 +52,17 @@ def catch_stops():
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, stop)
+
+
+def ended(runs):
+    """Yield each run once it ends.
+
+    Python runs a signal's handler on the main thread, but the kernel may give the signal to another, as Linux can once
+    a suspended check goes on, and that doesn't wake the main thread. So it waits in short steps."""
+    waiting = set(runs)
+    while waiting:
+        done, waiting = wait(waiting, STOP_POLL_SECONDS, return_when=FIRST_COMPLETED)
+        yield from done
 
 
 def changed(paths):
@@ -88,7 +101,7 @@ def run_suites():
     with ThreadPoolExecutor(len(suites)) as pool:
         try:
             runs.update((pool.submit(run_suite, tests), tests) for tests in suites)
-            for run in as_completed(runs):
+            for run in ended(runs):
                 tests, output = runs[run], run.result()
                 print("\n" + tests + ":", flush=True)
                 sys.stdout.buffer.write(output)

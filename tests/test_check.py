@@ -155,7 +155,7 @@ class CheckSuiteTests(unittest.TestCase):
                         self.assertIsNone(process.poll())
                         self.assertLess(time.monotonic(), deadline)
                         time.sleep(0.05)
-                    # Paused, the check gets every signal at once.
+                    # Paused, the check gets every signal at once, and on Linux may take one on any of its threads.
                     for number in (signal.SIGSTOP, *stops, signal.SIGCONT):
                         process.send_signal(number)
                     stopped = time.monotonic()
