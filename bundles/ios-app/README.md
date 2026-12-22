@@ -104,7 +104,9 @@ pass and the gate's approval.
   and stops a step past its time limit or silent for 15 minutes. However it
   is stopped, short of SIGKILL, it deletes its
   Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
-  only the first counts (`bin/_ios_stops.py`). So the
+  only the first counts (`bin/_ios_stops.py`). No other thread it starts can
+  take one, since on Linux that left the check running
+  ([issue #187](https://github.com/jubishop/project-starter/issues/187)). So the
   [second Mac](#second-mac) sends its check a SIGTERM when the connection
   drops, and waits up to 5 minutes before a SIGKILL. One Simulator took 3.5
   seconds to shut down and delete on 2026-12-21, and a check can have four,

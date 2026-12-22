@@ -261,6 +261,22 @@ else:
     sys.exit("unexpected fake tool call: " + tool + " " + " ".join(args))
 '''
 TOOLS = ("xcodebuild", "xcrun", "swift", "sw_vers", "caffeinate")
+# Python loads this as it starts, and each thread runs first() before its own work. In a command that handles stops, it
+# appends to the file STOPPABLE_THREADS names each thread but the main one that a stop could reach.
+THREAD_HOOK = """
+import os, signal, sys, threading
+
+
+def first(_frame, _event, _argument):
+    sys.setprofile(None)
+    stops = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+    if callable(signal.getsignal(signal.SIGTERM)) and not stops <= signal.pthread_sigmask(signal.SIG_BLOCK, ()):
+        with open(os.environ["STOPPABLE_THREADS"], "a") as stream:
+            stream.write(sys.argv[0] + ": " + threading.current_thread().name + "\\n")
+
+
+threading.setprofile(first)
+"""
 
 
 def write_tool(folder, name, body):
@@ -280,8 +296,11 @@ class Fixture(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.base = Path(temporary.name).resolve()
         self.repo, self.home, self.tools = self.base / "app", self.base / "home", self.base / "tools"
-        for folder in (self.repo, self.home, self.tools):
+        hooks, self.stoppable_threads = self.base / "hooks", self.base / "stoppable-threads"
+        for folder in (self.repo, self.home, self.tools, hooks):
             folder.mkdir()
+        (hooks / "sitecustomize.py").write_text(THREAD_HOOK)
+        self.addCleanup(self.assert_only_main_threads_stop)
         for name in TOOLS:
             write_tool(self.tools, name, FAKE)
         (self.tools / "python3").symlink_to(sys.executable)
@@ -296,6 +315,7 @@ class Fixture(unittest.TestCase):
                         FAKE_EVENTS=str(self.events_file), FAKE_RUNTIMES=json.dumps(RUNTIMES),
                         FAKE_SIMULATORS=str(self.base / "simulators.json"),
                         FAKE_FIRST_SIMULATORS=json.dumps({"default": {"runtime-27-0": [TEMPLATE]}}),
+                        PYTHONPATH=str(hooks), STOPPABLE_THREADS=str(self.stoppable_threads),
                         IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="0",
                         IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2")
         self.git("init", "--quiet")
@@ -310,6 +330,12 @@ class Fixture(unittest.TestCase):
 
     def prepare(self):
         """Change the fixture before its first commit."""
+
+    def assert_only_main_threads_stop(self):
+        """Fail when a command that handles stops ran a thread that a stop could reach, which Linux may then give it to
+        without waking the main thread, where Python handles it."""
+        found = self.stoppable_threads.read_text() if self.stoppable_threads.exists() else ""
+        self.assertEqual(found, "", "start these threads with _ios_stops.start()")
 
     def run_command(self, *args, check=True, input=None, env=None, cwd=None):
         result = subprocess.run(args, cwd=cwd or self.repo, env={**self.env, **(env or {})}, text=True,
