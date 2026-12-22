@@ -220,6 +220,14 @@ free one, or when none is free or another run waits for one, one more than the
 count. An adopter's script that takes both does the same when it passes
 `_ios_build_slot.held()` its `Place`.
 
+A check that can use the [second Mac](#second-mac) still tries for a lane
+there while it waits, and runs in the first it gets
+([issue #173](https://github.com/jubishop/project-starter/issues/173)). It
+then leaves the wrapper's line and gives back its validation slot, and a build
+slot that the wrapper handed over just then. If the run there ends without a
+result, the check joins the wrapper's line again, at its end. A build slot
+handed over during a try stays unused until the try ends, usually in seconds.
+
 - **Why it can't deadlock:** no check waits for a validation slot while it
   holds the build slot, or for either while it holds the My Mac test lock. So
   the holder of a build slot always finishes, even when every validation slot
@@ -255,8 +263,10 @@ count. An adopter's script that takes both does the same when it passes
 
 When the Git config key that `testHostConfig` names holds an SSH
 destination, a check whose covered files and check scripts match `HEAD` runs
-there when one of its lanes is free, or here once a slot frees, whichever
-comes first. It pushes the commit to a mirror in
+there when one of its lanes is free, or here once it has both a
+[validation slot and a build slot](#validation-and-build-slots-together),
+whichever comes first. It tries for a lane every 30 seconds through both
+waits, until it starts to build here. It pushes the commit to a mirror in
 `~/Library/Caches/ios-app-lanes/<testLane>/` on the host and runs that
 commit's `bin/check-ios --here` in a checkout there, in the desktop session
 under `nice`, inside home-infra's `mac_mini_lane_lock.py`. Output streams
@@ -265,7 +275,7 @@ pass there that checked the same key with the same toolchain is recorded
 here. The check runs here instead, saying why, when the host is unreachable,
 has no one at its desktop, refuses commands there, runs another Xcode, or
 another macOS for My Mac, or lacks the helper, and when the connection fails
-mid-run.
+during a try or mid-run. After that, it tries for no more lanes.
 
 - **Lanes:** the helper sets how many there are and gives any app's check a
   free one, telling it the lane's number and
@@ -288,7 +298,8 @@ the slots and locks, a warning only an earlier build printed, each way to
 stop a check or a release's gate, the push gate, and the lanes: a pass and a
 failure there, two checks at once, the Simulator limit, the shared mirror, My
 Mac tests that wait for each other, each refusal, a busy host, a wait for
-whichever frees first, and a lost connection.
+whichever frees first, a lane or a validation or build slot, and a lost
+connection.
 
 ## TestFlight and App Store releases
 

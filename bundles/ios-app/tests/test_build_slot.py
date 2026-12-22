@@ -10,6 +10,7 @@ import time
 import unittest
 
 from ios_fixture import Fixture, write_tool
+from test_second_mac import ENDS_SOON, HOST, SecondMac
 
 # xcodebuild and swift as links to one script, as on a Mac with such wrappers, that then runs the next tool on PATH. A
 # call that builds or tests takes the one slot, a lock on FAKE_BUILD_SLOT that the tool inherits as BUILD_SLOT_FD,
@@ -82,8 +83,11 @@ with slots.validation_slot("a script", place):
 HOLD = 'touch "$0.started"; n=0; until [ -e "$0" ] || [ $((n += 1)) -gt 1200 ]; do sleep 0.05; done'
 
 
-class BuildSlotTests(Fixture):
+class BuildSlots(Fixture):
+    """The fixture adopter on a Mac with the wrappers, for the tests below."""
+
     def prepare(self):
+        super().prepare()
         wrappers = self.base / "wrappers"
         wrappers.mkdir()
         write_tool(wrappers, "build-slots", WRAPPER)
@@ -112,6 +116,8 @@ class BuildSlotTests(Fixture):
     def finish(self, process, output):
         self.assertEqual(process.wait(timeout=60), 0, output.read_text())
 
+
+class BuildSlotTests(BuildSlots):
     def test_a_wait_for_the_slot_longer_than_a_step_s_limit_uses_up_none_of_it(self):
         # The limit leaves each fake step time to finish on a loaded Mac.
         minutes = 0.2
@@ -273,6 +279,109 @@ class BuildSlotTests(Fixture):
         result = self.check(check=1, FAKE_STATUS_LINT="1", FAKE_OUTPUT_LINT="App.swift:1:1: warning: [Spacing]")
         self.assertIn("1 difference(s) from .swift-format", result.stderr)
         self.assertNotIn("waiting for", result.stderr)
+
+
+class BuildSlotOrLaneTests(BuildSlots, SecondMac):
+    """A check that waits for a build slot while every lane on the second Mac is busy."""
+
+    def wait_for_both(self, **env):
+        """Hold the build slot and both lanes, start a check, wait until it stands in the wrapper's line, and return the
+        check, its output, the build slot's lock, and a lane's."""
+        slot, (lane, _) = self.take(), self.hold_lanes("nightly test runs", "third bin/check-ios")
+        process, output = self.start(IOS_APP_VALIDATION_SLOTS="1", **env)
+        self.wait_for_text(output, "waiting for one of 1 build slots", process)
+        return process, output, slot, lane
+
+    def assert_free(self, path):
+        with path.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def report(self):
+        """The report of the only run whose evidence is here."""
+        (run,) = self.runs()
+        return json.loads((run / "run.json").read_text())
+
+    def test_runs_in_a_lane_that_frees_first_and_leaves_both_lines_here(self):
+        release = self.base / "release"
+        process, output, slot, lane = self.wait_for_both(REMOTE_FAKE_HOLD_test=str(release))
+        lane.close()
+        self.wait_for(f"{release}.started", "the second Mac's tests", process)
+        self.assert_free(self.validation_slot(1))
+        # A check still in the wrapper's line would take the build slot now.
+        slot.close()
+        time.sleep(1)
+        self.take()
+        release.touch()
+        self.finish(process, output)
+        self.assertEqual(self.taken(), [])
+        self.assertIn(f"iOS checks passed on the second Mac, {HOST}, with no warnings", output.read_text())
+        self.assertNotIn("xcodebuild test", self.steps())
+        # Its evidence replaced what the check had here, and its pass counts here.
+        self.assertEqual(self.report()["result"], "passed")
+        self.assertEqual([record["host"] for record in self.records()], [HOST])
+
+    def test_runs_here_when_the_build_slot_frees_first(self):
+        process, output, slot, _ = self.wait_for_both()
+        self.wait_for_text(output, "Waiting for a build slot here or a lane on the second Mac, busy with nightly test "
+                                   "runs; third bin/check-ios, whichever frees first.", process)
+        slot.close()
+        self.finish(process, output)
+        self.assertIn("iOS checks passed with no warnings", output.read_text())
+        self.assertEqual(self.steps().count("xcodebuild test"), 1)
+        self.assertEqual(self.remote_tests(), [])
+
+    def test_gives_back_a_build_slot_it_gets_just_as_a_lane_takes_it(self):
+        started, release = self.base / "started", self.base / "release"
+        process, output, slot, lane = self.wait_for_both(REMOTE_FAKE_HOLD_LANE=str(started),
+                                                         REMOTE_FAKE_HOLD_test=str(release))
+        lane.close()
+        self.wait_for(f"{started}.started", "the lane to take the check", process)
+        slot.close()
+        self.wait_for(f"{self.slot}.taken", "the wrapper to take the slot", process)
+        started.touch()
+        self.wait_for(f"{release}.started", "the second Mac's tests", process)
+        self.take()
+        self.assert_free(self.validation_slot(1))
+        release.touch()
+        self.finish(process, output)
+        self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
+
+    def test_joins_the_line_again_when_the_run_there_ends_without_a_result(self):
+        release = self.base / "release"
+        process, output, slot, lane = self.wait_for_both(REMOTE_FAKE_HOLD_test=str(release))
+        lane.close()
+        self.wait_for(f"{release}.started", "the second Mac's tests", process)
+        self.drop_connection()
+        deadline = time.monotonic() + 30
+        while output.read_text().count("waiting for one of 1 build slots") < 2:
+            self.assertIsNone(process.poll(), output.read_text())
+            self.assertLess(time.monotonic(), deadline, output.read_text())
+            time.sleep(0.05)
+        slot.close()
+        self.finish(process, output)
+        self.assertRegex(output.read_text(), r"Running on this Mac: the (connection to the )?second Mac, mini, ")
+        self.assertIn("iOS checks passed with no warnings", output.read_text())
+        self.assertEqual(self.steps().count("xcodebuild test"), 1)
+        self.assertEqual(self.report()["result"], "passed")
+
+    def test_keeps_its_place_in_line_when_the_second_mac_can_no_longer_take_it(self):
+        process, output, slot, _ = self.wait_for_both()
+        write_tool(self.tools, "ssh", "import sys\nsys.exit('ssh: connect to host mini port 22: Host is down')\n")
+        self.wait_for_text(output, f"Running on this Mac: the second Mac, {HOST}, can't run it: sending the commit to it "
+                                   "failed: ssh: connect to host mini port 22: Host is down", process)
+        slot.close()
+        self.finish(process, output)
+        self.assertEqual(output.read_text().count("waiting for one of 1 build slots"), 1)
+        self.assertEqual(self.steps().count("xcodebuild test"), 1)
+
+    def test_fails_when_the_run_there_fails(self):
+        process, output, _, lane = self.wait_for_both(**ENDS_SOON)
+        lane.close()
+        self.assertEqual(process.wait(timeout=60), 1, output.read_text())
+        self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", output.read_text())
+        # The report is the second Mac's own.
+        self.assertIn(str(self.lanes), self.report()["error"])
+        self.assertEqual(self.records(), [])
 
 
 if __name__ == "__main__":

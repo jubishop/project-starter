@@ -61,9 +61,10 @@ HELPER = "Library/Application Support/home-infra/mac-mini/mac_mini_lane_lock.py"
 # app's second run unless both say --folder-per-lane. A refused run runs nothing and exits 75 after printing "busy: "
 # and the holders' lines. Otherwise COMMAND gets the lane's number and its Simulator limit, 3 when no other lane is
 # taken, else 2, and its exit status is the helper's. With FAKE_OLD_HELPER, it exits 64, as it does for arguments it
-# doesn't take.
+# doesn't take. With FAKE_HOLD_LANE, a run that got a lane starts COMMAND only once the file that names exists, after it
+# writes .started beside it.
 LANE_LOCK = r'''
-import fcntl, json, os, subprocess, sys
+import fcntl, json, os, subprocess, sys, time
 args = sys.argv[1:]
 if os.environ.get("FAKE_OLD_HELPER"):
     print("usage: mac_mini_lane_lock.py {podhaven,screenr} HOLDER COMMAND [ARGUMENT...]", file=sys.stderr)
@@ -113,6 +114,11 @@ with open(os.path.join(lanes, "holders.lock"), "a") as starting:
     own.truncate(0)
     own.write(json.dumps({"app": app, "folder_per_lane": apart, "line": holder + ", pid %d" % os.getpid()}))
     own.flush()
+release = os.environ.get("FAKE_HOLD_LANE")
+if release:
+    open(release + ".started", "w").close()
+    while not os.path.exists(release) and os.getppid() != 1:
+        time.sleep(0.05)
 status = subprocess.run(command, env=dict(os.environ, MAC_MINI_LANE=str(number),
                                           MAC_MINI_LANE_SIMULATORS="2" if held else "3")).returncode
 sys.exit(128 - status if status < 0 else status)
@@ -228,6 +234,14 @@ class SecondMac(Fixture):
 
     def remote_tests(self):
         return self.runs_at(self.remote_events)
+
+
+    def drop_connection(self):
+        """End the client's ssh, as a lost network does."""
+        ssh = self.run_command("pgrep", "-f", "--", f"{self.tools}/ssh").stdout.split()
+        self.assertTrue(ssh)
+        for pid in ssh:
+            os.kill(int(pid), 9)
 
 
 class SecondMacTests(SecondMac):
@@ -370,11 +384,7 @@ class SecondMacTests(SecondMac):
         release, shutdown = self.base / "release", self.base / "shutdown"
         process, output = self.start(REMOTE_FAKE_HOLD_test=str(release), REMOTE_FAKE_HOLD_shutdown=str(shutdown))
         self.wait_for(f"{release}.started", "the second Mac's tests", process)
-        # The connection drops: the client's ssh ends, as a lost network ends it.
-        ssh = self.run_command("pgrep", "-f", "--", f"{self.tools}/ssh").stdout.split()
-        self.assertTrue(ssh)
-        for pid in ssh:
-            os.kill(int(pid), 9)
+        self.drop_connection()
         # The run there stops, and gets the time to delete its Simulator.
         self.wait_for(f"{shutdown}.started", "the second Mac's cleanup")
         shutdown.touch()
