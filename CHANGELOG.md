@@ -3,6 +3,70 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.26.1 — 2026-12-21
+
+### Synced
+
+- In the `vps-service` bundle, a page that redirects fails its health check
+  during activation, as it does through `publicUrl` afterwards
+  ([issue #160](https://github.com/jubishop/project-starter/issues/160)).
+  Before, the check on the loopback port followed the redirect and judged the
+  page it led to, so a release could pass activation, then fail the
+  deployment while it stayed active. Now it rolls back. `healthPath` follows
+  the same rule in both places, where a redirect passed both before.
+- In the `ios-app` bundle, a stopped release lets its gate clean up, so
+  `bin/check-ios` leaves no Simulator booted
+  ([issue #161](https://github.com/jubishop/project-starter/issues/161)). The
+  release sends the gate a SIGTERM and waits up to 5 minutes for it, where it
+  sent a SIGKILL at once. The second Mac gives a check whose connection
+  dropped as long, up from 20 seconds.
+- `bin/check-ios` takes a closed terminal as a stop too, and deletes its
+  Simulators. Neither a second stop nor one that comes while it creates or
+  deletes a Simulator cuts that short, and under `nohup` it outlasts its
+  terminal, as before.
+- With a second Mac whose lanes are all busy, a check that tests on My Mac
+  takes a free validation slot while another run holds the My Mac test lock,
+  and runs its other work first
+  ([issue #162](https://github.com/jubishop/project-starter/issues/162)).
+  Before, it did nothing until the lock was free, and kept later checks out of
+  the free slots.
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `vps-service`, which Groceries and Screenr do:
+the sync changes the deploy kit, a
+[production file](docs/releases.md#production-files-in-bundles), so it goes
+through the adopter's pull request with `bin/check --full`. For Groceries,
+that also runs the iOS checks again, as the change to `bin/check-ios`, a
+[checked file](docs/releases.md#checked-files-in-bundles), needs.
+
+The deployment that follows is refused until its kit is on the host, so right
+after merging, run `bin/install-deploy-kit root@HOST <merge revision>`, then
+confirm the deployment, or **Re-run all jobs** if it failed first. Take each
+app's host from its own current docs, since Screenr's production moved to
+another server on 2026-12-21 (jubishop/vps-infra#82). Neither app's settings
+need a change, since none of the pages they check redirects.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the bundles' changed. Groceries has no file of its own that imports or
+names a managed module, and Screenr's one, `bin/check-application`, names
+`bin/_checks.py` only in a comment, so no adopter's imports or script tests
+can change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.26.0's bundles, the new tests
+failed: a release whose page or health path redirected on the loopback port
+deployed, and a health path that redirected through `publicUrl` passed; a
+closed terminal, a stopped release, and a stop during the Simulator's creation
+or deletion each left a Simulator; and a check waited for the My Mac test lock
+with both validation slots free.
+
 ## 4.26.0 — 2026-12-21
 
 ### Synced
