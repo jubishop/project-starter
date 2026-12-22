@@ -24,8 +24,8 @@ from _knowledge import git, git_environment, matches
 MARKERS = ("project-starter:begin", "project-starter:end")
 # A passing application run stands for its clean tree and environment this long.
 REUSE_WINDOW = timedelta(hours=12)
-# How long a command that Ctrl-C stopped gets to clean up before a SIGTERM, and then before SIGKILL. A check that deletes
-# its iOS Simulators can need minutes on a loaded Mac.
+# How long a stopped command gets to clean up before a SIGTERM, and then before SIGKILL. A check that deletes its iOS
+# Simulators can need minutes on a loaded Mac.
 CLEANUP_SECONDS = 5 * 60
 # A shebang naming a ShellCheck dialect, directly or through env, with or without flags.
 SHELL_SHEBANG = re.compile(rb"#![ \t]*(?:\S*/)?(?:env[ \t]+(?:-\S*[ \t]+)*)?(sh|bash|dash|ksh)(?=\s|$)")
@@ -731,19 +731,22 @@ def record_pass(root, tree, fingerprint):
 
 
 def run_with_cleanup(command, **options):
-    """Run a command, failing as subprocess.run(check=True) does, but give one that Ctrl-C stops time to clean up.
+    """Run a command, failing as subprocess.run(check=True) does, but give a stopped one time to clean up.
 
     Ctrl-C reaches the command as well as this process, and subprocess.run kills the command a quarter of a second
     later. This waits for it instead, through any further Ctrl-C. It sends the command no signal of its own until
     CLEANUP_SECONDS pass, since a second one can cut a cleanup short, as SIGTERM does in a Python command that handles
-    only Ctrl-C. A SIGTERM or a closed terminal ends this process without stopping the command.
+    only Ctrl-C. Any other exception, such as one a caller's SIGTERM handler raises, reaches only this process, so it
+    sends the command a SIGTERM at once. A signal that raises none ends this process without stopping the command.
     """
     with subprocess.Popen(command, **options) as process:
         try:
             status = process.wait()
-        except KeyboardInterrupt:
+        except BaseException as stop:
             handler = signal.signal(signal.SIGINT, signal.SIG_IGN)
             try:
+                if not isinstance(stop, KeyboardInterrupt):
+                    process.terminate()
                 with suppress(OSError):
                     print("Waiting for " + Path(command[0]).name + " to clean up.", file=sys.stderr, flush=True)
                 for end in (process.terminate, process.kill):

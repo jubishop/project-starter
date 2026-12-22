@@ -68,9 +68,10 @@ project is no longer needed for `bin/check-ios`, and does no harm.
 Every other adopter takes the
 [sync-only](docs/releases.md#sync-only-releases) path. Health's
 `bin/pre-push-application` imports `application_checks`, whose parameters and
-results are unchanged; Ctrl-C there now waits as above. The adopters' own
-tests that name a managed module, in artisanalsoftware.com, Health,
-home-infra, PodHaven, and Trading, passed with this release's files.
+results are unchanged. Run by itself, it now waits on Ctrl-C as above; Ctrl-C
+on a `git push` still ends Git at once, while the check goes on cleaning up.
+The adopters' own tests that name a managed module, in artisanalsoftware.com,
+Health, home-infra, PodHaven, and Trading, passed with this release's files.
 
 ### Verified
 

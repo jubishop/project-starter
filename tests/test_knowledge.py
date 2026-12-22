@@ -1453,6 +1453,44 @@ fcntl.flock = flock
         self.assertEqual(result.stdout, "interrupted\n")
         self.assertEqual(events.read_text(), "started\nSIGTERM\n")
 
+    def test_a_stop_that_only_the_check_gets_ends_its_command_with_time_to_clean_up(self):
+        # As in an adopter's push gate whose own SIGTERM handler raises SystemExit.
+        events = self.base / "command events"
+        command = ("import os, signal, sys, time\n"
+                   "def note(text):\n"
+                   "    with open(os.environ['APP_EVENTS'], 'a') as stream:\n"
+                   "        stream.write(text + '\\n')\n"
+                   "def stop(number, frame):\n"
+                   "    time.sleep(1)\n"
+                   "    note('cleaned up')\n"
+                   "    sys.exit(1)\n"
+                   "signal.signal(signal.SIGTERM, stop)\n"
+                   "note('started')\n"
+                   "time.sleep(30)\n"
+                   "note('ran to its end')\n")
+        runner = ("import os, signal, sys, threading, time\n"
+                  "sys.path.insert(0, 'bin')\n"
+                  "import _checks\n"
+                  "def stop(number, frame):\n"
+                  "    raise SystemExit(143)\n"
+                  "signal.signal(signal.SIGTERM, stop)\n"
+                  "def started():\n"
+                  "    try:\n"
+                  "        with open(os.environ['APP_EVENTS']) as stream:\n"
+                  "            return stream.read() == 'started\\n'\n"
+                  "    except FileNotFoundError:\n"
+                  "        return False\n"
+                  "def terminate():\n"
+                  "    while not started():\n"
+                  "        time.sleep(0.02)\n"
+                  "    os.kill(os.getpid(), signal.SIGTERM)\n"
+                  "threading.Thread(target=terminate).start()\n"
+                  "_checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]])\n")
+        result = self.run_command(sys.executable, "-c", runner, command, check=False,
+                                  extra={"APP_EVENTS": str(events)})
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertEqual(events.read_text(), "started\ncleaned up\n")
+
     def test_fast_check_still_rejects_syntax_and_lint_errors(self):
         (self.repo / "tests").mkdir()
         for folder in (self.repo / "bin", self.repo / "tests"):
