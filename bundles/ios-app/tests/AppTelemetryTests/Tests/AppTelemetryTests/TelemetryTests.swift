@@ -8,6 +8,11 @@ import Testing
 struct TelemetryTests {
   private struct Failure: Error {}
 
+  // The running build, which apps read from their Info.plist too. Sentry reads it there itself for
+  // an event that names no build, and the test process's Info.plist is the test runner's.
+  private static let build =
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "34"
+
   private let capture = SentryEnvelopeCapture()
 
   private func start(
@@ -25,7 +30,7 @@ struct TelemetryTests {
         dsn: capture.dsn,
         bundleID: "com.example.App",
         version: "1.2",
-        build: "34",
+        build: Self.build,
         gitCommit: "0123abc",
         environment: environment,
         userID: userID,
@@ -78,13 +83,45 @@ struct TelemetryTests {
 
     #expect(telemetry.isReporting)
     let json = try #require(try await capture.items(ofType: "event").only).json
-    #expect(json["release"] as? String == "com.example.App@1.2+34")
-    #expect(json["dist"] as? String == "34")
+    #expect(json["release"] as? String == "com.example.App@1.2+\(Self.build)")
+    #expect(json["dist"] as? String == Self.build)
     #expect(json["environment"] as? String == "testflight")
     #expect(Self.tags(json)["git-commit-hash"] == "0123abc")
     #expect(json["user"] == nil)
     let integrations = (json["sdk"] as? [String: Any])?["integrations"] as? [String] ?? []
     #expect(integrations.contains("MetricKit"), "Integrations: \(integrations)")
+  }
+
+  @Test func anEventKeepsTheBuildItNamesAndAnyOtherGetsTheRunningOne() async throws {
+    defer { capture.close() }
+    _ = start()
+
+    // As an app sends a crash that MetricKit reports after an update.
+    let earlier = Event(level: .fatal)
+    earlier.releaseName = "com.example.App@1.1+30"
+    earlier.dist = "30"
+    SentrySDK.capture(event: earlier)
+    SentrySDK.capture(event: Event(level: .error))
+
+    let builds = try await capture.items(ofType: "event", count: 2)
+      .map { event in
+        let json = try event.json
+        return [json["release"] as? String, json["dist"] as? String]
+      }
+    let running = ["com.example.App@1.2+\(Self.build)", Self.build]
+    #expect(Set(builds) == [["com.example.App@1.1+30", "30"], running])
+  }
+
+  // Sentry saves the scope's build with a hang that it reports on the next launch, which can be a
+  // later build's.
+  @Test func theScopeNamesTheRunningBuildForAHangTheNextLaunchReports() {
+    defer { capture.close() }
+    _ = start()
+
+    var dist: String?
+    SentrySDK.configureScope { dist = $0.serialize()["dist"] as? String }
+
+    #expect(dist == Self.build)
   }
 
   @Test func anAppsInitialScopeAddsToTelemetrysCommitTagAndEmptyUser() async throws {
