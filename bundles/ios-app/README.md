@@ -95,8 +95,15 @@ pass and the gate's approval.
 - `bin/check-ios` runs the format check, each package's tests, a Release
   build for the Simulator, and the test plan on each destination: a
   Simulator of the newest iPhone or iPad that it creates on the newest iOS
-  runtime and deletes, or My Mac with the display awake. It fails on any warning or skipped test, and stops a
-  step past its time limit or silent for 15 minutes.
+  runtime and deletes, or My Mac with the display awake. It fails on any
+  warning or skipped test, and stops a step past its time limit or silent for
+  15 minutes. However it is stopped, short of SIGKILL, it deletes its
+  Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
+  only the first counts (`bin/_ios_stops.py`). So a stopped release sends its
+  gate a SIGTERM, as the [second Mac](#second-mac) does its check when the
+  connection drops, and each waits up to 5 minutes before a SIGKILL. One
+  Simulator took 3.5 seconds to shut down and delete on 2026-12-21, and a
+  check can have four, clones included.
 - `bin/pre-push-ios` refuses a push that changes the
   [covered files](#evidence) without a recorded pass for them, at once,
   without running the check.
@@ -206,10 +213,11 @@ mid-run.
 `tests/test_second_mac.py` adds a fake `ssh`, lane lock helper, `sudo`, and
 `launchctl` that run the host's side on this Mac, and
 `tests/test_build_slot.py` stand-in build wrappers. They cover each command,
-the slots and locks, the push gate, and the lanes: a pass and a failure
-there, two checks at once, the Simulator limit, the shared mirror, My Mac
-tests that wait for each other, each refusal, a busy host, a wait for
-whichever frees first, and a lost connection.
+the slots and locks, each way to stop a check or a release's gate, the push
+gate, and the lanes: a pass and a failure there, two checks at once, the
+Simulator limit, the shared mirror, My Mac tests that wait for each other,
+each refusal, a busy host, a wait for whichever frees first, and a lost
+connection.
 
 ## TestFlight and App Store releases
 

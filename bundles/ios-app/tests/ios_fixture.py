@@ -128,6 +128,7 @@ elif tool == "xcrun" and args[0] == "simctl":
         devices.setdefault(rest[3], []).append({"name": rest[1], "udid": udid, "state": "Shutdown",
                                                 "deviceTypeIdentifier": rest[2]})
         save(state)
+        hold("create")
         print(udid)
     elif command in ("bootstatus", "shutdown", "delete", "spawn"):
         udid = rest[1]
@@ -143,6 +144,7 @@ elif tool == "xcrun" and args[0] == "simctl":
             hold("boot")
             print("Device already booted, nothing to do.")
         elif command == "shutdown":
+            hold("shutdown")
             found[0]["state"] = "Shutdown"
         save(state)
 elif tool == "swift":

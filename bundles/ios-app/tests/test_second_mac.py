@@ -364,20 +364,23 @@ class SecondMacTests(SecondMac):
         self.assertEqual(list((self.home / ".cache/ios-app/validation-queue").iterdir()), [])
 
     def test_runs_here_when_the_connection_fails_during_the_run(self):
-        release = self.base / "release"
-        process, output = self.start(REMOTE_FAKE_HOLD_test=str(release))
+        release, shutdown = self.base / "release", self.base / "shutdown"
+        process, output = self.start(REMOTE_FAKE_HOLD_test=str(release), REMOTE_FAKE_HOLD_shutdown=str(shutdown))
         self.wait_for(f"{release}.started", "the second Mac's tests", process)
         # The connection drops: the client's ssh ends, as a lost network ends it.
         ssh = self.run_command("pgrep", "-f", "--", f"{self.tools}/ssh").stdout.split()
         self.assertTrue(ssh)
         for pid in ssh:
             os.kill(int(pid), 9)
+        # The run there stops, and gets the time to delete its Simulator.
+        self.wait_for(f"{shutdown}.started", "the second Mac's cleanup")
+        shutdown.touch()
         self.assertEqual(process.wait(timeout=60), 0, output.read_text())
         text = output.read_text()
         self.assertRegex(text, r"Running on this Mac: the (connection to the second Mac, mini, failed during its run|"
                                r"second Mac, mini, ended its run with exit status -?\d+ and no result)")
         self.assertIn("xcodebuild test", self.steps())
-        release.touch()
+        self.assertNotIn("ios-app-check", (self.base / "remote-simulators.json").read_text())
 
     def mirror_refs(self):
         listing = self.run_command("git", "for-each-ref", "--format=%(refname)", cwd=self.lanes / "mirror.git").stdout
