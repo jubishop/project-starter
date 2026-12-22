@@ -441,6 +441,18 @@ class SecondMacTests(SecondMac):
             self.assertEqual(json.loads(stdout)["folder"], str(self.lanes))
         self.assertEqual(self.mirror_refs(), set())
 
+    def test_a_lane_checks_commits_on_either_side_of_a_package_update(self):
+        versions = "ios/AppKit/Package.resolved"
+        self.write(versions, '{"pins": ["sentry-cocoa 9.30.1"]}\n')
+        before = self.commit("Track the package versions")
+        self.write(versions, '{"pins": ["sentry-cocoa 9.32.0"]}\n')
+        after = self.commit("Update sentry-cocoa")
+        for commit, scratch in ((before, False), (after, True), (after, False), (before, True)):
+            self.git("reset", "--quiet", "--hard", commit)
+            result = self.check(check=0)
+            self.assertIn("passed on the second Mac", result.stdout)
+            self.assertEqual("Building .build/xcode/DerivedData from scratch" in result.stdout, scratch)
+
     def test_makes_a_lanes_broken_checkout_again(self):
         self.check(check=1, **ENDS_SOON)
         lane = self.lanes / "lane-1"

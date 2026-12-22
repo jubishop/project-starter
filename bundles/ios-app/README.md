@@ -134,6 +134,21 @@ so a second check of the same files passed and recorded it
   the next build there removes the folder first. So a warning costs a full
   build each time until it is fixed, even when its run was killed.
 
+### Package updates in incremental builds
+
+A package update, such as sentry-cocoa's, replaces headers that the last
+build's Clang modules were built against, and they then fail to load ("has
+been modified since the module file"). So beside each folder it builds in, the
+check records a hash of the files that set the package versions, and the next
+build there removes the folder first when the hash differs or is missing
+([issue #179](https://github.com/jubishop/project-starter/issues/179)). Those
+files are each `packageTests` package's `Package.resolved` and the project's,
+when Git tracks them, and AppTelemetry's `Package.swift`. Groceries and Screenr
+track none for their projects, so AppTelemetry's exact pin alone says that a
+sync brought another sentry-cocoa. The hash covers all of them for every
+folder: a package's update rebuilds the others too, which is rare and costs
+minutes. A second Mac's lane keeps the hashes with its build output.
+
 ### Evidence
 
 Each run keeps its logs, result bundles, and `run.json` report in a folder

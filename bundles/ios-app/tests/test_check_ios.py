@@ -229,6 +229,33 @@ class CheckIOSTests(Fixture):
         process.wait()
         self.assertIn(warning, self.check(check=1, FAKE_BUILT_build=warning).stderr)
 
+    def test_builds_from_scratch_once_a_package_version_changes_and_on_the_last_output_otherwise(self):
+        resolved = "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        app_builds, package_builds = ".build/xcode/DerivedData", ".build/xcode/packages/ios-AppKit"
+        # An adopter that tracks no Package.resolved for its project gets AppTelemetry's sentry-cocoa from its manifest.
+        manifest = "Packages/AppTelemetry/Package.swift"
+        for path in ("ios/AppKit/Package.resolved", f"ios/App.xcodeproj/{resolved}"):
+            self.write(path, '{"pins": ["sentry-cocoa 9.30.1"]}\n')
+        self.commit("Track the package versions")
+        self.check(check=0)
+        for path in ("ios/AppKit/Package.resolved", f"ios/App.xcodeproj/{resolved}", manifest):
+            with self.subTest(path):
+                for builds in (app_builds, package_builds):
+                    self.write(f"{builds}/last-output", "")
+                self.assertNotIn("from scratch", self.check(check=0).stdout)
+                self.assertTrue((self.repo / app_builds / "last-output").exists())
+                self.write(path, (self.repo / path).read_text().replace("9.3", "9.4"))
+                result = self.check(check=0)
+                for builds in (app_builds, package_builds):
+                    self.assertIn(f"Building {builds} from scratch, since nothing shows that its last build used these "
+                                  "package versions.", result.stdout)
+                    self.assertFalse((self.repo / builds / "last-output").exists())
+
+    def test_starts_over_output_whose_package_versions_no_run_recorded(self):
+        # As a release before the record left it.
+        self.write(".build/xcode/DerivedData/Build/versions.json", '["sentry-cocoa 9.30.1"]')
+        self.assertIn("Building .build/xcode/DerivedData from scratch", self.check(check=0).stdout)
+
     def test_fails_on_a_package_test_warning_skip_or_empty_run_before_building(self):
         swift_testing = "Test run with 2 tests in 1 suite passed after 0.1 seconds."
         cases = {"reported 1 warning(s)": "Sources/Kit.swift:1:1: warning: unused\nExecuted 3 tests, with 0 failures",

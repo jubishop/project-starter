@@ -11,7 +11,8 @@ names in a "Check evidence: " line, and it keeps the newest RETAINED_RUNS of tho
 
 A warning fails every run until it is fixed, though a build that keeps an earlier one's output prints none of its
 warnings: the builds make Swift warnings errors, except in the remote packages whose warnings Xcode turns off, and once
-a build prints any other warning, such as the linker's, the next run builds there from scratch.
+a build prints any other warning, such as the linker's, the next run builds there from scratch. So does a run whose
+packages resolve to other versions than the last build's, whose modules then fail to load.
 
 A pass on a checkout whose covered files, those the checkedPaths setting names and the bundle's .swift-format and
 AppTelemetry Package.swift and sources, match HEAD is recorded in the clone's Git directory for those files, the
@@ -42,6 +43,7 @@ nothing for QUIET_MINUTES, or the check ends, however it ends.
 import argparse
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -142,17 +144,45 @@ def warned(builds):
     return builds.with_name(builds.name + ".warned")
 
 
-def run(label, command, log, minutes, environment=None, builds=None):
-    """Run a step with its output in log, failing when it outlasts minutes or prints nothing for QUIET_MINUTES, and
-    return its exit status.
+def package_versions(found):
+    """Identify the versions of the packages the builds use, by the content of the tracked files that set them: each
+    packageTests package's Package.resolved, the project's, and AppTelemetry's Package.swift, whose exact pin a project
+    that tracks no Package.resolved still builds with."""
+    names = [*(str(Path(package) / "Package.resolved") for package in found["packageTests"]),
+             f"{found['project']}/project.xcworkspace/xcshareddata/swiftpm/Package.resolved", app.PACKAGE_FILES[0]]
+    digest = hashlib.sha256()
+    for name in app.git("--literal-pathspecs", "ls-files", "-z", "--", *names).split("\0"):
+        path = ROOT / name
+        digest.update(f"{name}\0".encode() + (path.read_bytes() if path.is_file() else b"") + b"\0")
+    return digest.hexdigest()
 
-    A step that builds in the folder builds starts it over when an earlier build there printed a warning, however that
-    run ended, since a build that keeps its output wouldn't print the warning again."""
-    if builds and warned(builds).exists():
-        print(f"Building {builds.relative_to(ROOT)} from scratch, since a build there printed a warning.", flush=True)
+
+def prepare(builds, found):
+    """Start the folder builds over unless the next build can build on what it holds, and record the package versions
+    that build uses.
+
+    It can't once a build there printed a warning, however that run ended, since a build that keeps its output wouldn't
+    print the warning again. Nor can it when the last build used other package versions, or recorded none: its modules
+    fail to load against the headers that a package update replaces."""
+    versions, record = package_versions(found), builds.with_name(builds.name + ".packages")
+    if warned(builds).exists():
+        reason = "a build there printed a warning"
+    elif builds.exists() and (not record.exists() or record.read_text() != versions):
+        reason = "nothing shows that its last build used these package versions"
+    else:
+        reason = None
+    if reason:
+        print(f"Building {builds.relative_to(ROOT)} from scratch, since {reason}.", flush=True)
         if builds.exists():
             shutil.rmtree(builds)
-        warned(builds).unlink()
+        warned(builds).unlink(missing_ok=True)
+    builds.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(versions)
+
+
+def run(label, command, log, minutes, environment=None, builds=None):
+    """Run a step with its output in log, failing when it outlasts minutes or prints nothing for QUIET_MINUTES, and
+    return its exit status. A warning marks builds, the folder that the step builds in, for prepare()."""
     print(f"==> {label}; log: {log}", flush=True)
     expired, silent, stopping, stop_lock = threading.Event(), threading.Event(), threading.Event(), threading.Lock()
     last_line = time.monotonic()
@@ -191,7 +221,6 @@ def run(label, command, log, minutes, environment=None, builds=None):
             for line in process.stdout:
                 last_line = time.monotonic()
                 if builds and app.warning_lines(line):
-                    builds.parent.mkdir(parents=True, exist_ok=True)
                     warned(builds).touch()
                 stream.write(line)
             status = process.wait()
@@ -260,6 +289,7 @@ def package_tests(found, output, report):
     for package in found["packageTests"]:
         with phase(report, f"package tests {package}"):
             log, builds = output / f"package-{slug(package)}.log", PACKAGE_BUILDS / slug(package)
+            prepare(builds, found)
             # swift test leaves this flag out of the remote packages it builds, whose warnings it turns off.
             checked(f"Package tests in {package}", ["swift", "test", "--package-path", package, "--scratch-path",
                                                     str(builds), "-Xswiftc", "-warnings-as-errors"],
@@ -406,6 +436,7 @@ def test_destination(found, name, output, minutes, report, simulators):
             # xcodebuild shuts the Simulator down and runs the plan's parallel test targets on this many clones of it.
             # It runs any others on the Simulator itself.
             workers = ["-parallel-testing-worker-count", str(simulators)]
+        prepare(DERIVED_DATA, found)
         # Collecting diagnostics after a failed UI test can take many minutes or never finish.
         status = run(f"Tests on {name}", xcodebuild(found, "-testPlan", found["testPlan"], "-destination", destination,
                                                     *workers, "-collect-test-diagnostics", "never",
@@ -444,6 +475,7 @@ def check_here(found, args, output, report, place, there):
         package_tests(found, output, report)
         with phase(report, "release build"):
             bundle, log = output / "Release.xcresult", output / "release-build.log"
+            prepare(DERIVED_DATA, found)
             status = run("Release build", xcodebuild(found, "-configuration", "Release", "-destination",
                                                      "generic/platform=iOS Simulator", "-resultBundlePath",
                                                      str(bundle), "build"), log, BUILD_MINUTES,

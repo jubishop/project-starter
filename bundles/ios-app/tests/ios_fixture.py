@@ -40,6 +40,7 @@ FAKE = r'''
 import json, os, sys, time, uuid
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
+TELEMETRY = Path("Packages/AppTelemetry/Package.swift")
 with open(os.environ["FAKE_EVENTS"], "a") as stream:
     stream.write(json.dumps([tool, *args]) + "\n")
 
@@ -71,9 +72,15 @@ def finish(name, output):
     sys.exit(int(setting("STATUS_" + name, "0")))
 
 
-def built(folder, name):
-    # Print FAKE_BUILT_<name>, such as a linker's warning, only when nothing is built in the folder yet, as an
+def built(folder, name, packages):
+    # Fail as clang does when the folder holds modules built with other versions of the packages, which these files
+    # set. Print FAKE_BUILT_<name>, such as a linker's warning, only when nothing is built in the folder yet, as an
     # incremental build does.
+    versions, record = [path.read_text() for path in packages if path.is_file()], folder / "versions.json"
+    if record.exists() and json.loads(record.read_text()) != versions:
+        sys.exit("error: file 'SentryEvent.h' has been modified since the module file 'Sentry.pcm' was built")
+    folder.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(versions))
     made = folder / name
     if not made.exists():
         made.parent.mkdir(parents=True, exist_ok=True)
@@ -98,7 +105,8 @@ if tool == "xcodebuild":
         sys.exit(int(setting("FIRST_LAUNCH_STATUS", "0")))
     else:
         action = args[-1]
-        built(Path(option("-derivedDataPath")) / "Build", action)
+        versions = [path for path in sorted(Path.cwd().rglob("Package.resolved")) if ".build" not in path.parts]
+        built(Path(option("-derivedDataPath")) / "Build", action, [*versions, TELEMETRY])
         hold(action)
         bundle = Path(option("-resultBundlePath"))
         bundle.mkdir(parents=True)
@@ -166,7 +174,7 @@ elif tool == "swift":
     if args == ["--version"]:
         print("swift-driver version: 1.0 Apple Swift version 6.4")
     else:
-        built(Path(option("--scratch-path")), "SWIFT")
+        built(Path(option("--scratch-path")), "SWIFT", [Path(option("--package-path"), "Package.resolved"), TELEMETRY])
         finish("SWIFT", "Test Suite 'All tests' passed\nExecuted 3 tests, with 0 failures (0 unexpected)")
 elif tool == "sw_vers":
     print(setting("MACOS", "27.0"))
