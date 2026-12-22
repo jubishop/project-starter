@@ -84,9 +84,11 @@ itself, so adopter documents never become test fixtures. It covers:
   hooks outside the clone still counts as existing hooks.
 - Check modes: `bin/check-application` runs only under `--full`, only after
   the foundation checks pass, and its failures propagate, while syntax, lint,
-  and whitespace errors still fail the routine modes. Whitespace errors fail
-  them once committed, too: every commit before anything is published, and a
-  branch's commits since it left `origin`'s default branch in a clone, while
+  and whitespace errors still fail the routine modes. Ctrl-C on `--full`,
+  even twice, waits for it to clean up, and records no pass. Whitespace errors
+  fail the routine modes once committed, too: every commit before anything is
+  published, and a branch's commits since it left `origin`'s default branch in
+  a clone, while
   content already on that branch passes. A fix in the working tree passes
   before it is committed, and a clone without `origin/HEAD` checks only
   uncommitted changes. An untracked file ending in a blank line fails, outside

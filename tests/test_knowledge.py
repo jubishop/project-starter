@@ -1,11 +1,13 @@
 """Test the starter in disposable repositories; no network or models."""
 
+from contextlib import suppress
 import hashlib
 import json
 import os
 import re
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1373,6 +1375,83 @@ fcntl.flock = flock
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("checks.applicationEnvironment", result.stderr)
                 self.assertEqual(len(calls.read_text().splitlines()), 6)
+
+    def test_ctrl_c_leaves_application_checks_time_to_clean_up(self):
+        # As Python does by default, the application cleans up after SIGINT but not after SIGTERM, which would end it.
+        events = self.base / "application events"
+        application = self.repo / "bin/check-application"
+        application.write_text("#!" + sys.executable + "\nimport os, signal, time\n"
+                               "def note(text):\n"
+                               "    with open(os.environ['APP_EVENTS'], 'a') as stream:\n"
+                               "        stream.write(text + '\\n')\n"
+                               "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                               "try:\n"
+                               "    note('started')\n"
+                               "    time.sleep(60)\n"
+                               "except KeyboardInterrupt:\n"
+                               "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+                               "    note('cleaning up')\n"
+                               "    time.sleep(2)\n"
+                               "    note('cleaned up')\n")
+        application.chmod(0o755)
+        self.commit()
+
+        def wait_for(process, text):
+            deadline = time.monotonic() + HANG_GUARD
+            while text not in (events.read_text() if events.exists() else ""):
+                self.assertIsNone(process.poll(), text)
+                self.assertLess(time.monotonic(), deadline, text)
+                time.sleep(0.02)
+
+        # The check would inherit a SIGINT this suite ignores, as in a shell's background job.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        with subprocess.Popen(["bin/check", "--full"], cwd=self.repo, env=self.env | {"APP_EVENTS": str(events)},
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                              start_new_session=True) as process:
+            try:
+                # The terminal sends Ctrl-C to the whole process group, each time.
+                wait_for(process, "started")
+                os.killpg(process.pid, signal.SIGINT)
+                wait_for(process, "cleaning up")
+                os.killpg(process.pid, signal.SIGINT)
+                _, errors = process.communicate(timeout=HANG_GUARD)
+                self.assertEqual(events.read_text(), "started\ncleaning up\ncleaned up\n")
+                self.assertEqual(process.returncode, -signal.SIGINT, errors)
+                self.assertIn("Waiting for check-application to clean up.", errors)
+            finally:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+        # The application exited 0, but a stopped run is no pass.
+        self.assertFalse(list((self.repo / ".git/project-starter/check-passes").glob("*.json")))
+
+    def test_a_command_that_outlasts_its_cleanup_time_gets_a_sigterm_then_a_sigkill(self):
+        events = self.base / "command events"
+        command = ("import os, signal, time\n"
+                   "def note(text):\n"
+                   "    with open(os.environ['APP_EVENTS'], 'a') as stream:\n"
+                   "        stream.write(text + '\\n')\n"
+                   "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+                   "signal.signal(signal.SIGTERM, lambda number, frame: note('SIGTERM'))\n"
+                   "note('started')\n"
+                   "while True:\n"
+                   "    time.sleep(60)\n")
+        runner = ("import os, signal, sys, threading, time\n"
+                  "sys.path.insert(0, 'bin')\n"
+                  "import _checks\n"
+                  "_checks.CLEANUP_SECONDS = 0.5\n"
+                  "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                  "def interrupt():\n"
+                  "    while not os.path.exists(os.environ['APP_EVENTS']):\n"
+                  "        time.sleep(0.02)\n"
+                  "    os.kill(os.getpid(), signal.SIGINT)\n"
+                  "threading.Thread(target=interrupt).start()\n"
+                  "try:\n"
+                  "    _checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]])\n"
+                  "except KeyboardInterrupt:\n"
+                  "    print('interrupted')\n")
+        result = self.run_command(sys.executable, "-c", runner, command, extra={"APP_EVENTS": str(events)})
+        self.assertEqual(result.stdout, "interrupted\n")
+        self.assertEqual(events.read_text(), "started\nSIGTERM\n")
 
     def test_fast_check_still_rejects_syntax_and_lint_errors(self):
         (self.repo / "tests").mkdir()
