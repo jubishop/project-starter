@@ -98,6 +98,8 @@ class RerunTests(Reruns):
 
     def test_any_other_failure_fails_the_run_without_a_rerun(self):
         never_ended = {"nodeType": "Test Case", "nodeIdentifier": "ListTests/testNext()", "result": "unknown"}
+        again = {"nodeType": "Test Case", "nodeIdentifier": "ListTests/testList()", "result": "Failed", "children": [
+            {"nodeType": "Failure Message", "name": "XCTAssertTrue failed"}]}
         runtime_warning = {"nodeType": "Runtime Warning", "name": "Publishing changes from background threads"}
         cases = {
             "an assertion": {"failures": [STOPPED, ASSERTION]},
@@ -111,6 +113,7 @@ class RerunTests(Reruns):
             "another build error": {"failures": [UNLAUNCHED], "errors": ["Coverage data could not be read"]},
             "a build error beside a stopped test": {"failures": [STOPPED], "errors": ["Failed to launch"]},
             "a test that never ended": {"failures": [STOPPED], "nodes": [never_ended]},
+            "a stopped test's later failure, which the summary leaves out": {"failures": [STOPPED], "nodes": [again]},
             "a runtime warning": {"failures": [STOPPED], "nodes": [runtime_warning]},
             "a build warning": {"failures": [STOPPED]}}
         for case, run in cases.items():

@@ -116,6 +116,11 @@ def test_problems(summary, tests, outputs, outside=None, ran=()):
                 elif outside and node.get("result") not in ("Failed", "Skipped", "Expected Failure"):
                     # The summary counts those, but not a test that never ended, which wouldn't run again.
                     problems.append(f"{test} ended as {node.get('result')}")
+            if outside and node.get("nodeType") == "Failure Message":
+                # The summary lists only a test's first failure, and a plan can run a test more than once.
+                text = node.get("name", "")
+                if not STOPPED.fullmatch(text) and not UNLAUNCHED.match(text):
+                    problems.append(f"{test} failed: {text}")
             if node.get("nodeType") == "Runtime Warning":
                 problems.append(f"runtime warning in {test}: {node.get('name', '')}")
             for value in node.values():

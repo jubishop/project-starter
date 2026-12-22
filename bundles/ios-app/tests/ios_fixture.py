@@ -138,8 +138,11 @@ def results(name, only):
     failed = {failure.get("testIdentifierURL") or failure["targetName"] for failure in failures}
     cases = [test if "/" in test else test + "/ListTests/testList" for test in only]
     urls = ["test://com.apple.xcode/App/" + test for test in cases if test.split("/")[0] not in failed]
-    tests = [{"nodeType": "Test Case", "nodeIdentifierURL": url, "result": "Failed" if url in failed else "Passed"}
-             for url in urls if url not in run.get("unrun", [])]
+    tests = [{"nodeType": "Test Case", "nodeIdentifierURL": url, "result": "Passed"}
+             for url in urls if url not in failed and url not in run.get("unrun", [])]
+    tests += [{"nodeType": "Test Case", "nodeIdentifier": failure.get("testIdentifierString", failure.get("testName")),
+               "nodeIdentifierURL": failure.get("testIdentifierURL", ""), "result": "Failed",
+               "children": [{"nodeType": "Failure Message", "name": failure["failureText"]}]} for failure in failures]
     errors = run.get("errors", []) + [text for failure in failures if "testIdentifierURL" not in failure for text in (
         "Simulator device failed to launch", failure["testName"] + " (" + failure["failureText"] + ")")]
     return ({"result": "Failed" if failures else "Passed", "passedTests": passed, "skippedTests": 0,
