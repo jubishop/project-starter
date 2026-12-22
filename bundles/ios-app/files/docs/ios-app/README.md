@@ -99,6 +99,10 @@ A warning fails `bin/check-ios` until it is fixed, whatever the project's
 settings: its builds make Swift warnings errors, except in the remote
 packages whose warnings Xcode turns off.
 
+A script of your own that builds in one of the check's folders, such as
+`.build/xcode/packages/server`, first calls `prepare_builds()` in
+`bin/_ios_app.py`, or the check deletes what it built.
+
 A test plan whose tests can run in parallel runs them on as many Simulators
 as `bin/check-ios` allows: its lane's limit on the second Mac, and on this one
 3, or 2 while another check holds a validation slot. The environment variables

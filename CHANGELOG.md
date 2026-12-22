@@ -24,16 +24,27 @@ that is all in the `ios-app` bundle.
   ([issue #178](https://github.com/jubishop/project-starter/issues/178)): tests
   whose runner something stopped, as quitting Device Hub, Xcode's Simulator
   app, does, and test bundles that a Simulator didn't install or launch. Any
-  other failure, or one in the rerun, fails the check. `run.json`, the recorded
-  pass, the last line, and `--reuse` name what ran again.
+  other failure, one in the rerun, or an `xcodebuild` that something interrupted
+  fails the check. `run.json`, the recorded pass, the last line, and `--reuse`
+  name what ran again.
 - `bin/check-ios` builds from scratch once a package version differs from the
   last build's, where modules built against the old headers failed to load
-  ([issue #179](https://github.com/jubishop/project-starter/issues/179)).
+  ([issue #179](https://github.com/jubishop/project-starter/issues/179)), or
+  when nothing recorded the last build's. `prepare_builds()` in
+  `bin/_ios_app.py` does both, for an adopter's own script that builds in one of
+  the check's folders too.
 
 ### Manual follow-up
 
 Take [4.27.2's follow-up](#4272--2026-12-22) with this release's: Groceries and
 PodHaven change their `bin/check-application` to handle every kind of stop.
+
+Groceries' `bin/check-application` also builds its server in
+`.build/xcode/packages/server`, for `bin/check-ios` to build on. In the same
+push as the sync, have it call
+`_ios_app.prepare_builds(SERVER_BUILD, _ios_app.settings("project", "packageTests"))`
+before that build, in place of its own start over after a warning, which that
+covers. Without it, the first check in each new worktree builds the server twice.
 
 For an adopter that enables `ios-app`, Groceries, PodHaven, and Screenr once
 its adoption lands: the sync changes
@@ -62,7 +73,9 @@ new tests failed.
 On this Mac, with Xcode 27.3 and iOS 27.0, a small app's checks made a template
 and ran on its clones. A SIGTERM while a template settled, and one during a
 clone, left neither a half-made template nor a running Simulator. A check whose
-clone was shut down during a UI test ran that test again and passed.
+clone was shut down during a UI test ran that test again and passed. An
+interrupted `xcodebuild` exited with 73, and its result bundle left out the tests
+that never ran.
 
 ## 4.27.2 — 2026-12-22
 

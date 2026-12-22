@@ -16,11 +16,12 @@ warnings: the builds make Swift warnings errors, except in the remote packages w
 a build prints any other warning, such as the linker's, the next run builds there from scratch. So does a run whose
 packages resolve to other versions than the last build's, whose modules then fail to load.
 
-When a test run's every failure came from outside its tests, the check names what failed so and runs only that once
-more, and passes if it passes: each test whose runner SIGTERM or SIGKILL ended, as when something shuts its Simulator
-down, one at a time on the check's own Simulator once that has booted; and each test bundle whose runner a Simulator
-didn't install or launch, whole, with any such tests, on as many Simulators as before. A bundle that fails to launch
-again runs a last time on the check's own Simulator. The report and the recorded pass list what ran again.
+When xcodebuild finished a test run whose every failure came from outside its tests, the check names what failed so and
+runs only that once more, and passes if it passes: each test whose runner SIGTERM or SIGKILL ended, as when something
+shuts its Simulator down, one at a time on the check's own Simulator once that has booted; and each test bundle whose
+runner a Simulator didn't install or launch, whole, with any such tests, on as many Simulators as before. A bundle that
+fails to launch again runs a last time on the check's own Simulator. The report and the recorded pass list what ran
+again.
 
 A pass on a checkout whose covered files, those the checkedPaths setting names and the bundle's .swift-format and
 AppTelemetry Package.swift and sources, match HEAD is recorded in the clone's Git directory for those files, the
@@ -52,7 +53,6 @@ import argparse
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 import functools
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -95,6 +95,9 @@ BOOT_MINUTES = 10
 REMOTE_POLL_SECONDS = float(os.environ.get("IOS_APP_CHECK_REMOTE_POLL_SECONDS", 30))
 LANE_POLL_SECONDS = 1
 MY_MAC_DESTINATION = "platform=macOS,name=My Mac"
+# xcodebuild's exit status once its build or tests failed. One that is interrupted ends with another, such as 73, and
+# its result bundle says nothing of the tests that never ran.
+FAILED = 65
 # Runs the tests on the check's own Simulator, those of targets that the test plan runs in parallel too.
 ONE_AT_A_TIME = ("-parallel-testing-enabled", "NO")
 # The second Mac runs its check from the commit, so the check's own files must match HEAD too.
@@ -113,50 +116,9 @@ class CheckFailure(Exception):
     pass
 
 
-def warned(builds):
-    """Name the file that marks a folder of builds as one whose build printed a warning."""
-    return builds.with_name(builds.name + ".warned")
-
-
-def package_versions(found):
-    """Identify the versions of the packages the builds use, by the content of the tracked files that set them: each
-    packageTests package's Package.resolved, the project's, and AppTelemetry's Package.swift, whose exact pin a project
-    that tracks no Package.resolved still builds with."""
-    names = [*(str(Path(package) / "Package.resolved") for package in found["packageTests"]),
-             f"{found['project']}/project.xcworkspace/xcshareddata/swiftpm/Package.resolved", app.PACKAGE_FILES[0]]
-    digest = hashlib.sha256()
-    for name in app.git("--literal-pathspecs", "ls-files", "-z", "--", *names).split("\0"):
-        path = ROOT / name
-        digest.update(f"{name}\0".encode() + (path.read_bytes() if path.is_file() else b"") + b"\0")
-    return digest.hexdigest()
-
-
-def prepare(builds, found):
-    """Start the folder builds over unless the next build can build on what it holds, and record the package versions
-    that build uses.
-
-    It can't once a build there printed a warning, however that run ended, since a build that keeps its output wouldn't
-    print the warning again. Nor can it when the last build used other package versions, or recorded none: its modules
-    fail to load against the headers that a package update replaces."""
-    versions, record = package_versions(found), builds.with_name(builds.name + ".packages")
-    if warned(builds).exists():
-        reason = "a build there printed a warning"
-    elif builds.exists() and (not record.exists() or record.read_text() != versions):
-        reason = "nothing shows that its last build used these package versions"
-    else:
-        reason = None
-    if reason:
-        print(f"Building {builds.relative_to(ROOT)} from scratch, since {reason}.", flush=True)
-        if builds.exists():
-            shutil.rmtree(builds)
-        warned(builds).unlink(missing_ok=True)
-    builds.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text(versions)
-
-
 def run(label, command, log, minutes, environment=None, builds=None):
     """Run a step with its output in log, failing when it outlasts minutes or prints nothing for QUIET_MINUTES, and
-    return its exit status. A warning marks builds, the folder that the step builds in, for prepare()."""
+    return its exit status. A warning marks builds, the folder the step builds in, for app.prepare_builds()."""
     print(f"==> {label}; log: {log}", flush=True)
     expired, silent, stopping, stop_lock = threading.Event(), threading.Event(), threading.Event(), threading.Lock()
     last_line = time.monotonic()
@@ -195,7 +157,7 @@ def run(label, command, log, minutes, environment=None, builds=None):
             for line in process.stdout:
                 last_line = time.monotonic()
                 if builds and app.warning_lines(line):
-                    warned(builds).touch()
+                    app.warned(builds).touch()
                 stream.write(line)
             status = process.wait()
         except BaseException:
@@ -267,7 +229,7 @@ def package_tests(found, output, report):
     for package in found["packageTests"]:
         with phase(report, f"package tests {package}"):
             log, builds = output / f"package-{slug(package)}.log", PACKAGE_BUILDS / slug(package)
-            prepare(builds, found)
+            app.prepare_builds(builds, found)
             # swift test leaves this flag out of the remote packages it builds, whose warnings it turns off.
             checked(f"Package tests in {package}", ["swift", "test", "--package-path", package, "--scratch-path",
                                                     str(builds), "-Xswiftc", "-warnings-as-errors"],
@@ -350,14 +312,15 @@ def test_destination(found, name, output, minutes, report, limit):
                          log, minutes, environment, DERIVED_DATA)
             if not bundle.is_dir():
                 raise CheckFailure(tail(log) + f"\n{label} made no result bundle (status {status}); see {log}")
-            if check_results(label, bundle, log, "--outside", str(outside),
-                             *(option for test in names for option in ("--ran", test))):
+            found_outside = check_results(label, bundle, log, "--outside", str(outside),
+                                          *(option for test in names for option in ("--ran", test)))
+            if found_outside and status == FAILED:
                 return json.loads(outside.read_text())
-            if status:
+            if found_outside or status:
                 raise CheckFailure(tail(log) + f"\n{label} failed with status {status}; see {log}")
             return None
 
-        prepare(DERIVED_DATA, found)
+        app.prepare_builds(DERIVED_DATA, found)
         failures = run_tests("Tests", workers)
         if failures:
             rerun(name, failures, report, run_tests, workers, start_simulator)
@@ -389,7 +352,7 @@ def check_here(found, args, output, report, place, there):
         package_tests(found, output, report)
         with phase(report, "release build"):
             bundle, log = output / "Release.xcresult", output / "release-build.log"
-            prepare(DERIVED_DATA, found)
+            app.prepare_builds(DERIVED_DATA, found)
             status = run("Release build", xcodebuild(found, "-configuration", "Release", "-destination",
                                                      "generic/platform=iOS Simulator", "-resultBundlePath",
                                                      str(bundle), "build"), log, BUILD_MINUTES,

@@ -252,6 +252,15 @@ class CheckIOSTests(Fixture):
                                   "package versions.", result.stdout)
                     self.assertFalse((self.repo / builds / "last-output").exists())
 
+    def test_builds_on_what_the_adopter_s_own_script_built_in_a_folder_it_prepared(self):
+        # As Groceries' bin/check-application builds its server just before it starts bin/check-ios.
+        builds = ".build/xcode/packages/ios-AppKit"
+        self.run_command("python3", "-c", "import sys; sys.path.insert(0, 'bin'); import _ios_app as app; "
+                         f"app.prepare_builds(app.ROOT / '{builds}', app.settings('project', 'packageTests'))")
+        self.write(f"{builds}/last-output", "")
+        self.assertNotIn("from scratch", self.check(check=0).stdout)
+        self.assertTrue((self.repo / builds / "last-output").exists())
+
     def test_starts_over_output_whose_package_versions_no_run_recorded(self):
         # As a release before the record left it.
         self.write(".build/xcode/DerivedData/Build/versions.json", '["sentry-cocoa 9.30.1"]')

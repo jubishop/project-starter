@@ -152,6 +152,12 @@ sync brought another sentry-cocoa. The hash covers all of them for every
 folder: a package's update rebuilds the others too, which is rare and costs
 minutes. A second Mac's lane keeps the hashes with its build output.
 
+`prepare_builds()` in `bin/_ios_app.py` does this. An adopter's own script that
+builds in one of these folders must call it first too, or the next check removes
+what the script built, since no record covers it. Groceries'
+`bin/check-application` is one: it builds its server in `packages/server` just
+before `bin/check-ios` tests it there.
+
 ### Simulator templates
 
 A new Simulator sets itself up for minutes once it boots, and that load falls
@@ -231,9 +237,13 @@ Any other problem beside them fails the run as before, such as an assertion, a
 warning, a skipped test, a runtime diagnostic, another build error, or a failure
 the summary counts but doesn't list. So does any other failure of a rerun, or a
 rerun that doesn't run each test it was given, so an app that can't install
-still fails. `run.json` and the recorded pass list what ran again, and the
-check's last line and `--reuse` name it. On My Mac, which has no Simulator of
-the check's own, a rerun is like the first run and there is no last one.
+still fails. So does an `xcodebuild` that something interrupted, which only its
+exit status tells: one interrupted on 2026-12-22 exited with 73, not the 65 of
+failed tests, and its result bundle said nothing of the tests that never ran.
+
+`run.json` and the recorded pass list what ran again, and the check's last line
+and `--reuse` name it. On My Mac, which has no Simulator of the check's own, a
+rerun is like the first run and there is no last one.
 
 ### Evidence
 

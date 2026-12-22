@@ -121,6 +121,14 @@ class RerunTests(Reruns):
                 self.assertEqual(len(self.ran_tests()), 1)
         self.assertEqual(self.records(), [])
 
+    def test_a_run_that_xcodebuild_did_not_finish_fails_without_a_rerun(self):
+        # On December 22, 2026, an interrupted xcodebuild exited with 73, and its result bundle counted 2 of 6 tests and
+        # said nothing of the 4 that never ran.
+        result = self.check_with(1, Tests={"failures": [STOPPED]}, env={"FAKE_STATUS_test": "73"})
+        self.assertIn("Tests on iPhone failed with status 73; see", result.stderr)
+        self.assertEqual(len(self.ran_tests()), 1)
+        self.assertEqual(self.records(), [])
+
     def test_a_failed_rerun_fails_the_check(self):
         stopped, unlaunched = {"failures": [STOPPED]}, {"failures": [UNLAUNCHED]}
         cases = {

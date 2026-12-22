@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -119,6 +120,48 @@ def environment():
 def git(*args, env=None, root=ROOT):
     return subprocess.run(["git", *args], cwd=root, env=env or environment(), check=True, capture_output=True,
                           text=True).stdout
+
+
+def warned(builds):
+    """Name the file that marks a folder of builds as one whose build printed a warning."""
+    return builds.with_name(builds.name + ".warned")
+
+
+def package_versions(found):
+    """Identify the versions of the packages the builds use, by the content of the tracked files that set them: each
+    packageTests package's Package.resolved, the project's, and AppTelemetry's Package.swift, whose exact pin a project
+    that tracks no Package.resolved still builds with."""
+    names = [*(str(Path(package) / "Package.resolved") for package in found["packageTests"]),
+             f"{found['project']}/project.xcworkspace/xcshareddata/swiftpm/Package.resolved", PACKAGE_FILES[0]]
+    digest = hashlib.sha256()
+    for name in git("--literal-pathspecs", "ls-files", "-z", "--", *names).split("\0"):
+        path = ROOT / name
+        digest.update(f"{name}\0".encode() + (path.read_bytes() if path.is_file() else b"") + b"\0")
+    return digest.hexdigest()
+
+
+def prepare_builds(builds, found):
+    """Start the folder builds over unless the next build can build on what it holds, and record the package versions
+    that build uses. bin/check-ios calls this before each build. A script of the adopter's own that builds in one of the
+    check's folders must too, or the check deletes what it built.
+
+    It can't once a build there printed a warning, however that run ended, since a build that keeps its output wouldn't
+    print the warning again. Nor can it when the last build used other package versions, or recorded none: its modules
+    fail to load against the headers that a package update replaces."""
+    versions, record = package_versions(found), builds.with_name(builds.name + ".packages")
+    if warned(builds).exists():
+        reason = "a build there printed a warning"
+    elif builds.exists() and (not record.exists() or record.read_text() != versions):
+        reason = "nothing shows that its last build used these package versions"
+    else:
+        reason = None
+    if reason:
+        print(f"Building {builds.relative_to(ROOT)} from scratch, since {reason}.", flush=True)
+        if builds.exists():
+            shutil.rmtree(builds)
+        warned(builds).unlink(missing_ok=True)
+    builds.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(versions)
 
 
 def run_text(*command):
