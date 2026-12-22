@@ -76,8 +76,8 @@ command's docstring gives its options. The
 [design record](../../docs/template-design.md#ios-app-swift-checks-and-second-mac-lane--2026-12-16)
 gives the choices, such as what the bundle took from each app.
 `bundle.json` lists `.swift-format` and the scripts whose rules decide a
-pass, `bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`, and
-`bin/_ios_app.py`, as
+pass, `bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`,
+`bin/_ios_app.py`, and `bin/_ios_simulators.py`, as
 [checked files](../../docs/releases.md#checked-files-in-bundles), so a sync
 that changes one runs the adopter's checks rather than taking the sync-only
 path. [A check test](tests/test_check_ios.py) changes each checked file and
@@ -97,8 +97,9 @@ pass and the gate's approval.
   [from outside its tests](#reruns-of-failures-from-outside-the-tests) apart.
 - `bin/check-ios` runs the format check, each package's tests, a Release
   build for the Simulator, and the test plan on each destination: a
-  Simulator of the newest iPhone or iPad that it creates on the newest iOS
-  runtime and deletes, or My Mac with the display awake. It fails on any
+  Simulator of the newest iPhone or iPad on the newest iOS runtime, which it
+  [clones from a template](#simulator-templates) and deletes, or My Mac with
+  the display awake. It fails on any
   warning, [every time](#warnings-in-incremental-builds), or skipped test,
   and stops a step past its time limit or silent for 15 minutes. However it
   is stopped, short of SIGKILL, it deletes its
@@ -150,6 +151,53 @@ track none for their projects, so AppTelemetry's exact pin alone says that a
 sync brought another sentry-cocoa. The hash covers all of them for every
 folder: a package's update rebuilds the others too, which is rare and costs
 minutes. A second Mac's lane keeps the hashes with its build output.
+
+### Simulator templates
+
+A new Simulator sets itself up for minutes once it boots, and that load falls
+on everything else the Mac runs. So `bin/check-ios` clones each check's
+Simulator from a template that booted once and settled, and boots the clone
+only when tests run on it
+([issue #177](https://github.com/jubishop/project-starter/issues/177)).
+`bin/_ios_simulators.py` holds the rules, most of them from Screenr's own
+check:
+
+- **What a template is:** a shut-down Simulator of the default device set,
+  named for its device type, runtime, Xcode, and template version, such as
+  `ios-app-template iPhone 18 Pro, iOS 27.0 (24A434), Xcode 27.3 Build version
+  27C47, v1`. It carries the mark that its keyboard has shown its introduction
+  to sliding across the letters, which would otherwise cover it once, and never
+  a test or an app.
+- **When a check makes one:** when none of that name is shut down, or
+  `simctl` can't clone it. That adds about two minutes to the first check
+  after an Xcode or runtime update, 90 seconds of them to settle, twice what
+  Screenr measured. The check first deletes the templates of other runtimes
+  and Xcodes and of older versions, but keeps newer versions', so checkouts
+  on either side of a new version don't take turns making theirs
+  ([Screenr #891](https://github.com/jubishop/screenr/issues/891)). Raise
+  `TEMPLATE_VERSION` when a template is made differently.
+- **Checks at once:** `simulator-template.lock`, beside the
+  [slots](#slots-and-locks) in `~/.cache/ios-app/`, is exclusive to make or
+  delete a template and shared to clone one. A template has another name until
+  it is whole, so no check clones a half-made one, and a check that is stopped
+  or fails while making one deletes it. After a SIGKILL, the next check does.
+  The lock isn't part of the slots, so `cpu-load` needs nothing for it.
+- **When the clone boots:** `xcodebuild` clones the check's Simulator for the
+  targets that the test plan runs in parallel, and shuts it down first if it is
+  booted, so with only such targets the check leaves it shut down. It boots it
+  when a target isn't marked `parallelizable`, when the
+  [Simulator limit](#slots-and-locks) is 1, since `xcodebuild` then makes no
+  clone, or when it can't read the scheme's test plan.
+
+On 2026-12-22, on an M5 Pro busy with other sessions' work, a small app's
+checks on two or three clones used 438 and 212 core-seconds in their
+Simulators, against 973 and 630 with 4.27.1, whose own Simulator took 300 and
+198 of those. The tests' phase took 97 and 87 seconds, against 132 for the one
+that also built on earlier output. Making the template took two minutes and
+493 core-seconds.
+
+A Simulator kept booted between checks would cost less still, but would carry
+one check's apps, Keychain, and permissions into the next.
 
 ### Reruns of failures from outside the tests
 
@@ -233,10 +281,9 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
   a validation slot as its tests on a Simulator start. In a lane, the lane's
   limit replaces both. `bin/check-ios` passes the limit to `xcodebuild` as
   `-parallel-testing-worker-count`. A target that the test plan runs in
-  parallel uses exactly that many clones, for which `xcodebuild` first shuts
-  the check's own Simulator down, and any other target runs on that Simulator
-  alone. Without the limit, Xcode 27.3 made five clones for eight test classes
-  on an M5 Pro.
+  parallel uses exactly that many clones of the check's own Simulator, or with
+  a limit of 1, that Simulator itself, as any other target does. Without the
+  limit, Xcode 27.3 made five clones for eight test classes on an M5 Pro.
   - **Why these numbers:** they are the second Mac's. On the primary Mac,
     Screenr's accessibility audits timed out with five or more whole checks at
     once and passed with three (2026-10-14), and its Simulator tests took 17
@@ -257,7 +304,7 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
   - **Why the whole check holds it:** Screenr's own check does, and Groceries'
     `bin/check-application` instead pauses a step's limit while the wrapper
     says it waits. Pausing would let the check wait again before each step,
-    such as with its Simulator booted or the My Mac test lock held, and depends
+    such as with its Simulator cloned or the My Mac test lock held, and depends
     on the wrapper's wording
     ([issue #158](https://github.com/jubishop/project-starter/issues/158)).
 - **My Mac test lock:** one My Mac test run at a time on each Mac, the second

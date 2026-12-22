@@ -32,7 +32,8 @@ PACKAGE_FILES = ("Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/S
 # .swift-format. They aren't covered files: a pass depends on their content, as on the Xcode version, so a sync that
 # changes one makes the next check run again, while the push gate compares only files_key, which leaves them out, so
 # it lets that sync's commit through.
-CHECK_SCRIPTS = ("bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py")
+CHECK_SCRIPTS = ("bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py",
+                 "bin/_ios_simulators.py")
 MANIFEST = ".project-starter.json"
 DESTINATIONS = {
     "iPhone": "an iPhone Simulator the check creates and deletes",

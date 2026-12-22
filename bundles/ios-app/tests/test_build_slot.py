@@ -149,7 +149,8 @@ class BuildSlotTests(BuildSlots):
 
     def test_holds_the_slot_between_its_steps_until_it_ends_even_when_killed(self):
         release = self.base / "release"
-        process, output = self.start(FAKE_HOLD_boot=str(release))
+        # With one Simulator, the check boots its own.
+        process, output = self.start(FAKE_HOLD_boot=str(release), IOS_APP_SIMULATORS_ALONE="1")
         self.wait_for(f"{release}.started", "the Simulator's boot", process)
         with self.assertRaises(BlockingIOError):
             self.take()
@@ -239,7 +240,7 @@ class BuildSlotTests(BuildSlots):
         lock = self.take()
         release = self.base / "release"
         check, output = self.start(IOS_APP_CHECK_LEND_SECONDS="0", IOS_APP_VALIDATION_SLOTS="1",
-                                   FAKE_HOLD_boot=str(release))
+                                   IOS_APP_SIMULATORS_ALONE="1", FAKE_HOLD_boot=str(release))
         self.wait_for_text(output, "Gave back validation slot 1", check)
         # A run in line for the slot that has yet to look again since it came free.
         with (self.home / ".cache/ios-app/validation-queue/1.lock").open("w") as ticket:

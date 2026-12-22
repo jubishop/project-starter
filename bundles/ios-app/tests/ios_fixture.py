@@ -3,7 +3,7 @@
 Each fake tool appends its name and arguments, as JSON, to the file FAKE_EVENTS names, then acts as the variables
 below say. xcodebuild writes into the result bundle it names the build results, test summary, test tree, and test
 output that xcrun xcresulttool later reads back, and simctl keeps its Simulators in the JSON file FAKE_SIMULATORS
-names.
+names, which starts with a template for a check to clone.
 """
 
 from contextlib import suppress
@@ -25,19 +25,48 @@ XCODE = "Xcode 27.0\nBuild version 27A266a"
 # simctl lists a runtime's device types newest first, so iPhone 11 comes after iPhone 18 Pro.
 RUNTIMES = {"runtimes": [
     {"platform": "iOS", "isAvailable": True, "version": "26.4", "name": "iOS 26.4", "identifier": "runtime-26-4",
+     "buildversion": "23E244",
      "supportedDeviceTypes": [{"name": "iPhone 17", "productFamily": "iPhone", "identifier": "iphone-17"}]},
     {"platform": "iOS", "isAvailable": True, "version": "27.0", "name": "iOS 27.0", "identifier": "runtime-27-0",
+     "buildversion": "24A434",
      "supportedDeviceTypes": [{"name": "iPhone 18 Pro", "productFamily": "iPhone", "identifier": "iphone-18-pro"},
                               {"name": "iPad Pro", "productFamily": "iPad", "identifier": "ipad-pro"},
                               {"name": "iPhone 18", "productFamily": "iPhone", "identifier": "iphone-18"},
                               {"name": "iPhone 11", "productFamily": "iPhone", "identifier": "iphone-11"}]},
     {"platform": "iOS", "isAvailable": False, "version": "28.0", "name": "iOS 28.0", "identifier": "runtime-28-0",
      "supportedDeviceTypes": []}]}
-APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n", "ios/App/App.swift": "struct App {}\n",
-             "ios/AppKit/Package.swift": "// package\n", "ios/AppKit/Sources/AppKit/Kit.swift": "struct Kit {}\n",
+TOOLS_NAMED = "iOS 27.0 (24A434), Xcode 27.0 Build version 27A266a"
+TEMPLATE = {"name": f"ios-app-template iPhone 18 Pro, {TOOLS_NAMED}, v1", "udid": "TEMPLATE", "state": "Shutdown",
+            "deviceTypeIdentifier": "iphone-18-pro"}
+SCHEME = """<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion = "2700" version = "1.7">
+   <TestAction buildConfiguration = "Debug">
+      <TestPlans>
+         <TestPlanReference reference = "container:App.xctestplan" default = "YES"></TestPlanReference>
+         <TestPlanReference reference = "container:Plans/Slow.xctestplan"></TestPlanReference>
+      </TestPlans>
+   </TestAction>
+</Scheme>
+"""
+
+
+def test_plan(*targets):
+    """Return a test plan of these targets, each its settings beyond its name."""
+    return json.dumps({"configurations": [], "defaultOptions": {}, "version": 1, "testTargets": [
+        {**target, "target": {"containerPath": "container:App.xcodeproj", "identifier": str(number), "name": name}}
+        for number, (name, target) in enumerate(targets)]}, indent=2) + "\n"
+
+
+APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n",
+             "ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme": SCHEME,
+             "ios/App.xctestplan": test_plan(("AppTests", {"parallelizable": True}),
+                                             ("AppUITests", {"parallelizable": True})),
+             "ios/App/App.swift": "struct App {}\n", "ios/AppKit/Package.swift": "// package\n",
+             "ios/AppKit/Sources/AppKit/Kit.swift": "struct Kit {}\n",
              "ios/README.md": "# App\n", "README.md": "# Fixture\n"}
 FAKE = r'''
-import json, os, sys, time, uuid
+import fcntl, json, os, sys, time, uuid
+from contextlib import contextmanager
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 TELEMETRY = Path("Packages/AppTelemetry/Package.swift")
@@ -89,13 +118,15 @@ def built(folder, name, packages):
             print(setting("BUILT_" + name), flush=True)
 
 
+@contextmanager
 def simulators():
+    # The Simulators by device set and runtime, which the block may change while no other fake tool does.
     path = Path(setting("SIMULATORS"))
-    return json.loads(path.read_text()) if path.is_file() else {"default": {}}
-
-
-def save(state):
-    Path(setting("SIMULATORS")).write_text(json.dumps(state))
+    with open(str(path) + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = json.loads(path.read_text() if path.is_file() else setting("FIRST_SIMULATORS"))
+        yield state
+        path.write_text(json.dumps(state))
 
 
 def results(name, only):
@@ -161,40 +192,48 @@ elif tool == "xcrun" and args[0] == "simctl":
     device_set = "default"
     if rest[0] == "--set":
         device_set, rest = rest[1], rest[2:]
-    state = simulators()
-    if device_set not in state:
-        print("Provided set path does not exist", file=sys.stderr)
-        sys.exit(1)
-    devices = state[device_set]
     command = rest[0]
-    if command == "list" and rest[-1] == "runtimes":
-        print(setting("RUNTIMES"))
-    elif command == "list":
-        print(json.dumps({"devices": devices}))
-    elif command == "create":
-        udid = str(uuid.uuid4()).upper()
-        devices.setdefault(rest[3], []).append({"name": rest[1], "udid": udid, "state": "Shutdown",
-                                                "deviceTypeIdentifier": rest[2]})
-        save(state)
-        hold("create")
-        print(udid)
-    elif command in ("bootstatus", "shutdown", "delete", "spawn"):
-        udid = rest[1]
-        found = [device for listed in devices.values() for device in listed if device["udid"] == udid]
-        if not found:
+    if setting("STATUS_" + command):
+        sys.exit(int(setting("STATUS_" + command)))
+    if command == "shutdown":
+        hold(command)
+    with simulators() as state:
+        if device_set not in state:
+            print("Provided set path does not exist", file=sys.stderr)
+            sys.exit(1)
+        devices, output = state[device_set], ""
+        udid = rest[1] if len(rest) > 1 else None
+        found = [(listed, device) for listed in devices.values() for device in listed if device["udid"] == udid]
+        if command == "list":
+            output = setting("RUNTIMES") if rest[-1] == "runtimes" else json.dumps({"devices": devices})
+        elif command == "create":
+            output = str(uuid.uuid4()).upper()
+            devices.setdefault(rest[3], []).append({"name": rest[1], "udid": output, "state": "Shutdown",
+                                                    "deviceTypeIdentifier": rest[2]})
+        elif not found:
             print("Invalid device: " + udid, file=sys.stderr)
             sys.exit(1)
-        if command == "delete":
-            for listed in devices.values():
-                listed[:] = [device for device in listed if device["udid"] != udid]
-        elif command == "bootstatus":
-            found[0]["state"] = "Booted"
-            hold("boot")
-            print("Device already booted, nothing to do.")
-        elif command == "shutdown":
-            hold("shutdown")
-            found[0]["state"] = "Shutdown"
-        save(state)
+        else:
+            (listed, device), = found
+            if command == "delete":
+                listed.remove(device)
+            elif command == "bootstatus":
+                device["state"], output = "Booted", "Device already booted, nothing to do."
+            elif command == "spawn":
+                device["defaults"] = rest[3:]
+            elif command == "shutdown":
+                device["state"] = "Shutdown"
+            elif command == "rename":
+                device["name"] = rest[2]
+            elif command == "clone":
+                if device["state"] != "Shutdown" or "damaged" in device:
+                    print("Unable to clone a device in current state: " + device["state"], file=sys.stderr)
+                    sys.exit(149)
+                output = str(uuid.uuid4()).upper()
+                listed.append({**device, "name": rest[2], "udid": output})
+    if command != "shutdown":
+        hold({"bootstatus": "boot"}.get(command, command))
+    print(output)
 elif tool == "swift":
     if args == ["--version"]:
         print("swift-driver version: 1.0 Apple Swift version 6.4")
@@ -250,6 +289,8 @@ class Fixture(unittest.TestCase):
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(gitconfig), PYTHONDONTWRITEBYTECODE="1",
                         FAKE_EVENTS=str(self.events_file), FAKE_RUNTIMES=json.dumps(RUNTIMES),
                         FAKE_SIMULATORS=str(self.base / "simulators.json"),
+                        FAKE_FIRST_SIMULATORS=json.dumps({"default": {"runtime-27-0": [TEMPLATE]}}),
+                        IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="0",
                         IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2")
         self.git("init", "--quiet")
         self.sync("--init", "--bundle", "ios-app")
@@ -330,6 +371,17 @@ class Fixture(unittest.TestCase):
     def simulators(self):
         path = self.base / "simulators.json"
         return json.loads(path.read_text()) if path.exists() else {}
+
+    def set_simulators(self, *devices, runtime="runtime-27-0", testing=None):
+        """Give the Mac these Simulators, each by its name, UDID, and state, or whole, and clones in the testing set."""
+        state = {"default": {runtime: list(devices)}}
+        (self.base / "simulators.json").write_text(json.dumps({**state, **({"testing": testing} if testing else {})}))
+
+    def left(self):
+        """Name each Simulator there is, a template among them only when it isn't shut down."""
+        return [device["name"] for listed in self.simulators().values() for devices in listed.values()
+                for device in devices if not device["name"].startswith("ios-app-template ")
+                or device["state"] != "Shutdown"]
 
     def wait_for(self, path, what, process=None, seconds=30):
         deadline = time.monotonic() + seconds

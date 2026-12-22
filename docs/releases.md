@@ -120,9 +120,10 @@ reuse an earlier pass. In the `ios-app` bundle, `bin/check-ios` applies
 `.swift-format`'s rules, which can fail the adopter's Swift files, and a pass
 covers that file as it covers the app's, so `bin/pre-push-ios` refuses to
 push a change to it without a new pass. The bundle's check scripts,
-`bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`, and
-`bin/_ios_app.py`, decide which warnings, skipped tests, and diagnostics fail
-an unchanged app, and a pass records their content as it records the Xcode
+`bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`,
+`bin/_ios_app.py`, and `bin/_ios_simulators.py`, decide which warnings,
+skipped tests, and diagnostics fail an unchanged app and where its tests run,
+and a pass records their content as it records the Xcode
 version, so `bin/check-ios --reuse` runs the check again after one changes,
 while the push gate, which compares only the app's files, `.swift-format`,
 and the check's settings, lets the change through. A file whose change would

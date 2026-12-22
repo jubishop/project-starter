@@ -1590,9 +1590,14 @@ and an adopter's wiring; these choices shaped them:
   be a second limit.
 - Each app's phases that only it needs, such as PodHaven's timing phases,
   macro pin check, Sentry probe builds, argument coverage, and signing
-  renewal, and Screenr's settled Simulator templates, reruns of failures from
-  outside the tests, Simulator relay, and shared package cache, stay in that
-  app. Its migration,
+  renewal, and Screenr's Simulator relay and shared package cache, stay in that
+  app. Screenr's settled Simulator templates and its reruns of failures from
+  outside the tests moved here on 2026-12-22, since each check's start loads
+  the Mac that every app's checks share, and what stops a test there can stop
+  any app's
+  ([issue #177](https://github.com/jubishop/project-starter/issues/177),
+  [issue #178](https://github.com/jubishop/project-starter/issues/178)). Its
+  migration,
   [jubishop/podhaven#1264](https://github.com/jubishop/podhaven/issues/1264)
   or [jubishop/screenr#897](https://github.com/jubishop/screenr/issues/897),
   keeps them through its own `bin/check-application` or moves one here as a
@@ -1855,7 +1860,8 @@ decided from that evidence on 2026-12-17:
   would depend on someone noticing, and narrowing the definition alone would
   leave the earlier pass approving release builds until an unrelated app
   change. `bin/_ios_app.py` joins them, since its warning patterns decide
-  which build-log lines fail. The push gate still compares only the app's
+  which build-log lines fail, and `bin/_ios_simulators.py`, which decides where
+  the tests run. The push gate still compares only the app's
   files, `.swift-format`, and the check's settings, so a sync that changes
   only the scripts passes it, and the adopter's `bin/check --full` runs the
   check again.

@@ -16,7 +16,7 @@ import subprocess
 import time
 import unittest
 
-from ios_fixture import Fixture, SETTINGS, write_tool
+from ios_fixture import Fixture, SETTINGS, TEMPLATE, write_tool
 
 HOST = "mini"
 SIMULATOR, MY_MAC = "platform=iOS Simulator", "platform=macOS"
@@ -321,6 +321,14 @@ class SecondMacTests(SecondMac):
                       f"outside the tests: {test}. Evidence:", result.stdout)
         (record,) = self.records()
         self.assertEqual([list(rerun["failures"]) for rerun in record["reruns"]], [[test]])
+
+    def test_a_check_there_makes_the_template_it_clones_and_keeps_it(self):
+        there = self.base / "remote-simulators.json"
+        there.write_text(json.dumps({"default": {}}))
+        self.check(check=0)
+        ((made,),) = json.loads(there.read_text())["default"].values()
+        self.assertEqual((made["name"], made["state"]), (TEMPLATE["name"], "Shutdown"))
+        self.assertFalse((self.base / "simulators.json").exists())
 
     def test_runs_here_when_the_second_mac_cannot_run_the_check(self):
         cases = {

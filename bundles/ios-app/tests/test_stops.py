@@ -38,9 +38,8 @@ class Stops(Fixture):
         self.assert_no_simulators(output.read_text())
 
     def assert_no_simulators(self, output):
-        self.assertIn("simctl create", self.steps())
-        left = [device for listed in self.simulators().values() for devices in listed.values() for device in devices]
-        self.assertEqual(left, [], output)
+        self.assertIn("simctl clone", self.steps())
+        self.assertEqual(self.left(), [], output)
 
 
 class CheckStops(Stops):
@@ -85,8 +84,8 @@ class CheckStops(Stops):
         release.touch()
         self.assert_stopped(process, output)
 
-    def test_a_stop_while_simctl_creates_the_simulator_deletes_it(self):
-        process, output, release = self.start_held("create")
+    def test_a_stop_while_simctl_clones_the_simulator_deletes_it(self):
+        process, output, release = self.start_held("clone")
         process.terminate()
         time.sleep(0.2)
         release.touch()

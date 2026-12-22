@@ -7,7 +7,7 @@ import os
 import shutil
 import unittest
 
-from ios_fixture import RUNTIMES, Fixture
+from ios_fixture import RUNTIMES, TEMPLATE, Fixture
 
 CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus",
                "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
@@ -22,8 +22,8 @@ class CheckIOSTests(Fixture):
         steps = self.steps()
         self.assertEqual(steps[:7], CHECK_STEPS)
         self.assertEqual([step for step in steps if step.startswith(("simctl", "xcodebuild test"))],
-                         ["simctl list", "simctl list", "simctl list", "simctl create", "simctl bootstatus",
-                          "simctl spawn", "xcodebuild test", "simctl list", "simctl shutdown", "simctl delete"])
+                         ["simctl list", "simctl list", "simctl list", "simctl list", "simctl clone", "xcodebuild test",
+                          "simctl list", "simctl shutdown", "simctl delete"])
         (run,) = self.runs()
         lint = self.events("xcrun")[0]
         self.assertEqual(lint[1:7], ["swift-format", "lint", "--strict", "--parallel", "--configuration",
@@ -43,16 +43,17 @@ class CheckIOSTests(Fixture):
                                      "IOS_APP_ERRORS_WHEN_SILENCED_NO=YES", "IOS_APP_ERRORS_WHEN_SILENCED_YES=NO",
                                      "-configuration", "Release", "-destination", "generic/platform=iOS Simulator",
                                      "-resultBundlePath", str(run / "Release.xcresult"), "build"])
-        (created,) = [event for event in self.events("xcrun") if event[1:3] == ["simctl", "create"]]
-        self.assertRegex(created[3], r"ios-app-check-app-\d+$")
-        self.assertEqual(created[4:], ["iphone-18-pro", "runtime-27-0"])
-        udid = next(event for event in self.events("xcrun") if event[1:3] == ["simctl", "bootstatus"])[3]
+        (cloned,) = [event for event in self.events("xcrun") if event[1:3] == ["simctl", "clone"]]
+        self.assertEqual(cloned[3], TEMPLATE["udid"])
+        self.assertRegex(cloned[4], r"ios-app-check-app-\d+$")
+        udid = next(event for event in self.events("xcrun") if event[1:3] == ["simctl", "delete"])[3]
+        self.assertNotEqual(udid, TEMPLATE["udid"])
         self.assertEqual(test[test.index("-testPlan"):], ["-testPlan", "App", "-destination",
                                                           f"platform=iOS Simulator,id={udid}",
                                                           "-parallel-testing-worker-count", "3",
                                                           "-collect-test-diagnostics", "never", "-resultBundlePath",
                                                           str(run / "Tests-iPhone.xcresult"), "test"])
-        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        self.assertEqual(self.left(), [])
         report = json.loads((run / "run.json").read_text())
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["revision"], self.git("rev-parse", "HEAD"))
@@ -202,7 +203,7 @@ class CheckIOSTests(Fixture):
         warning = "/tmp/App.swift:3:7: warning: initialization of 'x' was never used"
         result = self.check(check=1, FAKE_OUTPUT_test=f"Command line invocation:\n{warning}\n** TEST SUCCEEDED **")
         self.assertIn(f"build log: {warning}", result.stderr)
-        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        self.assertEqual(self.left(), [])
         self.assertEqual(self.records(), [])
         self.assertEqual(json.loads((self.runs()[0] / "run.json").read_text())["result"], "failed")
 
@@ -290,7 +291,7 @@ class CheckIOSTests(Fixture):
         # loaded Mac can't trip it: --test-timeout limits only the tests, and the format check is the first step.
         result = self.check("--test-timeout", "0.02", check=1, FAKE_HOLD_test=str(self.base / "never-tests"))
         self.assertIn("Tests on iPhone: stopped after 0.02 minutes without finishing", result.stderr)
-        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        self.assertEqual(self.left(), [])
         result = self.check(check=1, FAKE_HOLD_LINT=str(self.base / "never-lint"), IOS_APP_CHECK_QUIET_MINUTES="0.02")
         self.assertIn("Swift format check: stopped after 0.02 minutes without output", result.stderr)
         # Every stop ends the step's processes the same way; a terminated check shows it once the step has started.
@@ -300,20 +301,19 @@ class CheckIOSTests(Fixture):
         self.assertEqual(process.wait(timeout=60), 130, output.read_text())
         with self.assertRaises(ProcessLookupError):
             os.kill(int((self.base / "terminated.started").read_text()), 0)
-        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        self.assertEqual(self.left(), [])
 
     def test_deletes_the_simulators_of_checks_that_ended_and_keeps_those_of_running_ones(self):
         ended, running = "ios-app-check-other-999999", f"ios-app-check-other-{os.getpid()}"
-        (self.base / "simulators.json").write_text(json.dumps({
-            "default": {"runtime-27-0": [{"name": ended, "udid": "ENDED", "state": "Booted"},
-                                         {"name": running, "udid": "RUNNING", "state": "Booted"},
-                                         {"name": "Someone's iPhone", "udid": "OTHER", "state": "Shutdown"}]},
-            "testing": {"runtime-27-0": [{"name": f"Clone 1 of {ended}", "udid": "CLONE", "state": "Booted"}]}}))
+        self.set_simulators(TEMPLATE, {"name": ended, "udid": "ENDED", "state": "Booted"},
+                            {"name": running, "udid": "RUNNING", "state": "Booted"},
+                            {"name": "Someone's iPhone", "udid": "OTHER", "state": "Shutdown"},
+                            testing={"runtime-27-0": [{"name": f"Clone 1 of {ended}", "udid": "CLONE",
+                                                       "state": "Booted"}]})
         result = self.check(check=0)
         self.assertIn(f"Deleted Simulator {ended} (ENDED)", result.stdout)
         self.assertIn(f"Deleted Simulator Clone 1 of {ended} (CLONE)", result.stdout)
-        self.assertEqual([device["udid"] for device in self.simulators()["default"]["runtime-27-0"]],
-                         ["RUNNING", "OTHER"])
+        self.assertEqual(self.left(), [running, "Someone's iPhone"])
 
     def test_fails_without_an_ios_runtime(self):
         runtimes = {"runtimes": [runtime for runtime in RUNTIMES["runtimes"] if not runtime["isAvailable"]]}
@@ -430,7 +430,7 @@ class MyMacTests(Fixture):
         self.assertEqual(test[test.index("-destination") + 1], "platform=macOS,name=My Mac")
         (caffeinate,) = self.events("caffeinate")
         self.assertEqual(caffeinate[1:4], ["-d", "-u", "-w"])
-        self.assertNotIn("simctl create", self.steps())
+        self.assertNotIn("simctl clone", self.steps())
         self.assertNotIn("swift", self.steps())
         (record,) = self.records()
         self.assertRegex(record["toolchain"],

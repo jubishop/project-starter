@@ -64,7 +64,7 @@ class RerunTests(Reruns):
         self.assertEqual(json.loads((self.runs()[0] / "run.json").read_text())["reruns"], reruns)
         self.assertEqual(self.records()[0]["reruns"], reruns)
         self.assertIn(ran_again, self.check("--reuse", check=0).stdout)
-        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        self.assertEqual(self.left(), [])
 
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
         # The clone that was shut down first failed to launch the app again, and then ran its other tests.
@@ -140,7 +140,7 @@ class RerunTests(Reruns):
                 self.assertEqual(len(self.ran_tests()), count)
                 self.assertEqual(json.loads((self.runs()[-1] / "run.json").read_text())["result"], "failed")
         self.assertEqual(self.records(), [])
-        self.assertEqual(self.simulators()["default"]["runtime-27-0"], [])
+        self.assertEqual(self.left(), [])
 
 
 class MyMacRerunTests(Reruns):
@@ -149,7 +149,7 @@ class MyMacRerunTests(Reruns):
     def test_reruns_on_my_mac_as_before_and_only_once(self):
         self.check_with(0, Tests={"failures": [KILLED, UNLAUNCHED]})
         self.assertEqual(self.ran_tests()[1:], [("test-without-building", [], ["AppUITests", KILLED_NAME])])
-        self.assertNotIn("simctl create", self.steps())
+        self.assertNotIn("simctl clone", self.steps())
         result = self.check_with(1, Tests={"failures": [UNLAUNCHED]}, Rerun={"failures": [UNLAUNCHED]})
         self.assertIn("Rerun on My Mac failed from outside the tests too: AppUITests", result.stderr)
         self.assertEqual(len(self.ran_tests()), 2)
