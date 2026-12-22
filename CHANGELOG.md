@@ -3,6 +3,60 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.26.0 — 2026-12-21
+
+### Synced
+
+- In the `ios-app` bundle, `bin/check-ios` limits its Simulators on the
+  primary Mac too
+  ([issue #159](https://github.com/jubishop/project-starter/issues/159)). A
+  test plan whose tests can run in parallel uses three at once, or two when
+  another check holds a validation slot as the tests start. Before,
+  `xcodebuild` picked the number, and Xcode 27.3 picked five for a small app.
+  The environment variables `IOS_APP_SIMULATORS_ALONE` and
+  `IOS_APP_SIMULATORS_BESIDE_ANOTHER` change the two numbers, and a check in a
+  second Mac's lane keeps its lane's limit. The limit covers a check that
+  runs with `--here` on the second Mac outside a lane, such as a nightly test
+  run.
+- On a Mac where `xcodebuild` and `swift` on `PATH` are links to a
+  `build-slots` wrapper, which limits builds Mac-wide, `bin/check-ios` takes
+  one build slot after its format check and holds it to the end
+  ([issue #158](https://github.com/jubishop/project-starter/issues/158)).
+  Before, each step took its own and its time limit counted the wait, so a
+  check could stop a step that hadn't started building. The wrapper's wait
+  now shows in the check's output, and when the wrapper gives up, the check
+  fails saying it got no build slot. A step that hangs once it starts is
+  still stopped, and a Mac without such wrappers works as before.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, which only Groceries does: the sync
+changes `bin/check-ios`, a
+[checked file](docs/releases.md#checked-files-in-bundles), so commit it
+without `[skip ci]`, with the deploy-skip trailers, and run
+`bin/check --full`, which runs the iOS checks again.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Of the synced files,
+only the bundle's changed, and Groceries has no file of its own that imports
+or names a managed module, so no adopter's imports or script tests can
+change.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.56.1, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4. On 4.25.0's bundle, the new tests
+failed: a check stopped its package tests as past their time limit while they
+only waited for a build slot, and it asked for no Simulator limit.
+
+With the primary Mac's own `build-slots` wrapper, in a private slot folder,
+the fixture's check outwaited a step's limit, held one slot from its first
+build to its end, and passed. When the wrapper gave up, the check failed, and
+stopping a waiting check with SIGTERM or SIGKILL ended the wait too.
+
 ## 4.25.0 — 2026-12-21
 
 ### Synced
