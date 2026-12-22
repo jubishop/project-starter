@@ -442,11 +442,17 @@ with (Path(os.environ['FIXTURE_STATE']) / 'calls.jsonl').open('a') as log:
 if os.environ.get('PUBLIC_DOWN'):
     sys.exit(22)
 path = '/' + sys.argv[-1].split('/', 3)[3]
+redirects = Path(os.environ['FIXTURE_STATE']) / 'public-redirects.json'
+redirected = redirects.exists() and path in json.loads(redirects.read_text())
 for name in ('public-pages.json', 'pages.json'):
     pages = Path(os.environ['FIXTURE_STATE']) / name
-    if '--output' not in sys.argv and pages.exists() and path in (listed := json.loads(pages.read_text())):
+    if '--output' in sys.argv or redirected:
+        break
+    if pages.exists() and path in (listed := json.loads(pages.read_text())):
         print(listed[path])
         break
+if '--write-out' in sys.argv:
+    print(308 if redirected else 200, end='')
 '''
 
 

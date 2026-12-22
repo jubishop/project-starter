@@ -307,6 +307,12 @@ class OptionTests(Fixture):
             _, result = app.release_and_deploy('Change the app', check=False)
             self.assertIn(f'DEPLOY FAILED: Public health check failed: https://{SERVICE}.example.com/privacy contains '
                           "'__cf_email__'.", result.stderr)
+        with self.subTest('and so does one that it redirects, whose empty body lacks any text that a check excludes'):
+            self.write_pages('public-redirects.json', ['/privacy'])
+            checks = [{'path': '/privacy', 'excludes': '__cf_email__'}]
+            result = self.release_kit(app, app.configure(caddy=False, **{**OPTIONS, 'healthChecks': checks}))
+            self.assertIn(f'DEPLOY FAILED: Public health check failed: https://{SERVICE}.example.com/privacy answered '
+                          '308.', result.stderr)
 
     def test_a_rollback_requires_the_pages_that_the_previous_release_had_right(self):
         app, first = self.deployed_app()
