@@ -96,6 +96,28 @@ class DeployTests(Fixture):
         self.assertIn('Environment=NODE_ENV=production', migration)
         self.assertIn(['node', 'scripts/migrate.js'], self.calls('node'))
 
+    def test_an_operators_release_command_takes_a_query_string(self):
+        self.deployed('node')
+
+        def run(*words):
+            self.clear_calls()
+            return subprocess.run([sys.executable, '-I', str(self.host / f'usr/local/lib/{SERVICE}-deploy/'
+                                                             'run-release-script'), f'/opt/{SERVICE}/current', *words],
+                                  capture_output=True, text=True)
+
+        words = ['scripts/read.js', '/search?tab=for-you&past=20', '?a=1&&b=2']
+        result = run(*words)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (call,) = self.calls('systemd-run')
+        self.assertEqual(call[call.index('--') + 1:], ['/opt/node/current/bin/node', *words])
+        for refused in ('', 'a b', 'a\tb', 'a\nb', "a'b", 'a"b', '$HOME', '${HOME}', '%n', 'a\\b', 'a;b', 'a|b', '`a`',
+                        'a>b', 'a*'):
+            with self.subTest(word=refused):
+                result = run('scripts/read.js', '/search?tab=for-you', refused)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('The command must list plain words', result.stderr)
+                self.assertEqual(self.calls('systemd-run'), [])
+
     def test_failed_releases_leave_the_active_release(self):
         app, first = self.deployed()
 
@@ -280,6 +302,17 @@ class DeployTests(Fixture):
                         'listens on, from 1024 to 65535', 'runtime must be static or node'):
             self.assertIn(problem, result.stderr)
         self.assertEqual(self.calls('ssh'), [])
+
+    def test_the_settings_commands_take_no_query_string(self):
+        app = self.app('node')
+        for word in ('/search?tab=for-you', 'a&b'):
+            with self.subTest(word=word):
+                app.configure(units={'web': {'command': ['server.js', word], 'memoryMax': '128M', 'cpuQuota': '50%'}},
+                              activation=[['scripts/migrate.js', word]])
+                result = app.install_kit(check=False)
+                for command in ('units.web.command', 'activation[0]'):
+                    self.assertIn(f'{command} must list plain words', result.stderr)
+                self.assertEqual(self.calls('ssh'), [])
 
 
 class ReceiverTests(Fixture):
