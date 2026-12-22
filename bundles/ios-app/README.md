@@ -106,10 +106,10 @@ pass and the gate's approval.
   drops, and waits up to 5 minutes before a SIGKILL. One Simulator took 3.5
   seconds to shut down and delete on 2026-12-21, and a check can have four,
   clones included. A stopped release sends its gate a SIGTERM too, and waits
-  up to 11 minutes: a gate of `bin/check --full` passes the stop on, and can
-  take 10 to end `bin/check-application`, which a SIGKILL to the gate first
-  would leave running
-  ([issue #174](https://github.com/jubishop/project-starter/issues/174)).
+  up to 6 minutes before a SIGKILL. A gate of `bin/check --full` passes the
+  stop on and gives `bin/check-application` 5, so it ends that first, which a
+  SIGKILL would leave running. After Ctrl-C, which reaches the gate itself,
+  the release waits as long before it sends the SIGTERM.
 - `bin/pre-push-ios` refuses a push that changes the
   [covered files](#evidence) without a recorded pass for them, at once,
   without running the check.

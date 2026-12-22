@@ -138,22 +138,27 @@ class ReleaseStops(Stops):
                 self.assertIn("error: stopped before the command finished.", output.read_text())
 
 
-class GateStartStops(Fixture):
-    def test_a_stop_while_a_release_starts_its_gate_ends_the_gate_too(self):
-        # The gate stops the release just before it begins, so an unstopped one would run on past the release's end.
-        gate = "import time; time.sleep(10); print('ran to its end')"
-        runner = ("import functools, os, signal, subprocess, sys\n"
+class CtrlCOnlyGate(Stops):
+    def test_ctrl_c_sends_a_release_gate_no_second_signal(self):
+        # A Python gate that handles only Ctrl-C, which reaches it from the terminal: a SIGTERM would end its cleanup.
+        started = self.base / "started"
+        gate = ("import pathlib, sys, time\n"
+                "try:\n"
+                "    pathlib.Path(sys.argv[1]).touch()\n"
+                "    time.sleep(30)\n"
+                "except KeyboardInterrupt:\n"
+                "    time.sleep(1)\n"
+                "    print('cleaned up', flush=True)\n")
+        runner = ("import os, sys\n"
                   "sys.path.insert(0, 'bin')\n"
-                  "import _ios_release as release, _ios_stops as stops\n"
-                  "stops.catch()\n"
-                  "subprocess.Popen = functools.partial(\n"
-                  "    subprocess.Popen, preexec_fn=lambda: os.kill(os.getppid(), signal.SIGTERM))\n"
-                  "try:\n"
-                  "    release.run_tool([sys.executable, '-c', sys.argv[1]], 'The gate failed', os.environ)\n"
-                  "except KeyboardInterrupt:\n"
-                  "    print('stopped')\n")
-        result = self.run_command(sys.executable, "-c", runner, gate)
-        self.assertEqual(result.stdout, "stopped\n")
+                  "import _ios_release as release\n"
+                  "release.run(lambda: release.run_tool([sys.executable, '-c', *sys.argv[1:]], 'The gate failed', "
+                  "os.environ))\n")
+        process, output = self.start_command(sys.executable, "-c", runner, gate, str(started))
+        self.wait_for(started, "the gate", process)
+        os.killpg(process.pid, signal.SIGINT)
+        self.assertEqual(process.wait(timeout=60), 130, output.read_text())
+        self.assertIn("cleaned up\n", output.read_text())
 
 
 class FullCheckReleaseStops(ReleaseStops):

@@ -24,8 +24,8 @@ from _knowledge import git, git_environment, matches
 MARKERS = ("project-starter:begin", "project-starter:end")
 # A passing application run stands for its clean tree and environment this long.
 REUSE_WINDOW = timedelta(hours=12)
-# How long a stopped command gets to clean up, as run_with_cleanup() says. A check that deletes its iOS Simulators can
-# need minutes on a loaded Mac.
+# How long a stopped command gets to clean up unless a caller says otherwise, as run_with_cleanup() describes. A check
+# that deletes its iOS Simulators can need minutes on a loaded Mac.
 CLEANUP_SECONDS = 5 * 60
 # A shebang naming a ShellCheck dialect, directly or through env, with or without flags.
 SHELL_SHEBANG = re.compile(rb"#![ \t]*(?:\S*/)?(?:env[ \t]+(?:-\S*[ \t]+)*)?(sh|bash|dash|ksh)(?=\s|$)")
@@ -730,7 +730,7 @@ def record_pass(root, tree, fingerprint):
     temporary.replace(path)
 
 
-def run_with_cleanup(command, **options):
+def run_with_cleanup(command, cleanup_seconds=CLEANUP_SECONDS, **options):
     """Run a command, failing as subprocess.run(check=True) does, but when something stops this process, stop the
     command too and give it time to clean up.
 
@@ -740,9 +740,12 @@ def run_with_cleanup(command, **options):
     ignores, as nohup makes it ignore SIGHUP, stays ignored.
 
     Ctrl-C reaches the command as well as this process, and another signal can cut a cleanup short, as SIGTERM does in
-    a Python command that handles only Ctrl-C. So the command gets CLEANUP_SECONDS before it is sent a SIGTERM, then as
+    a Python command that handles only Ctrl-C. So the command gets cleanup_seconds before it is sent a SIGTERM, then as
     long again before a SIGKILL. Any other stop may reach only this process, so the command is sent a SIGTERM at once,
-    and a SIGKILL after CLEANUP_SECONDS. So is one that a stop catches starting, which waits until it has started.
+    and a SIGKILL after cleanup_seconds. So is one that a stop catches starting, which waits until it has started.
+
+    A command that itself waits so for another, as bin/check --full does for bin/check-application, needs more
+    cleanup_seconds than it gives that one. Otherwise the SIGKILL comes before it has ended the other, which runs on.
     """
     handlers = {number: handler for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
                 if (handler := signal.getsignal(number)) not in (signal.SIG_IGN, None)}
@@ -784,7 +787,7 @@ def run_with_cleanup(command, **options):
                     print("Waiting for " + Path(command[0]).name + " to clean up.", file=sys.stderr, flush=True)
                 for end in ends:
                     try:
-                        process.wait(CLEANUP_SECONDS)
+                        process.wait(cleanup_seconds)
                         break
                     except subprocess.TimeoutExpired:
                         end()

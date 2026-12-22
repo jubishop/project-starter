@@ -1451,7 +1451,6 @@ fcntl.flock = flock
         runner = ("import os, signal, sys, threading, time\n"
                   "sys.path.insert(0, 'bin')\n"
                   "import _checks\n"
-                  "_checks.CLEANUP_SECONDS = 0.5\n"
                   "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
                   "def stop():\n"
                   "    while not os.path.exists(os.environ['APP_EVENTS']):\n"
@@ -1459,7 +1458,7 @@ fcntl.flock = flock
                   "    os.kill(os.getpid(), int(sys.argv[2]))\n"
                   "threading.Thread(target=stop).start()\n"
                   "try:\n"
-                  "    _checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]])\n"
+                  "    _checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]], 0.5)\n"
                   "except BaseException as error:\n"
                   "    print(repr(error), signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)\n")
         for number, raised in ((signal.SIGINT, "KeyboardInterrupt()"), (signal.SIGTERM, "SystemExit(143)")):
@@ -1469,6 +1468,39 @@ fcntl.flock = flock
                 self.assertEqual(result.stdout, raised + " True\n")
                 self.assertEqual(events.read_text(), "started\nSIGTERM\n")
                 events.unlink()
+
+    def test_a_gate_with_a_longer_limit_outlasts_the_check_it_runs(self):
+        # The application never ends by itself, so bin/check ends it at its own limit, shortened here, and the gate waits
+        # for that: a gate with the same limit would end bin/check first and leave the application running.
+        module = self.repo / "bin/_checks.py"
+        module.write_text(module.read_text().replace("CLEANUP_SECONDS = 5 * 60\n", "CLEANUP_SECONDS = 0.5\n"))
+        application, pid = self.repo / "bin/check-application", self.base / "application pid"
+        application.write_text("#!" + sys.executable + "\nimport os, signal, time\n"
+                               "for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):\n"
+                               "    signal.signal(number, lambda *_: None)\n"
+                               "with open(os.environ['APP_PID'] + '.new', 'w') as stream:\n"
+                               "    stream.write(str(os.getpid()))\n"
+                               "os.rename(stream.name, os.environ['APP_PID'])\n"
+                               "end = time.monotonic() + 30\n"
+                               "while time.monotonic() < end:\n"
+                               "    time.sleep(1)\n")
+        application.chmod(0o755)
+        self.commit()
+        gate = ("import sys\n"
+                "sys.path.insert(0, 'bin')\n"
+                "import _checks\n"
+                "_checks.run_with_cleanup(['bin/check', '--full'], " + str(HANG_GUARD) + ")\n")
+        with subprocess.Popen([sys.executable, "-c", gate], cwd=self.repo, env=self.env | {"APP_PID": str(pid)},
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            deadline = time.monotonic() + HANG_GUARD
+            while not pid.exists():
+                self.assertIsNone(process.poll())
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.02)
+            process.terminate()
+            self.assertEqual(process.wait(timeout=HANG_GUARD), 128 + signal.SIGTERM)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), signal.SIGKILL)
 
     def test_a_stop_while_the_command_starts_ends_it_too(self):
         # The command stops this process just before it begins, so an unstopped one would run on past the check's end. A
