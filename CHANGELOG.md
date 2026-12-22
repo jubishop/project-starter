@@ -12,7 +12,9 @@ follow-up it cannot apply. See [releases](docs/releases.md).
   sends `bin/check-application` a SIGTERM and waits up to 5 minutes for it to
   clean up. Before, it ended at once and left `bin/check-application` running
   with its slots and locks. Later stops no longer end the wait, such as the
-  SIGTERM that a release sends its gate after Ctrl-C.
+  SIGTERM that a release sends its gate after Ctrl-C. A stop that comes just as
+  `bin/check` starts `bin/check-application`, or a release its gate, ends that
+  too; even Ctrl-C could leave it running.
 - In the `ios-app` bundle, a stopped release whose gate is `bin/check --full`
   therefore stops the gate's `bin/check-ios` and lets it delete its
   Simulators. The release waits up to 11 minutes for its gate, up from 5,

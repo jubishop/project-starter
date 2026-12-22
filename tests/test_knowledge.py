@@ -1470,6 +1470,24 @@ fcntl.flock = flock
                 self.assertEqual(events.read_text(), "started\nSIGTERM\n")
                 events.unlink()
 
+    def test_a_stop_while_the_command_starts_ends_it_too(self):
+        # The command stops this process just before it begins, so an unstopped one would run on past the check's end. A
+        # Ctrl-C may be lost on it then, so it gets a SIGTERM at once either way.
+        command = "import time; time.sleep(10); print('ran to its end')"
+        runner = ("import os, signal, sys\n"
+                  "sys.path.insert(0, 'bin')\n"
+                  "import _checks\n"
+                  "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                  "try:\n"
+                  "    _checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]],\n"
+                  "                             preexec_fn=lambda: os.kill(os.getppid(), int(sys.argv[2])))\n"
+                  "except BaseException as error:\n"
+                  "    print(repr(error))\n")
+        for number, raised in ((signal.SIGINT, "KeyboardInterrupt()"), (signal.SIGTERM, "SystemExit(143)")):
+            with self.subTest(number.name):
+                result = self.run_command(sys.executable, "-c", runner, command, str(int(number)))
+                self.assertEqual(result.stdout, raised + "\n")
+
     def test_nohup_keeps_a_check_running_past_its_closed_terminal(self):
         started, release = self.base / "started", self.base / "release"
         application = self.repo / "bin/check-application"

@@ -742,20 +742,26 @@ def run_with_cleanup(command, **options):
     Ctrl-C reaches the command as well as this process, and another signal can cut a cleanup short, as SIGTERM does in
     a Python command that handles only Ctrl-C. So the command gets CLEANUP_SECONDS before it is sent a SIGTERM, then as
     long again before a SIGKILL. Any other stop may reach only this process, so the command is sent a SIGTERM at once,
-    and a SIGKILL after CLEANUP_SECONDS.
+    and a SIGKILL after CLEANUP_SECONDS. So is one that a stop catches starting, which waits until it has started.
     """
     handlers = {number: handler for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
                 if (handler := signal.getsignal(number)) not in (signal.SIG_IGN, None)}
-    stopped = None
+    # The stop's signal, whether it reached the command too, and whether the command has started.
+    stopped, reached, started = None, False, False
 
     def stop(number, frame):
-        nonlocal stopped
+        nonlocal stopped, reached
         if stopped:
             return
-        stopped = number
-        if not callable(handlers[number]):
-            raise SystemExit(128 + number)
-        handlers[number](number, frame)
+        stopped, reached = number, started and number == signal.SIGINT
+        if started:
+            act(frame)
+
+    def act(frame):
+        nonlocal stopped
+        if not callable(handlers[stopped]):
+            raise SystemExit(128 + stopped)
+        handlers[stopped](stopped, frame)
         # A handler that raised nothing stopped nothing.
         stopped = None
 
@@ -764,10 +770,13 @@ def run_with_cleanup(command, **options):
             signal.signal(number, stop)
         with subprocess.Popen(command, **options) as process:
             try:
+                started = True
+                if stopped:
+                    act(None)
                 status = process.wait()
             except BaseException:
                 ends = [process.terminate, process.kill]
-                if stopped != signal.SIGINT:
+                if not reached:
                     # Something else may have ended the wait, and no later stop may end the cleanup.
                     stopped = signal.SIGTERM
                     ends.pop(0)()

@@ -86,7 +86,8 @@ itself, so adopter documents never become test fixtures. It covers:
   the foundation checks pass, and its failures propagate, while syntax, lint,
   and whitespace errors still fail the routine modes. Ctrl-C on `--full`, or a
   SIGTERM or SIGHUP to `bin/check` alone, waits for it to clean up, whatever
-  later stops come, and records no pass. Whitespace errors fail the routine
+  later stops come, and records no pass; one that comes while it starts ends it
+  at once. Whitespace errors fail the routine
   modes once committed, too: every commit before anything is published, and a
   branch's commits since it left `origin`'s default branch in a clone, while
   content already on that branch passes. A fix in the working tree passes

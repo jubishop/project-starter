@@ -152,18 +152,23 @@ def common_dir():
 def run_tool(command, failure, env=None, output=None):
     """Run a tool with its output in the terminal or a file, failing with failure's message. A stop ends the tool with
     SIGTERM and waits for it, so a gate can clean up."""
+    process = None
     try:
-        with open(output, "w") if output else nullcontext() as stream, subprocess.Popen(
-                command, cwd=ROOT, env=env or app.environment(), stdout=stream,
-                stderr=subprocess.STDOUT if output else None) as process:
+        with open(output, "w") if output else nullcontext() as stream:
             try:
+                # A stop while the tool starts waits until there is a process to end.
+                with stops.held():
+                    process = subprocess.Popen(command, cwd=ROOT, env=env or app.environment(), stdout=stream,
+                                               stderr=subprocess.STDOUT if output else None)
                 status = process.wait()
             except BaseException:
-                process.terminate()
-                try:
-                    process.wait(TOOL_STOP_SECONDS)
-                except subprocess.TimeoutExpired:
-                    process.kill()
+                if process:
+                    process.terminate()
+                    try:
+                        process.wait(TOOL_STOP_SECONDS)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
                 raise
     except OSError as error:
         raise asc.Failure(f"{failure}: {error}") from None

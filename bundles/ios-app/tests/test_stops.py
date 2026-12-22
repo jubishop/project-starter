@@ -8,6 +8,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 import unittest
 
@@ -135,6 +136,24 @@ class ReleaseStops(Stops):
                 self.assert_no_simulators(output.read_text())
                 self.assertIn("bin/check-ios stopped before it finished.", output.read_text())
                 self.assertIn("error: stopped before the command finished.", output.read_text())
+
+
+class GateStartStops(Fixture):
+    def test_a_stop_while_a_release_starts_its_gate_ends_the_gate_too(self):
+        # The gate stops the release just before it begins, so an unstopped one would run on past the release's end.
+        gate = "import time; time.sleep(10); print('ran to its end')"
+        runner = ("import functools, os, signal, subprocess, sys\n"
+                  "sys.path.insert(0, 'bin')\n"
+                  "import _ios_release as release, _ios_stops as stops\n"
+                  "stops.catch()\n"
+                  "subprocess.Popen = functools.partial(\n"
+                  "    subprocess.Popen, preexec_fn=lambda: os.kill(os.getppid(), signal.SIGTERM))\n"
+                  "try:\n"
+                  "    release.run_tool([sys.executable, '-c', sys.argv[1]], 'The gate failed', os.environ)\n"
+                  "except KeyboardInterrupt:\n"
+                  "    print('stopped')\n")
+        result = self.run_command(sys.executable, "-c", runner, gate)
+        self.assertEqual(result.stdout, "stopped\n")
 
 
 class FullCheckReleaseStops(ReleaseStops):
