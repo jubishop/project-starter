@@ -172,11 +172,15 @@ startup; they should finish well under a second on a small repository.
 
 When Ctrl-C, a SIGTERM, or a closed terminal stops `bin/check --full`, it
 waits up to 5 minutes for `bin/check-application` to clean up, such as to
-delete a Simulator. Ctrl-C reaches both. After the others, `bin/check` sends
-`bin/check-application` a SIGTERM, which by default ends a script at once,
-with no cleanup, and leaves the command it was running. So a script that has
-something to clean up handles SIGTERM, and a shell script starts its last or
-only command with `exec`, so that the command gets the signal.
+delete a Simulator. Ctrl-C's SIGINT and a closed terminal's SIGHUP reach
+both, and after any stop but Ctrl-C, `bin/check` sends
+`bin/check-application` a SIGTERM too. By default, a SIGHUP or SIGTERM ends a
+script at once, with no cleanup, and can leave the command it was running. So
+a script that has something to clean up takes the first SIGINT, SIGTERM, or
+SIGHUP as its stop and ignores later ones, which would cut the cleanup short.
+It keeps ignoring a signal it was started with ignored, as `nohup` sets
+SIGHUP. A shell script starts its last or only command with `exec`, so that
+the command gets the signal.
 
 A project's `.shellcheckrc` configures ShellCheck, such as
 `external-sources=true` to follow the files its scripts source.

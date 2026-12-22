@@ -734,15 +734,17 @@ def run_with_cleanup(command, cleanup_seconds=CLEANUP_SECONDS, **options):
     """Run a command, failing as subprocess.run(check=True) does, but when something stops this process, stop the
     command too and give it time to clean up.
 
-    The first SIGINT, SIGTERM, or SIGHUP is the stop. Later ones are ignored, since one stop can send several: a closing
-    terminal can send two, and a release that Ctrl-C stops then sends its gate a SIGTERM. The stop raises what the
-    caller's handler for it does, or else SystemExit with a shell's status for the signal. A signal that the caller
+    The first SIGINT, SIGTERM, or SIGHUP is the stop. Later ones are ignored, since one stop can send several: a closed
+    terminal's SIGHUP reaches both a release and its gate, which the release then sends a SIGTERM. The stop raises what
+    the caller's handler for it does, or else SystemExit with a shell's status for the signal. A signal that the caller
     ignores, as nohup makes it ignore SIGHUP, stays ignored.
 
     Ctrl-C reaches the command as well as this process, and another signal can cut a cleanup short, as SIGTERM does in
     a Python command that handles only Ctrl-C. So the command gets cleanup_seconds before it is sent a SIGTERM, then as
     long again before a SIGKILL. Any other stop may reach only this process, so the command is sent a SIGTERM at once,
     and a SIGKILL after cleanup_seconds. So is one that a stop catches starting, which waits until it has started.
+    After a closed terminal, whose SIGHUP reaches both, the command therefore gets two signals, so one with something to
+    clean up takes the first as its stop and ignores later ones.
 
     A command that itself waits so for another, as bin/check --full does for bin/check-application, needs more
     cleanup_seconds than it gives that one. Otherwise the SIGKILL comes before it has ended the other, which runs on.

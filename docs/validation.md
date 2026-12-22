@@ -84,15 +84,16 @@ itself, so adopter documents never become test fixtures. It covers:
   hooks outside the clone still counts as existing hooks.
 - Check modes: `bin/check-application` runs only under `--full`, only after
   the foundation checks pass, and its failures propagate, while syntax, lint,
-  and whitespace errors still fail the routine modes. Ctrl-C on `--full`, or a
-  SIGTERM or SIGHUP to `bin/check` alone, waits for it to clean up, whatever
-  later stops come, and records no pass; one that comes while it starts ends it
-  at once. Whitespace errors fail the routine
-  modes once committed, too: every commit before anything is published, and a
-  branch's commits since it left `origin`'s default branch in a clone, while
-  content already on that branch passes. A fix in the working tree passes
-  before it is committed, and a clone without `origin/HEAD` checks only
-  uncommitted changes. An untracked file ending in a blank line fails, outside
+  and whitespace errors still fail the routine modes. Ctrl-C or a closed
+  terminal on `--full`, or a SIGTERM or SIGHUP to `bin/check` alone, waits for
+  it to clean up, whatever later stops come, and records no pass; a stop that
+  comes while it starts ends it at once. The same holds for a push gate that
+  runs `bin/check --full`. Whitespace errors fail the routine modes once
+  committed, too: every commit before anything is published, and a branch's
+  commits since it left `origin`'s default branch in a clone, while content
+  already on that branch passes. A fix in the working tree passes before it is
+  committed, and a clone without `origin/HEAD` checks only uncommitted
+  changes. An untracked file ending in a blank line fails, outside
   a sparse checkout's patterns too, and leaves the index's bytes unchanged.
   An ignored file, an embedded repository, a tracked file moved to an
   untracked name with whitespace it already had, and any untracked file

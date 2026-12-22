@@ -1376,64 +1376,103 @@ fcntl.flock = flock
                 self.assertIn("checks.applicationEnvironment", result.stderr)
                 self.assertEqual(len(calls.read_text().splitlines()), 6)
 
-    def test_a_stopped_check_waits_for_application_checks_to_clean_up(self):
-        # The application cleans up after only one signal; any other would end it, as SIGTERM does by default. Ctrl-C and
-        # a closed terminal reach the check's whole process group, and here each other signal reaches the check alone.
-        events = self.base / "application events"
-        application = self.repo / "bin/check-application"
-        application.write_text("#!" + sys.executable + "\nimport os, signal, time\n"
-                               "def note(text):\n"
-                               "    with open(os.environ['APP_EVENTS'], 'a') as stream:\n"
-                               "        stream.write(text + '\\n')\n"
-                               "def stop(number, frame):\n"
-                               "    signal.signal(number, signal.SIG_IGN)\n"
-                               "    raise KeyboardInterrupt\n"
-                               "signal.signal(getattr(signal, os.environ['APP_STOP']), stop)\n"
-                               "try:\n"
-                               "    note('started')\n"
-                               "    time.sleep(60)\n"
-                               "except KeyboardInterrupt:\n"
-                               "    note('cleaning up')\n"
-                               "    time.sleep(2)\n"
-                               "    note('cleaned up')\n")
-        application.chmod(0o755)
+    def test_every_stop_lets_each_layer_clean_up(self):
+        # Ctrl-C and a closed terminal send their signal to the whole process group; another stop may reach one process.
+        # The application notes each signal it gets, takes the first as its stop, and cleans up until it is released.
+        note = ("import os, signal, sys, time\n"
+                "def note(text):\n"
+                "    with open(os.environ['STOP_EVENTS'], 'a') as stream:\n"
+                "        stream.write(text + '\\n')\n")
+        for name, text in (
+                ("check-application", note +
+                 "stopped = False\n"
+                 "def stop(number, frame):\n"
+                 "    global stopped\n"
+                 "    note(signal.Signals(number).name)\n"
+                 "    if not stopped:\n"
+                 "        stopped = True\n"
+                 "        raise SystemExit(1)\n"
+                 "for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):\n"
+                 "    signal.signal(number, stop)\n"
+                 "end = time.monotonic() + 60\n"
+                 "try:\n"
+                 "    note('started')\n"
+                 "    time.sleep(60)\n"
+                 "finally:\n"
+                 "    note('cleaning up')\n"
+                 "    while not os.path.exists(os.environ['STOP_RELEASE']) and time.monotonic() < end:\n"
+                 "        time.sleep(0.02)\n"
+                 "    note('cleaned up')\n"),
+                ("pre-push-application", note +
+                 "sys.path.insert(0, 'bin')\n"
+                 "import _checks\n"
+                 "try:\n"
+                 "    _checks.run_with_cleanup(['bin/check', '--full'], _checks.CLEANUP_SECONDS + 60)\n"
+                 "finally:\n"
+                 "    note('gate cleaned up')\n")):
+            script = self.repo / "bin" / name
+            script.write_text("#!" + sys.executable + "\n" + text)
+            script.chmod(0o755)
         self.commit()
-
-        def wait_for(process, text):
-            deadline = time.monotonic() + HANG_GUARD
-            while text not in (events.read_text() if events.exists() else ""):
-                self.assertIsNone(process.poll(), text)
-                self.assertLess(time.monotonic(), deadline, text)
-                time.sleep(0.02)
-
-        # The check would inherit a signal this suite ignores, SIGHUP under nohup or SIGINT in a shell's background job;
-        # it starts with the default for one handled here.
+        # Each layer runs the one before it.
+        layers = {"check": ["bin/check", "--full"], "push gate": ["bin/pre-push-application"]}
+        # What the application gets from each stop. bin/check can't tell whether a SIGHUP reached it too.
+        stops = ((signal.SIGINT, os.killpg, ["SIGINT"]), (signal.SIGHUP, os.killpg, ["SIGHUP", "SIGTERM"]),
+                 (signal.SIGTERM, os.kill, ["SIGTERM"]), (signal.SIGHUP, os.kill, ["SIGTERM"]))
+        # A run would inherit a signal this suite ignores, SIGHUP under nohup or SIGINT in a shell's background job; it
+        # starts with the default for one handled here.
         for number, handler in ((signal.SIGHUP, lambda *_: None), (signal.SIGINT, signal.default_int_handler)):
             self.addCleanup(signal.signal, number, signal.signal(number, handler))
-        for sent, send, received, status in (("SIGINT", os.killpg, "SIGINT", -signal.SIGINT),
-                                             ("SIGTERM", os.kill, "SIGTERM", 128 + signal.SIGTERM),
-                                             ("SIGHUP", os.kill, "SIGTERM", 128 + signal.SIGHUP)):
-            with self.subTest(sent), subprocess.Popen(
-                    ["bin/check", "--full"], cwd=self.repo, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                    env=self.env | {"APP_EVENTS": str(events), "APP_STOP": received}, text=True,
-                    start_new_session=True) as process:
-                try:
-                    wait_for(process, "started")
-                    send(process.pid, getattr(signal, sent))
-                    wait_for(process, "cleaning up")
-                    # The same stop again, then every other that the check may get, as from a release that it gates.
-                    send(process.pid, getattr(signal, sent))
-                    for later in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
-                        os.kill(process.pid, later)
-                    _, errors = process.communicate(timeout=HANG_GUARD)
-                    self.assertEqual(events.read_text(), "started\ncleaning up\ncleaned up\n")
-                    self.assertEqual(process.returncode, status, errors)
-                    self.assertIn("Waiting for check-application to clean up.", errors)
-                finally:
-                    with suppress(ProcessLookupError):
-                        os.killpg(process.pid, signal.SIGKILL)
-                    events.unlink(missing_ok=True)
-        # The application exited 0, but a stopped run is no pass.
+
+        def end(process):
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+
+        def lines(events):
+            return events.read_text().splitlines() if events.exists() else []
+
+        def wait_for(process, events, wanted):
+            deadline = time.monotonic() + HANG_GUARD
+            while not set(wanted) <= set(lines(events)):
+                self.assertIsNone(process.poll(), lines(events))
+                self.assertLess(time.monotonic(), deadline, lines(events))
+                time.sleep(0.02)
+
+        # All at once, since each mostly waits.
+        runs = []
+        for layer, command in layers.items():
+            for number, send, received in stops:
+                name = layer + ", " + number.name + (" to its group" if send is os.killpg else " alone")
+                events, release = self.base / (name + " events"), self.base / (name + " release")
+                process = subprocess.Popen(
+                    command, cwd=self.repo, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    text=True, env=self.env | {"STOP_EVENTS": str(events), "STOP_RELEASE": str(release)},
+                    start_new_session=True)
+                self.addCleanup(end, process)
+                runs.append((name, layer, process, events, release, number, send, received))
+        for _, _, process, events, _, number, send, _ in runs:
+            wait_for(process, events, ["started"])
+            send(process.pid, number)
+        for _, _, process, events, _, _, _, received in runs:
+            wait_for(process, events, ["cleaning up", *received])
+        # Later stops change nothing: none that one process gets is passed on, and every layer ignores its own.
+        for later, send in ((signal.SIGINT, os.kill), (signal.SIGTERM, os.kill), (signal.SIGHUP, os.kill),
+                            (signal.SIGHUP, os.killpg)):
+            for _, _, process, *_ in runs:
+                send(process.pid, later)
+            time.sleep(0.2)
+        for name, layer, process, events, release, number, _, received in runs:
+            with self.subTest(name):
+                self.assertIsNone(process.poll())
+                release.touch()
+                _, errors = process.communicate(timeout=HANG_GUARD)
+                self.assertEqual([line for line in lines(events) if line.startswith("SIG")], [*received, "SIGHUP"])
+                self.assertEqual([line for line in lines(events) if not line.startswith("SIG")],
+                                 ["started", "cleaning up", "cleaned up"] + ["gate cleaned up"] * (layer != "check"))
+                self.assertEqual(process.returncode, -number if number == signal.SIGINT else 128 + number, errors)
+                self.assertIn("Waiting for check-application to clean up.", errors)
+        # A stopped run is no pass.
         self.assertFalse(list((self.repo / ".git/project-starter/check-passes").glob("*.json")))
 
     def test_a_command_that_outlasts_its_cleanup_time_is_killed(self):
@@ -1540,44 +1579,6 @@ fcntl.flock = flock
                 release.touch()
             output, _ = process.communicate(timeout=HANG_GUARD)
         self.assertEqual(process.returncode, 0, output)
-
-    def test_a_stop_that_only_the_check_gets_ends_its_command_with_time_to_clean_up(self):
-        # As in an adopter's push gate whose own SIGTERM handler raises SystemExit.
-        events = self.base / "command events"
-        command = ("import os, signal, sys, time\n"
-                   "def note(text):\n"
-                   "    with open(os.environ['APP_EVENTS'], 'a') as stream:\n"
-                   "        stream.write(text + '\\n')\n"
-                   "def stop(number, frame):\n"
-                   "    time.sleep(1)\n"
-                   "    note('cleaned up')\n"
-                   "    sys.exit(1)\n"
-                   "signal.signal(signal.SIGTERM, stop)\n"
-                   "note('started')\n"
-                   "time.sleep(30)\n"
-                   "note('ran to its end')\n")
-        runner = ("import os, signal, sys, threading, time\n"
-                  "sys.path.insert(0, 'bin')\n"
-                  "import _checks\n"
-                  "def stop(number, frame):\n"
-                  "    raise SystemExit(143)\n"
-                  "signal.signal(signal.SIGTERM, stop)\n"
-                  "def started():\n"
-                  "    try:\n"
-                  "        with open(os.environ['APP_EVENTS']) as stream:\n"
-                  "            return stream.read() == 'started\\n'\n"
-                  "    except FileNotFoundError:\n"
-                  "        return False\n"
-                  "def terminate():\n"
-                  "    while not started():\n"
-                  "        time.sleep(0.02)\n"
-                  "    os.kill(os.getpid(), signal.SIGTERM)\n"
-                  "threading.Thread(target=terminate).start()\n"
-                  "_checks.run_with_cleanup([sys.executable, '-c', sys.argv[1]])\n")
-        result = self.run_command(sys.executable, "-c", runner, command, check=False,
-                                  extra={"APP_EVENTS": str(events)})
-        self.assertEqual(result.returncode, 143, result.stderr)
-        self.assertEqual(events.read_text(), "started\ncleaned up\n")
 
     def test_fast_check_still_rejects_syntax_and_lint_errors(self):
         (self.repo / "tests").mkdir()
