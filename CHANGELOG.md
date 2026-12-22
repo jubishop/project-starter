@@ -3,6 +3,93 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.26.2 — 2026-12-22
+
+### Synced
+
+- Ctrl-C on `bin/check --full` waits for `bin/check-application` to clean up,
+  such as to delete its Simulators
+  ([issue #163](https://github.com/jubishop/project-starter/issues/163)).
+  Before, `bin/check` killed it a quarter of a second later. It now gets up to
+  5 minutes, whatever further Ctrl-Cs come, then a SIGTERM and 5 more minutes
+  before a SIGKILL.
+- In the `ios-app` bundle, a warning fails `bin/check-ios` every time until it
+  is fixed ([issue #165](https://github.com/jubishop/project-starter/issues/165)).
+  Before, a second run reused the first one's build, saw no warning, and
+  recorded a pass. Swift warnings are now errors in the check's builds and
+  package tests, except in remote packages, whose warnings Xcode turns off.
+  After any other warning, such as the linker's or an asset catalog's, the
+  next run builds from scratch and sees it again. The project needs no setting
+  for this.
+- `AppTelemetry` keeps the build an event names, such as an earlier one's in a
+  crash report sent after an update
+  ([issue #167](https://github.com/jubishop/project-starter/issues/167)).
+  Before, it put the running build's `dist` on every event. An event that
+  names none still gets the running build's, and a hang that ended the app
+  reports the build it happened in.
+- In the `vps-service` bundle, `run-release-script` takes a word with a query
+  string, such as `/search?tab=recent&past=20`
+  ([issue #168](https://github.com/jubishop/project-starter/issues/168)).
+  Only an operator's words may hold `?` and `&`; the settings' unit and
+  activation commands stay as strict as before.
+
+This repository's own Swift package tests also delete their Simulator however
+they are stopped, short of a SIGKILL
+([issue #166](https://github.com/jubishop/project-starter/issues/166)), which
+changes nothing in adopters.
+
+### Manual follow-up
+
+For an adopter that enables `vps-service`, which Groceries and Screenr do:
+the sync changes the deploy kit, a
+[production file](docs/releases.md#production-files-in-bundles), so it goes
+through the adopter's pull request with `bin/check --full`. The deployment
+that follows is refused until its kit is on the host, so right after merging,
+run `bin/install-deploy-kit root@HOST <merge revision>`, then confirm the
+deployment, or **Re-run all jobs** if it failed first. Take each app's host
+from its own current docs.
+
+For an adopter that enables `ios-app`, which only Groceries does so far, that
+pull request also changes production code in the app, `AppTelemetry`'s
+sources, and `bin/check-ios`, a
+[checked file](docs/releases.md#checked-files-in-bundles). Its
+`bin/check --full` runs the iOS checks again, and may now fail on a Swift
+warning that an earlier build had hidden: fix the warning in the same pull
+request. The `dist` fix reaches people with the next iOS release. An adopter
+still on 4.26.0 can come straight to this release, with one pull request and
+one kit installation for both, and needs nothing else from 4.26.1.
+
+PodHaven, once it enables `ios-app`, can drop the `options.dist = nil` line
+from `AppLauncher.telemetryHooks`. It keeps the test of that hook, but drops
+the test's `options.dist = AppInfo.buildNumber`, which stands in for the line
+this release removes from `AppTelemetry`. Making Swift warnings errors in its
+project is no longer needed for `bin/check-ios`, and does no harm.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Health's
+`bin/pre-push-application` imports `application_checks`, whose parameters and
+results are unchanged; Ctrl-C there now waits as above. The adopters' own
+tests that name a managed module, in artisanalsoftware.com, Health,
+home-infra, PodHaven, and Trading, passed with this release's files.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites and
+the Swift package tests on macOS 27.0.1 with Python 3.15.3, Git 2.56.1, and
+Xcode 27.3, and `bin/check-linux` passed the same suites on Ubuntu 26.04.1
+with Python 3.14.4. On 4.26.1's code, the new tests failed: a warning's
+second check passed, Ctrl-C cut a cleanup short, a closed terminal or a stop
+during the Simulator's creation left the Swift tests' Simulator behind, an
+event that named build 30 went out as the running build's, and
+`run-release-script` refused a query string.
+
+With real Xcode, a warning in the app's source, in a package's, and in an
+asset catalog each failed `bin/check-ios` twice in a row with no edits
+between. In the Simulator, a crash and a hang that one build reported after an
+update to the next kept the first build's `dist`. In a container of the
+production host's Ubuntu 24.04, systemd 255 passed `?` and `&` to a command
+unchanged, with no shell between.
+
 ## 4.26.1 — 2026-12-21
 
 ### Synced
