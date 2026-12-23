@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+
+@testable import ClipArt
+
+struct ClipArtCatalogTests {
+  @Test func readsTheCatalogAppsShip() throws {
+    let catalog = try clipArt()
+    #expect(catalog.fallback.key == "grocery-bag")
+    #expect(catalog.categories.first?.name == "Produce")
+    #expect(catalog.categories.allSatisfy { !$0.drawings.isEmpty })
+    for drawing in catalog.categories.flatMap(\.drawings) {
+      #expect(catalog.drawing(drawing.key) == drawing)
+    }
+  }
+
+  // An item has no art until one is picked, and a newer build may name a drawing this one lacks.
+  @Test(arguments: ["", "a-drawing-only-a-newer-build-has"])
+  func unknownArtShowsTheGroceryBag(key: String) throws {
+    let catalog = try clipArt()
+    #expect(catalog.drawing(key) == catalog.fallback)
+  }
+
+  @Test(arguments: [
+    ("apple", "apples"), ("Honeycrisp", "apples"), ("jalapeno", "jalapenos"),
+    ("tomat cher", "cherry-tomatoes"), ("scallion", "green-onions"),
+  ])
+  func searchFindsDrawingsByNameAndSynonym(query: String, key: String) throws {
+    let found = try clipArt().search(query).flatMap(\.drawings).map(\.key)
+    #expect(found.contains(key))
+    #expect(found.count < 40)
+  }
+
+  @Test func searchFindsAWholeCategory() throws {
+    let catalog = try clipArt()
+    let dairy = try #require(catalog.categories.first { $0.name == "Dairy and eggs" })
+    #expect(catalog.search("dairy").first { $0.key == dairy.key } == dairy)
+  }
+
+  @Test func anEmptySearchShowsEverythingAndAnUnknownOneNothing() throws {
+    let catalog = try clipArt()
+    #expect(catalog.search("  ") == catalog.categories)
+    #expect(catalog.search("screwdriver").isEmpty)
+  }
+
+  @Test(arguments: [
+    ("milk", "milk"), (" MILK ", "milk"), ("Apple", "apples"), ("jalapeno", "jalapenos"),
+    ("Lightbulb", "light-bulbs"), ("cherry tomato", "cherry-tomatoes"), ("gala", "apples"),
+  ])
+  func namesMatchWhateverTheirCaseAccentsSpacingAndPlurals(text: String, key: String) throws {
+    #expect(try clipArt().named(text)?.key == key)
+  }
+
+  @Test(arguments: ["", "...", "screwdriver", "milk crate", "grocery bag"])
+  func namesNoDrawingShowsMatchNothing(text: String) throws {
+    #expect(try clipArt().named(text) == nil)
+  }
+
+  @Test func closestRanksByTheWordsShared() throws {
+    let closest = try clipArt().closest(to: ["organic oat milk"], limit: 3).map(\.key)
+    #expect(closest.count == 3)
+    #expect(closest.first == "oat-milk")
+    #expect(try clipArt().closest(to: ["screwdriver"], limit: 3).isEmpty)
+  }
+
+  // Food, drink, and what else has an expiration date, such as medicine.
+  @Test func theExpiringSetOffersOnlyWhatExpires() throws {
+    let expiring = try clipArt().expiring
+    let keys = Set(expiring.categories.flatMap(\.drawings).map(\.key))
+    #expect(
+      keys.isSuperset(of: [
+        "apples", "milk", "frozen-pizza", "water", "vitamins", "allergy-medicine", "baby-formula",
+        "dog-food",
+      ])
+    )
+    #expect(
+      keys.isDisjoint(with: ["paper-towels", "light-bulbs", "diapers", "cat-litter", "grocery-bag"])
+    )
+    // A category left with no drawings goes too.
+    #expect(expiring.categories.allSatisfy { !$0.drawings.isEmpty })
+    #expect(!expiring.categories.contains { $0.key == "other" })
+  }
+
+  @Test func theExpiringSetSearchesAndMatchesOnlyWhatExpires() throws {
+    let catalog = try clipArt()
+    let expiring = catalog.expiring
+    for text in ["paper towels", "diapers"] {
+      #expect(catalog.named(text) != nil)
+      #expect(!catalog.search(text).isEmpty)
+      #expect(expiring.named(text) == nil)
+      #expect(expiring.search(text).isEmpty)
+    }
+    #expect(expiring.named("oat milk")?.key == "oat-milk")
+    #expect(catalog.closest(to: ["dish soap", "cat toys"], limit: 20).contains { !$0.expires })
+    #expect(expiring.closest(to: ["dish soap", "cat toys"], limit: 20).allSatisfy { $0.expires })
+  }
+
+  // An item keeps a drawing it already has, even one the set no longer offers.
+  @Test func theExpiringSetStillFindsEveryDrawingByKey() throws {
+    let catalog = try clipArt()
+    #expect(catalog.expiring.drawing("diapers") == catalog.drawing("diapers"))
+    #expect(catalog.expiring.drawing("diapers").key == "diapers")
+    #expect(catalog.expiring.drawing("a-drawing-only-a-newer-build-has") == catalog.fallback)
+    #expect(catalog.expiring.fallback == catalog.fallback)
+  }
+
+  @Test func refusesACatalogWithoutItsFallback() {
+    let json = #"{"fallback": "bag", "categories": [], "items": []}"#
+    #expect(throws: ClipArtCatalog.Failure.missingFallback("bag")) {
+      try ClipArtCatalog(json: Data(json.utf8))
+    }
+  }
+}

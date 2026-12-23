@@ -235,6 +235,11 @@ In the sync suite, the real bundle syncs the package into a fixture adopter,
 its manifest and sources as production code, and removing the bundle
 removes it.
 
+The ClipArt tests read the catalog that apps ship and use a fake model. They
+cover search, names matched whatever their case, accents, spacing, and
+plurals, each way `ArtPicker` picks a drawing, and the set limited to what
+expires, whose categories, searches, and picks hold nothing else.
+
 ## Current real-QMD commands
 
 The [QMD maintenance guide](qmd-maintenance.md) records the current runtime,

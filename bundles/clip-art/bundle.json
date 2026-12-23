@@ -1,0 +1,6 @@
+{
+  "description": "The clip art set of grocery and household items that apps share, with the ClipArt Swift package that searches it and matches items to drawings, on their own or with Apple's on-device model",
+  "production": [
+    "Packages/ClipArt/*"
+  ]
+}

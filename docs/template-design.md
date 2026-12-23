@@ -1674,6 +1674,24 @@ user's decision to extend the bundle first, 2026-12-21).
   [README](../bundles/vps-service/README.md#optional-settings-and-host-files)
   records the rest for its maintainers.
 
+### clip-art bundle — 2026-12-22
+
+The `clip-art` bundle holds the clip art set that Groceries drew and the Swift
+package that matches items to it, so Groceries and Pantry Dates draw from one
+set (the user's decision, 2026-12-22;
+[issue #192](https://github.com/jubishop/project-starter/issues/192)).
+
+- It is a bundle although each of its 399 drawings is a managed file: enabling
+  it changed neither a sync's nor `bin/check`'s time, and added 66 KB to the
+  adopter's manifest. A package in its own repository would need its own
+  checks, releases, and updater.
+- Only what an app builds from syncs, all of it but the adopter page as
+  production code. The style guide and the tools for adding a drawing stay
+  here, since an adopter can't change a managed drawing.
+- The catalog marks what expires, so an app can offer only those drawings.
+- The bundle's [README](../bundles/clip-art/README.md) records the rest for its
+  maintainers.
+
 ### ios-app release commands — 2026-12-16
 
 The `ios-app` bundle also carries the release commands PodHaven built on
