@@ -40,9 +40,10 @@ enum TelemetryPrivacy {
       guard let stacktrace else { continue }
       stacktrace.registers = stacktrace.registers.filter { addressRegisters.contains($0.key) }
       // Sentry starts a stack from the program counter and link register, a hang's too, so text in
-      // either becomes a frame's address. Code is only at an address in a loaded image, which the
-      // frame then names as its package.
-      for frame in stacktrace.frames where frame.package == nil {
+      // either becomes a frame's address. Code is only at an address in a loaded image, whose own
+      // address the frame then has. MetricKit can leave out an image's name, the app's included,
+      // so a frame without a package can still be code.
+      for frame in stacktrace.frames where (frame.imageAddress ?? noAddress) == noAddress {
         frame.instructionAddress = noAddress
       }
     }
