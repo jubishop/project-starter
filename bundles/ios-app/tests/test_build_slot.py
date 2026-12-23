@@ -15,9 +15,9 @@ from test_second_mac import ENDS_SOON, HOST, SecondMac
 # xcodebuild and swift as links to one script, as on a Mac with such wrappers, that then runs the next tool on PATH. A
 # call that builds or tests takes the one slot, a lock on FAKE_BUILD_SLOT that the tool inherits as BUILD_SLOT_FD,
 # unless it inherited it already, and records its arguments in FAKE_BUILD_SLOT.taken. It waits for a held one until it
-# is free, for up to 2 minutes, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. With FAKE_BUILD_SLOT_BROKEN, it runs the
-# tool without a slot. While the file FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may take the
-# slot.
+# is free, for up to HANG_GUARD seconds, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. With FAKE_BUILD_SLOT_BROKEN, it
+# runs the tool without a slot. While the file FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may
+# take the slot.
 WRAPPER = r'''
 import fcntl, json, os, sys, time
 name, args, path = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["FAKE_BUILD_SLOT"]
