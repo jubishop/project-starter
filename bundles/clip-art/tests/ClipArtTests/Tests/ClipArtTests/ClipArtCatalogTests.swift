@@ -56,6 +56,24 @@ struct ClipArtCatalogTests {
     #expect(try clipArt().named(text) == nil)
   }
 
+  // The longest name or synonym that ends the text wins, whatever its case and plurals.
+  @Test(arguments: [
+    ("peanut butter dog treats", "dog-treats", "dog treats"),
+    ("Lime Tortilla Chip", "tortilla-chips", "tortilla chip"),
+    ("sour cream potato chips", "potato-chips", "potato chips"),
+    ("Tomato Basil Soup", "canned-soup", "soup"),
+  ])
+  func endingFindsWhatANameEndsIn(text: String, key: String, term: String) throws {
+    let ending = try #require(try clipArt().ending(text))
+    #expect(ending.drawing.key == key)
+    #expect(ending.term == term)
+  }
+
+  @Test(arguments: ["", "milk", "milk frother", "screwdriver"])
+  func aNameThatEndsInNothingListedHasNoEnding(text: String) throws {
+    #expect(try clipArt().ending(text) == nil)
+  }
+
   @Test func closestRanksByTheWordsShared() throws {
     let closest = try clipArt().closest(to: ["organic oat milk"], limit: 3).map(\.key)
     #expect(closest.count == 3)

@@ -22,15 +22,48 @@ struct ArtPickerTests {
     #expect(model.asked == ["Acme Fizz"])
   }
 
+  // Flavors and varieties come first in a name, and what the item is comes last.
+  @Test(arguments: [
+    ("Honey nut cereal", "cereal", "cereal"), ("Blueberry scones", "scones", "scones"),
+    ("Chipotle mayo", "mayonnaise", "mayo"), ("Peach iced tea", "iced-tea", "iced tea"),
+  ])
+  func aNameEndingInAListedOneIsThatOnceTheModelAgrees(
+    name: String,
+    key: String,
+    term: String
+  ) async throws {
+    let model = FakeArtModel(products: [name: name])
+    let picks = try await ArtPicker(catalog: try clipArt(), model: model).picks(for: name)
+    #expect(picks.match?.key == key)
+    #expect(picks.closest.first?.key == key)
+    #expect(model.asked == [name, "\(name): \(term)?"])
+  }
+
+  @Test func aNameWhoseEndingMisleadsIsNoMatch() async throws {
+    let model = FakeArtModel(misleading: ["Measuring cups"])
+    let picks = try await ArtPicker(catalog: try clipArt(), model: model)
+      .picks(for: "Measuring cups")
+    #expect(picks.match == nil)
+    #expect(model.asked == ["Measuring cups", "Measuring cups: cups?", "Measuring cups"])
+  }
+
+  // An app's own model needn't judge endings.
+  @Test func aModelTrustsEndingsUnlessItSaysOtherwise() async throws {
+    let picks = try await ArtPicker(catalog: try clipArt(), model: PlainArtModel())
+      .picks(for: "Garlic naan")
+    #expect(picks.match?.key == "naan")
+  }
+
   // Otherwise it chooses among the few drawings that come closest.
   @Test func theModelChoosesAmongTheClosestDrawings() async throws {
     let model = FakeArtModel(
-      products: ["Farm milk": "fresh milk"],
-      choices: ["Farm milk": "milk"]
+      products: ["Milk from a farm": "fresh milk"],
+      choices: ["Milk from a farm": "milk"]
     )
-    let picks = try await ArtPicker(catalog: try clipArt(), model: model).picks(for: "Farm milk")
+    let picks = try await ArtPicker(catalog: try clipArt(), model: model)
+      .picks(for: "Milk from a farm")
     #expect(picks.match?.key == "milk")
-    #expect(model.asked == ["Farm milk", "Farm milk"])
+    #expect(model.asked == ["Milk from a farm", "Milk from a farm"])
   }
 
   @Test func withoutAConfidentMatchItStillOffersTheClosest() async throws {
@@ -45,7 +78,8 @@ struct ArtPickerTests {
     let expiring = try clipArt().expiring
     let model = FakeArtModel(
       products: ["Acme Rolls": "paper towels", "Acme Pops": "ice pops"],
-      choices: ["Acme Rolls": "paper-towels"]
+      choices: ["Acme Rolls": "paper-towels"],
+      misleading: ["Acme Rolls"]
     )
     let picker = ArtPicker(catalog: expiring, model: model)
     let rolls = try await picker.picks(for: "Acme Rolls")

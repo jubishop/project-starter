@@ -119,6 +119,19 @@ public struct ClipArtCatalog: Equatable, Sendable {
     return listed[words.joined()]
   }
 
+  // The drawing with the longest name or synonym that ends this longer text, regardless of case and
+  // the like, and that ending as the text has it: "tortilla chip" for "Lime tortilla chip".
+  func ending(_ text: String) -> (drawing: Drawing, term: String)? {
+    let words = Self.words(text)
+    for start in words.indices.dropFirst() {
+      let ending = words[start...]
+      if let drawing = listed[ending.map(Self.singular).joined()] {
+        return (drawing, ending.joined(separator: " "))
+      }
+    }
+    return nil
+  }
+
   // The drawings whose names or synonyms share the most words with any of these texts, best first.
   func closest(to texts: [String], limit: Int) -> [Drawing] {
     let queries = texts.map { Set(Self.singularWords($0)) }

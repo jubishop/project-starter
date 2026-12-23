@@ -10,6 +10,14 @@ public protocol ArtModel: Sendable {
   // the model won't say.
   func product(named name: String) async throws -> String?
 
+  // Whether the item is a kind of `term`, the last words of its name, which are a name or synonym of
+  // `drawing`: honey nut cereal is a kind of cereal, but measuring cups aren't plastic cups.
+  func isKind(
+    _ name: String,
+    of term: String,
+    shownBy drawing: ClipArtCatalog.Drawing
+  ) async throws -> Bool
+
   // The drawing among `candidates` that shows the item or its kind of product, or nil when none does
   // or the model won't say.
   func choice(
@@ -17,6 +25,15 @@ public protocol ArtModel: Sendable {
     product: String?,
     among candidates: [ClipArtCatalog.Drawing]
   ) async throws -> ClipArtCatalog.Drawing?
+}
+
+extension ArtModel {
+  // Trusts the name's ending, as an app's own model for tests can.
+  public func isKind(
+    _ name: String,
+    of term: String,
+    shownBy drawing: ClipArtCatalog.Drawing
+  ) async throws -> Bool { true }
 }
 
 // What the model picked for an item.
@@ -29,8 +46,9 @@ public struct ArtPicks: Equatable, Sendable {
 
 // Picks the drawing that best shows an item from its name. The whole catalog with its synonyms is
 // more than the on-device model can weigh at once, so the model first names the product in plain
-// words, which the catalog usually lists as they are. Otherwise the model chooses among the few
-// drawings whose names and synonyms come closest.
+// words, which the catalog usually lists as they are. Otherwise the item's own last words mostly say
+// what it is, after its flavor or variety, and the model only confirms it. Failing that, the model
+// chooses among the few drawings whose names and synonyms come closest.
 public struct ArtPicker: Sendable {
   static let candidateLimit = 10
   static let closestLimit = 6
@@ -55,6 +73,11 @@ public struct ArtPicker: Sendable {
     }
     var texts = [name]
     if let product { texts.append(product) }
+    if let (drawing, term) = catalog.ending(name),
+      try await model.isKind(name, of: term, shownBy: drawing)
+    {
+      return picks(drawing, closestTo: texts)
+    }
     let candidates = catalog.closest(to: texts, limit: Self.candidateLimit)
     guard !candidates.isEmpty else { return ArtPicks(match: nil, closest: []) }
     let choice = try await model.choice(for: name, product: product, among: candidates)
