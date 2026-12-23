@@ -3,6 +3,58 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.29.0 — 2026-12-22
+
+### Synced
+
+Both changes are in the `ios-app` bundle, to
+[what `bin/check-ios` runs again](bundles/ios-app/README.md#reruns-of-failures-from-outside-the-tests)
+when every failure of a test run came from outside its tests.
+
+- A UI test whose app answered a query past XCTest's 30-second limit, as a
+  starved Mac can make one, now runs once more too, and the check names it
+  ([issue #188](https://github.com/jubishop/project-starter/issues/188)). That
+  takes an app log that shows it at work on the query until it answered. A
+  deadlocked app can fail its test with the same text, so without that log, or
+  when the app never answered, answered with an error, or was silent for over 15
+  seconds, the check fails and shows the end of the app's log.
+- In a rerun, a test that fails as expected, as Swift Testing's `withKnownIssue`
+  has one do, counts as run, as it does in a first run
+  ([issue #190](https://github.com/jubishop/project-starter/issues/190)).
+  Before, the check failed though `xcodebuild` found nothing wrong.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, PodHaven, and Screenr: the sync
+changes `bin/check-ios` and `bin/check-swift-results`,
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs
+the iOS checks again, push, and confirm CI. Nothing that passed before now fails,
+so the sync can wait for the next change that needs those checks anyway. An
+adopter still on an earlier release takes the follow-up of each release between,
+with one check for them all, as Groceries does from 4.28.0.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Groceries', PodHaven's,
+and Screenr's own tests that run managed scripts passed with this release's
+files.
+
+### Verified
+
+`bin/check` passed the maintainer, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux` passed
+them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.28.1's code, the
+new tests failed.
+
+With Xcode 27.3, `bin/check-ios` passed a small app after it ran again the UI
+test whose app once answered late, and failed it, with the end of its log, when
+the app deadlocked amid a query. `bin/check-swift-results` took a rerun of only
+a test that failed as expected, and found that the app of
+[jubishop/screenr#981](https://github.com/jubishop/screenr/issues/981) had
+answered late, in that run's own result bundle.
+
 ## 4.28.1 — 2026-12-22
 
 ### Synced
