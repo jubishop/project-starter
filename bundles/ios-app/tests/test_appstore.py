@@ -90,6 +90,50 @@ class AppStore(Fixture):
                          len(self.asc.calls[calls:]))
         self.assertEqual(len(self.archives()), 1)
 
+    def test_release_submits_the_version_a_pull_request_already_set_without_a_commit(self):
+        self.give_testers_head()
+        head = self.commit("🔧 build(ios): Move the version to 2.0", {VERSION_FILE: "MARKETING_VERSION = 2.0\n"})
+        release = ("bin/appstore", "--release", "2.0")
+        # The gate fails before the upload.
+        result = self.run_command(*release, code=1, env={"FAKE_GATE_STATUS": "1"})
+        self.assertIn("The release gate, bin/release-gate --fast, failed.", result.stderr)
+        self.assertEqual(self.receipt(), {"version": "2.0", "notes": "Try the new search screen.", "commit": head,
+                                          "build": None, "status": "uploading"})
+        self.assertEqual((self.archives(), self.git("tag", "--points-at", "HEAD")), ([], ""))
+        # Repeating it uploads and tags the build, but Apple is still processing it when the wait ends.
+        result = self.run_command(*release, code=1, env={"FAKE_UPLOAD_POLLS": "1000",
+                                                         "IOS_APP_PROCESSING_TIMEOUT_SECONDS": "1",
+                                                         "IOS_APP_RELEASE_POLL_SECONDS": "0.25"})
+        self.assertIn("==> Resuming App Store 2.0, uploading", result.stdout)
+        self.assertIn("2.0 (11) did not finish processing in 1 seconds", result.stderr)
+        self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v2.0b11")
+        self.assertEqual(self.gh_state()["releases"], {"v2.0b11": "Try the new search screen."})
+        # Repeating it again submits that build.
+        self.asc.builds["build-11"]["polls"] = 0
+        result = self.run_command(*release)
+        self.assertIn("==> App Store 2.0 (11) is WAITING_FOR_REVIEW; it releases automatically after approval.",
+                      result.stdout)
+        version = self.submitted("2.0")
+        self.assertEqual((version["appVersionState"], version["build"]), ("WAITING_FOR_REVIEW", "build-11"))
+        self.assertEqual((len(self.archives()), len(self.uploads()), len(self.events("llm"))), (1, 1, 1))
+        self.assertEqual({event["head"] for event in self.events("gate")}, {head})
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.origin_git("rev-parse", "main")), (head, head))
+
+    def test_release_refuses_a_current_version_already_tagged_and_an_older_one(self):
+        self.give_testers_head()
+        self.commit("🔧 build(ios): Move the version to 2.0", {VERSION_FILE: "MARKETING_VERSION = 2.0\n"})
+        # 2 is the same version as 2.0, but the archive would say 2.0.
+        for older in ("1.1", "2"):
+            result = self.run_command("bin/appstore", "--release", older, code=1)
+            self.assertEqual(result.stderr, "error: The release version must be newer than the current version, 2.0, "
+                                            "or that version itself when no release tag has it.\n")
+        self.git("tag", "--annotate", "--message", "Faster search.", "v2.0b11")
+        result = self.run_command("bin/appstore", "--release", "2.0", code=1)
+        self.assertEqual(result.stderr, "error: App Store 2.0 was already uploaded as v2.0b11. Add --build 11 to "
+                                        "submit that build, or choose a newer version with --release.\n")
+        self.assertFalse((self.repo / ".git/ios-app-appstore-release.json").exists())
+        self.assertEqual((self.writes(), self.archives(), self.events("gate")), ([], [], []))
+
     def test_release_replaces_a_pending_version_with_an_uploaded_build(self):
         self.give_testers_head()
         older = self.asc.add_version("1.1", "WAITING_FOR_REVIEW", self.asc.add_build("1.1", 11), "Older notes")

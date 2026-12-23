@@ -2,15 +2,16 @@
 """Release the next App Store version of the iOS app for automatic release after App Review, or show its status.
 
 A release first reports the app commits that the newest build the TestFlight group has lacks, and asks whether to
-release anyway; without a terminal it stops. From a clean origin/main, it moves the version to the next minor
-version, such as 1.0.3 to 1.1, or to --release's, in a commit of the version file alone pushed straight to main once
-the release gate passes. llm drafts the public What's New text from the app changes since the live App Store build,
-which a terminal can use, edit, or decline, and --notes replaces; the app's first version takes none. It archives
-and uploads a fresh build as bin/testflight does, tagging it <tagPrefix><version>b<build> with the notes, then waits
-for processing, replaces an older App Store version still pending, and submits the version for automatic release
-after approval, without a phased release. It records its version, notes, and build in the clone's Git directory, so
-repeating the command resumes the same release, and deleting that record abandons it. --status only reads App Store
-Connect.
+release anyway; without a terminal it stops. From a clean origin/main, it moves the version to the next minor version,
+such as 1.0.3 to 1.1, or to --release's, in a commit of the version file alone pushed straight to main once the release
+gate passes. When main already has --release's version, such as 2.0 after a pull request that set it, and no release tag
+has it, it makes no commit; run bin/testflight before that pull request merges, since from 2.0 it moves on to 2.0.1. llm
+drafts the public What's New text from the app changes since the live App Store build, which a terminal can use, edit,
+or decline, and --notes replaces; the app's first version takes none. It archives and uploads a fresh build as
+bin/testflight does, tagging it <tagPrefix><version>b<build> with the notes, then waits for processing, replaces an
+older App Store version still pending, and submits the version for automatic release after approval, without a phased
+release. It records its version, notes, and build in the clone's Git directory, so repeating the command resumes the
+same release, and deleting that record abandons it. --status only reads App Store Connect.
 
 Needs ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID for the App Store Connect API key, which every request uses. A
 release that uploads also needs the sentry CLI and gh signed in, llm unless --notes is given, openssl, and Git access
@@ -48,7 +49,8 @@ def arguments():
     parser.add_argument("--status", action="store_true", help="show App Store and TestFlight status; change nothing")
     parser.add_argument("--release", metavar="VERSION",
                         help="release this version instead of the next minor one; it has zero or one dot, such as 2 "
-                             "or 2.1, and must be newer than the current version")
+                             "or 2.1, and must be newer than the current version, or that version itself when no "
+                             "release tag has it")
     parser.add_argument("--notes", metavar="TEXT", help="use TEXT as the public What's New text instead of drafting it")
     parser.add_argument("--build", metavar="NUMBER",
                         help="submit this build, already uploaded and tagged for --release's version, instead of "
@@ -177,8 +179,14 @@ def start(found, args, client, app, group, tags):
         if not any(tag.name == end for tag in tags):
             raise asc.Failure(f"No tag {end} for build {args.build}. Fetch the tags with git fetch --tags, then "
                               "retry.")
+    elif version == current:
+        tagged = [tag for tag in tags if tag.version == version]
+        if tagged:
+            raise asc.Failure(f"App Store {version} was already uploaded as {tagged[-1].name}. Add --build "
+                              f"{tagged[-1].build} to submit that build, or choose a newer version with --release.")
     elif rel.version_key(version) <= rel.version_key(current):
-        raise asc.Failure(f"The release version must be newer than the current version, {current}.")
+        raise asc.Failure(f"The release version must be newer than the current version, {current}, or that version "
+                          "itself when no release tag has it.")
     report_untested(found, tags, client, app, group, end)
     log(f"==> Checking that App Store {version} can be submitted")
     plan = asc.plan_submission(client, app, version, args.build)
@@ -195,7 +203,8 @@ def start(found, args, client, app, group, tags):
     head = rel.git("rev-parse", "HEAD")
     if args.build:
         return Receipt(version, notes, head, int(args.build), "uploaded")
-    return Receipt(version, notes, head, None, "preparing")
+    # When main already has the version, no version change is left to commit, so the release goes on to its upload.
+    return Receipt(version, notes, head, None, "uploading" if version == current else "preparing")
 
 
 def resume(found, args, receipt, head):

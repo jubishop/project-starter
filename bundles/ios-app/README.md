@@ -510,9 +510,11 @@ gives what the bundle took from PodHaven and Screenr.
   changes or lists the group's testers instead.
 - `bin/appstore` releases the next minor version, or `--release`'s, to the
   App Store for automatic release after approval, replacing an older version
-  still pending, and with `--status` only reads App Store Connect. Its
-  receipt in the clone's Git directory lets a repeat resume the release, and
-  deleting the receipt abandons it, such as after Apple rejects its build.
+  still pending, and with `--status` only reads App Store Connect. Given the
+  version `main` already has, when no release tag has it, `--release` makes no
+  commit. Its receipt in the clone's Git directory lets a repeat resume the
+  release, and deleting the receipt abandons it, such as after Apple rejects
+  its build.
 - `bin/version` prints the version, or sets it in a pushed commit.
 
 They share these rules:
