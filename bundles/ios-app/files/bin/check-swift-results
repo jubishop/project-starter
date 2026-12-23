@@ -58,9 +58,12 @@ SILENT_SECONDS = 15
 # A test runner's own output. The exported diagnostics keep each app's log beside it, with -<bundle ID> in its name.
 RUNNER_OUTPUT = "StandardOutputAndStandardError.txt"
 TEST_START = re.compile(r"Start Test at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)")
-# What an app, or XCTest within it, logged: the time, process, thread, and message. The export sometimes drops a few
-# bytes, so this can begin amid another line.
-LOGGED = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)[+-]\d{4} [^\[\n]+\[(\d+):(\d+)\] (?:\[[^\]\n]*\] )?(.*)")
+# What an app, or XCTest within it, logged: the time, process, thread, category, and message. The export sometimes drops
+# a few bytes, so this can begin amid another line.
+LOGGED = re.compile(
+    r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)[+-]\d{4} [^\[\n]+\[(\d+):(\d+)\] (?:\[([^\]\n]*)\] )?(.*)")
+# The category of XCTest's own lines. The app's and most of the system's have others, or none, as NSLog's do.
+XCTEST = "Default"
 LAST_LINES = 20
 # The build error for one launch that failed. Beside a stopped test it is no failure of its own: once a clone had been
 # shut down, xcodebuild restarted the test runner on it, and an app that failed to launch there once then ran.
@@ -132,11 +135,14 @@ def build_problems(build, log, outside=None):
 def unfinished_queries(log, lines, start, end):
     """Return what went wrong with each query that an app began to evaluate between these times and didn't answer within
     XCTest's limit, given the lines it logged, or None for one that it was at work on until it answered."""
-    main = {line[2]: line[3] for line in lines if line[4].startswith("XCTPerformOnMainRunLoop[MT]")}
+    main = {line[2]: line[3] for line in lines if line[5].startswith("XCTPerformOnMainRunLoop[MT]")}
     found, evaluating = [], {}
     ends = [*(line.start() for line in lines[1:]), len(log)]
     for line, line_end in zip(lines, ends):
-        at, (process, thread, message) = datetime.fromisoformat(line[1]), line.group(2, 3, 4)
+        at, (process, thread, category, message) = datetime.fromisoformat(line[1]), line.group(2, 3, 4, 5)
+        if category != XCTEST:
+            # An app can keep its main thread from the query while it logs work of its own.
+            continue
         for (owner, evaluator), query in evaluating.items():
             # The main thread reads the app's elements for the thread that evaluates the query. Others tell nothing.
             if owner == process and thread in (evaluator, main.get(process)):
@@ -154,7 +160,7 @@ def unfinished_queries(log, lines, start, end):
             if "(error: (null))" not in log[line.start():line_end]:
                 found.append("answered a query with an error")
             elif query["silence"] > SILENT_SECONDS:
-                found.append(f"logged nothing for {query['silence']:.0f} seconds before it answered a query")
+                found.append(f"did nothing on a query for {query['silence']:.0f} seconds before it answered")
             else:
                 found.append(None)
     return found + ["never answered a query"] * len(evaluating)
@@ -238,6 +244,10 @@ def test_problems(summary, tests, outputs, outside=None, ran=()):
     for path, text in outputs.items():
         problems += [f"{path}:{number}: {line}" for number, line in enumerate(text.splitlines(), 1)
                      if RUNTIME_DIAGNOSTIC.search(line)]
+    for name, text in outside["tests"].items() if outside else ():
+        # The app's log must excuse a late answer even if the test tree doesn't give it.
+        if LATE.fullmatch(text) and name not in unanswered:
+            unanswered[name].append(text)
     # Last, since bin/check-ios prints only the end of these.
     queries = [query_problem(name, texts, outputs) for name, texts in unanswered.items()]
     return problems + [problem for problem in queries if problem]

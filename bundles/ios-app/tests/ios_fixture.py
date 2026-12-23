@@ -132,9 +132,9 @@ def simulators():
 def results(name, only):
     # The summary, test tree, and build results of a test run, whose name its result bundle begins with, such as Tests:
     # clean, unless FAKE_FAILURES gives the run failures, as testFailures lists them, the URLs of tests that failed as
-    # expected or didn't run, how many passed, errors or warnings of the build's own, or logs, the text of each file
-    # that a UI test runner exports. A bundle that didn't launch also leaves two build errors, its failure and the error
-    # under it.
+    # expected, didn't run, or whose failure text the test tree lacks, how many passed, errors or warnings of the build's
+    # own, or logs, the text of each file that a UI test runner exports. A bundle that didn't launch also leaves two
+    # build errors, its failure and the error under it.
     run = json.loads(setting("FAILURES", "{}")).get(name, {})
     failures, passed, expected = run.get("failures", []), run.get("passed", 5), run.get("expected", [])
     failed = {failure.get("testIdentifierURL") or failure["targetName"] for failure in failures}
@@ -145,7 +145,8 @@ def results(name, only):
              for url in urls if url not in failed and url not in run.get("unrun", [])]
     tests += [{"nodeType": "Test Case", "nodeIdentifier": failure.get("testIdentifierString", failure.get("testName")),
                "nodeIdentifierURL": failure.get("testIdentifierURL", ""), "result": "Failed",
-               "children": [{"nodeType": "Failure Message", "name": failure["failureText"]}]} for failure in failures]
+               "children": [{"nodeType": "Failure Message", "name": failure["failureText"]}]
+               if failure.get("testIdentifierURL") not in run.get("silent", []) else []} for failure in failures]
     warnings = run.get("warnings", [])
     errors = run.get("errors", []) + [text for failure in failures if "testIdentifierURL" not in failure for text in (
         "Simulator device failed to launch", failure["testName"] + " (" + failure["failureText"] + ")")]

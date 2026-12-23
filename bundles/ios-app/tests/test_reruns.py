@@ -142,16 +142,22 @@ class RerunTests(Reruns):
         text, late = LATE["failureText"], app_log(8, 16, 24, reply=31.5)
         # What another thread logs doesn't show the main thread at work.
         polling = "".join(f"2026-12-22 12:04:{second}.000000-0800 App[56972:417] Polling\n" for second in range(16, 44))
+        # Nor does what the app itself logs on the main thread, which its own work can keep from the query.
+        working = "".join(f"2026-12-22 12:04:{second}.000000-0800 App[56972:295790] {text}\n" for second in range(16, 44)
+                          for text in ("[api] Request finished", "A line of NSLog"))
         begun, *rest = app_log(1, reply=31.5).splitlines(keepends=True)
         timed_out = "Error Domain=com.apple.dt.xctest.automation-support.error Code=7"
         cases = {
             "a deadlock": ("Its app answered a query with an error.", [LATE], runner_log(text),
                            app_log(1, reply=60, error=timed_out)),
             "no answer": ("Its app never answered a query.", [LATE], runner_log(text), app_log(1, 8)),
-            "a silence": ("Its app logged nothing for 16 seconds before it answered a query.", [LATE], runner_log(text),
+            "a silence": ("Its app did nothing on a query for 16 seconds before it answered.", [LATE], runner_log(text),
                           app_log(8, 24, reply=31.5)),
-            "a silent main thread": ("Its app logged nothing for 30 seconds before it answered a query.", [LATE],
+            "a silent main thread": ("Its app did nothing on a query for 30 seconds before it answered.", [LATE],
                                      runner_log(text), begun + "".join(rest[:-2]) + polling + "".join(rest[-2:])),
+            "a main thread at the app's own work": (
+                "Its app did nothing on a query for 30 seconds before it answered.", [LATE], runner_log(text),
+                begun + "".join(rest[:-2]) + working + "".join(rest[-2:])),
             "a busy main thread": ("No log shows its app at work until it answered late.", [BUSY],
                                    runner_log(BUSY["failureText"]), late),
             "an answer in time": ("No log shows its app at work until it answered late.", [LATE], runner_log(text),
@@ -172,6 +178,11 @@ class RerunTests(Reruns):
                     self.assertRegex(result.stderr, rf"The end of its log in that test, from .+/{APP_LOG}:\n")
                     last = [line for line in log.splitlines() if line.startswith("2026-")][-1]
                     self.assertIn(f"\n{last}\ncheck-swift-results:", result.stderr)
+        with self.subTest("a failure that only the summary gives"):
+            hung = {"failures": [LATE], "silent": [STOPPED["testIdentifierURL"]],
+                    "logs": {RUNNER_LOG: runner_log(text), APP_LOG: app_log(1, 8)}}
+            self.assertIn("Its app never answered a query.\n", self.check_with(1, Tests=hung).stderr)
+            self.assertEqual(len(self.ran_tests()), 1)
         self.assertEqual(self.records(), [])
 
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):

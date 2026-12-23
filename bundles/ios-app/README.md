@@ -279,9 +279,11 @@ diagnostics keep that log beside the UI test runner's own output, in
 `StandardOutputAndStandardError-<bundle ID>.txt`. `bin/check-swift-results` finds
 the failed test's time in the runner's output, then each query that the app
 began to evaluate in that time and didn't answer within 30 seconds. The app was
-only late when it answered each of them without an error, and neither the thread
-that evaluated it nor the main thread, which reads the app's elements, was silent
-for over 15 seconds before that.
+only late when it answered each of them without an error, and XCTest's work on
+it never went silent for over 15 seconds before that. Only XCTest's own lines
+count, those of the category `Default`, from the thread that evaluated the query
+or the main thread, which reads the app's elements: an app can log its own work
+while that keeps its main thread from the query.
 
 Anything else fails the check, which prints why and the last 20 lines of the
 app's log in that test: an app that never answered, or answered with an error, a
@@ -296,9 +298,12 @@ that run, all without an error, and only the one that failed its test took over
 30 seconds, 31.5. Its longest silence in any of them was 12 seconds, so a 10-second
 limit would have been too short. The small app's main thread, stuck forever before
 or during a query, made XCTest's code there answer with an error after 30 or 60
-seconds, which other threads' logging didn't hide. One case fails though its app
-was only slow: XCTest logs nothing while it takes one snapshot of a whole screen,
-so a snapshot of over 15 seconds amid a late answer looks like a hang.
+seconds, which other threads' logging didn't hide. Another small app's main thread
+spent 28 seconds on its own work, logging as it went, and then answered without
+an error, too late, so only XCTest's own lines show a hang like that. One case
+fails though its app was only slow: XCTest logs nothing while it takes one
+snapshot of a whole screen, so a snapshot of over 15 seconds amid a late answer
+looks like a hang.
 
 ### Evidence
 
