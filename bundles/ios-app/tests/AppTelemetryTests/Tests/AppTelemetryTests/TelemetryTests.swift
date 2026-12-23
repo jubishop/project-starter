@@ -70,6 +70,10 @@ struct TelemetryTests {
     ]
     exception.mechanism?.meta = MechanismContext()
     exception.mechanism?.meta?.signal = ["number": 6, "name": "SIGABRT"]
+    // The address of a bad access, which is text when the crash followed text as a pointer.
+    exception.mechanism?.meta?.machException = [
+      "name": "EXC_BAD_ACCESS", "exception": 1, "code": 1, "subcode": 0x6b6c_694d,
+    ]
     exception.stacktrace = stacktrace()
     let thread = SentryThread(threadId: 0)
     thread.crashed = true
@@ -325,7 +329,7 @@ struct TelemetryTests {
     let items = try await capture.items { $0.contains { $0.type == "event" } }
     let event = try #require(items.filter { $0.type == "event" }.only)
     for item in items {
-      for leak in ["Milk", "6b6c694d", "e400000000000000"] {
+      for leak in ["Milk", "6b6c694d", "\(0x6b6c_694d)", "e400000000000000"] {
         #expect(!item.text.contains(leak), "The \(item.type) contains \(leak).")
       }
     }
@@ -337,6 +341,9 @@ struct TelemetryTests {
     #expect(sent?["type"] as? String == mechanism)
     let signal = (sent?["meta"] as? [String: Any])?["signal"] as? [String: Any]
     #expect(signal?["name"] as? String == "SIGABRT")
+    let mach = (sent?["meta"] as? [String: Any])?["mach_exception"] as? [String: Any]
+    #expect(mach?["name"] as? String == "EXC_BAD_ACCESS")
+    #expect(mach?["code"] as? Int == 1)
     let threads = (try event.json["threads"] as? [String: Any])?["values"] as? [[String: Any]]
     for holder in [exception, try #require(threads?.only)] {
       let stacktrace = holder["stacktrace"] as? [String: Any]
@@ -364,6 +371,7 @@ struct TelemetryTests {
     let contexts = try crash.json["contexts"] as? [String: Any]
     #expect((contexts?["user info"] as? [String: String]) == ["item": "Milk"])
     #expect(crash.text.contains("6b6c694d"))
+    #expect(crash.text.contains("\(0x6b6c_694d)"))
     #expect(items.filter { $0.type == "attachment" }.map(\.text) == ["Milk is on screen"])
   }
 

@@ -20,8 +20,9 @@ public enum HangReporting: Sendable, Equatable {
 /// Whether a crash goes to Sentry with its text, which can hold what people typed: Sentry reads
 /// strings out of memory near the crash, and an exception's reason can describe what is on screen.
 public enum CrashText: Sendable, Equatable {
-  /// A crash keeps its type, signal, and stacks, and goes without its text, the registers that can
-  /// hold text, and iOS's raw diagnostic of it. An app whose reports must hold no content needs this.
+  /// A crash keeps its type, signal, and stacks, and goes without its text, the registers and memory
+  /// address that can hold text, and iOS's raw diagnostic of it. An app whose reports must hold no
+  /// content needs this.
   case drop
   /// A crash goes with everything Sentry and iOS gather, such as "Index out of range".
   case keep

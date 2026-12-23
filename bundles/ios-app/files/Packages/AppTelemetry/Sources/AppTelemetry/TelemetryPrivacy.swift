@@ -39,6 +39,9 @@ enum TelemetryPrivacy {
       crash.value = nil
       crash.mechanism?.desc = nil
       crash.mechanism?.data = nil
+      // The address of a bad access, which the data held too. It is text when the crash followed
+      // text as a pointer.
+      crash.mechanism?.meta?.machException?["subcode"] = nil
     }
     event.context?["user info"] = nil
     for stacktrace in crashes.map(\.stacktrace) + (event.threads ?? []).map(\.stacktrace) {
