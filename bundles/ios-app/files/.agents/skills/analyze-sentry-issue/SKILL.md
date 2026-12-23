@@ -76,9 +76,10 @@ way. Report which, then continue from the GitHub history alone.
 
 An issue that Sentry finds can still have outlived its events, which expire
 sooner, after 30 days on Sentry's Developer plan. Step 3's fetch then says so
-and saves what remains: the title and exception, lifetime totals, first and
-last release, and activity. Report the events as expired, not the issue as
-gone, and diagnose from those and the GitHub history.
+and saves what remains: the title and exception, lifetime event count, first
+and last release, and activity. Report the events as expired and the user
+count as unknown, not the issue as gone, and diagnose from those and the
+GitHub history.
 
 ## Step 2: Find the tracking issue and history
 
@@ -125,9 +126,8 @@ crash or memory exception, read the attributed thread first, whose heaviest
 path ends at the frame that was running. When the summary shows offsets
 alone, record the reason it gives, and never guess a function from an offset;
 when the event has no raw diagnostic, record that and read the stack in its
-JSON. One from an earlier run
-carries no user, so its issue's user count, often 0, says nothing of how many
-people it reached.
+JSON. One from an earlier run carries no user, so its issue's user count,
+often 0, says nothing of how many people it reached.
 
 In an app that sets AppTelemetry's `crashText: .drop`, a crash has no exception
 reason, user info, or bad address, and MetricKit's report of one no raw

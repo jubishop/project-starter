@@ -23,6 +23,8 @@ answer what triage had to work out by hand, or got wrong:
   fetch helpers then save and summarize what it still holds, instead of
   failing, and the skills tell an item whose events expired from one that is
   gone ([issue #207](https://github.com/jubishop/project-starter/issues/207)).
+  The issue summary no longer gives a lifetime user count, since Sentry's
+  covers only retained events and falls to 0 once they expire.
 - **Deleted items.** The skills' command for finding a deletion always got a
   404. It now reads the audit log where Sentry serves it, and prints only the
   item's own entry

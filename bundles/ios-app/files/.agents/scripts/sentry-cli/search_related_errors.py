@@ -122,9 +122,9 @@ def main():
         seconds = offset(row)
         shown = "" if submitted is None else "?  " if seconds is None else "{}{}m{:02d}s  ".format(
             "-" if seconds < 0 else "+", *divmod(abs(seconds), 60))
-        extra = "".join(f"  {key}={oneline(row.get(key) or 'none')}" for key in ("user.id", "release", *args.tag))
+        extra = "".join(f"  {key}={oneline(row.get(key) or 'none', 200)}" for key in ("user.id", "release", *args.tag))
         print(f"  {shown}{oneline(row.get('timestamp'))}  {oneline(row.get('project'))}  {oneline(row.get('issue'))} "
-              f"({oneline(row.get('issue.id') or 'no numeric ID')})  {oneline(row.get('title') or '', 80)}{extra}")
+              f"({oneline(row.get('issue.id') or 'no numeric ID', 20)})  {oneline(row.get('title') or '', 80)}{extra}")
     print(f"Output: {args.out}")
     return 0
 

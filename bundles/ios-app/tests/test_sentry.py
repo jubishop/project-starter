@@ -488,7 +488,8 @@ class HelperTests(AdopterTests):
         self.assertEqual(json.loads((out / "tags_user.json").read_text()),
                          [{"value": None, "count": 2}, {"value": "id:abc", "count": 1}])
         self.assertIn("  Field events Sentry retains: 3  Users: 2", summary)
-        self.assertIn("  Sentry's lifetime events, probes included: 5  Users: 3", summary)
+        # Sentry's own user count covers only the events it retains, so the lifetime line gives none.
+        self.assertIn("  Sentry's lifetime events, probes included: 5\n", summary)
         self.assertIn("  Probe events left out: 2", summary)
         self.assertIn("  - e1  2026-12-14T00:00:00Z  NSError: boom  release=com.example.App@1.0+7", summary)
         self.assertIn("  user: (not set) (2), id:abc (1)", summary)
@@ -688,8 +689,9 @@ class HelperTests(AdopterTests):
         self.assertEqual(len(digest), 18)
 
     def test_an_item_whose_events_expired_keeps_what_sentry_still_holds(self):
-        # Once its last event is gone, Sentry gives an item no lastSeen.
-        old = {"firstSeen": EXPIRED, "lastSeen": None, "firstRelease": {"version": "com.example.App@1.0+7"},
+        # Once its last event is gone, Sentry gives an item no lastSeen and counts none of its users.
+        old = {"firstSeen": EXPIRED, "lastSeen": None, "userCount": 0,
+               "firstRelease": {"version": "com.example.App@1.0+7"},
                "lastRelease": {"version": "com.example.App@1.1+9"}}
         endpoint = f"organizations/{ORG}/issues/2002/"
         rest = {endpoint + "events/?full=true&limit=1": [], endpoint + "activities/": {"activity": [{"type": "note"}]},
@@ -720,7 +722,8 @@ Message:
 
         issue_out = self.work / "issue"
         summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(issue_out)).stdout
-        self.assertIn("  Sentry's lifetime events: 5  Users: 3\n"
+        self.assertIn("  Field events Sentry retains: 0  Users: 0\n    First seen: none  Last seen: none\n"
+                      "  Sentry's lifetime events: 5\n"
                       "    First seen: 2026-01-05T00:00:00Z  Last seen: unknown\n", summary)
         self.assertIn("  Releases: first com.example.App@1.0+7, last com.example.App@1.1+9\n", summary)
         self.assertTrue(summary.endswith("\nRepresentative events: none, since every event expired from Sentry, with "
@@ -767,6 +770,24 @@ Message:
         printed = self.helper("search_related_errors.py", "--bundle", str(bundle), "--out",
                               str(self.work / "wide.json")).stdout
         self.assertIn("Query: release:1.0 (release-wide, since the event has no user ID)\n", printed)
+
+    def test_the_helpers_cut_every_value_an_app_sets(self):
+        long, endpoint = "x" * 5000, f"organizations/{ORG}/issues/2002/"
+        tags = {key: long for key in ("release", "environment", "git-commit-hash", "device", "os")}
+        self.write_sentry({
+            "issues": {"2002": self.FEEDBACK, "1001": self.ISSUE}, "events": {"1001": [event("e1")]},
+            "api": {endpoint + "events/?full=true&limit=1": [event("f1", tags=tags)],
+                    endpoint + "activities/": {"activity": []}, endpoint + "notes/": [],
+                    f"projects/{ORG}/app-ios/events/f1/attachments/": []},
+            "explore": [{"query": "issue.id:1001 !has:diagnostic-run", "field": "release",
+                         "rows": [{"release": long, "count()": 1}]},
+                        {"query": "project:[app-ios,app-server] x", "rows": [
+                            {"issue.id": 1001, "title": long, "user.id": long, "release": long, "screen": long}]}]})
+        for helper, *args in (("fetch_feedback_bundle.py", "2002"), ("fetch_issue_bundle.py", "1001"),
+                              ("search_related_errors.py", "--period", "7d", "--query", "x", "--tag", "screen")):
+            printed = self.helper(helper, *args, "--out", str(self.work / f"cut-{helper}")).stdout
+            self.assertIn("xxx...", printed)
+            self.assertLess(max(map(len, printed.splitlines())), 1000, helper)
 
     def close(self, state, *args, code=0):
         """Run close_sentry_issue.py on an issue in the given state, whose "fake" configures the fake CLI instead."""

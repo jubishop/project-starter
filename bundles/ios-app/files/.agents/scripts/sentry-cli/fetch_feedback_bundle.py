@@ -95,7 +95,7 @@ def main():
     found = tags(event)
 
     def tag(*keys):
-        return next((oneline(found[key]) for key in keys if found.get(key)), "unknown")
+        return next((oneline(found[key], 100) for key in keys if found.get(key)), "unknown")
 
     print(f"Feedback {project}:{issue_id} — {oneline(issue.get('shortId'))}")
     print(f"  Submitted: {event.get('dateCreated') or issue.get('firstSeen')}")
@@ -104,9 +104,9 @@ def main():
         print(f"  Device: {tag('device.model', 'device')}  OS: {tag('os')}")
         print(f"  User ID: {'present' if (event.get('user') or {}).get('id') else 'none'}  Contact details: {contact}")
         print(f"  Event: {event['id']}")
-        print(f"  Attachments: {', '.join(oneline(row['name']) for row in rows) or 'none'}")
+        print(f"  Attachments: {', '.join(oneline(row['name'], 100) for row in rows) or 'none'}")
     else:
-        print(f"  Release: {oneline((issue.get('firstRelease') or {}).get('version') or 'unknown')}")
+        print(f"  Release: {oneline((issue.get('firstRelease') or {}).get('version') or 'unknown', 100)}")
         print("  Event: expired from Sentry, with its attachments, breadcrumbs, user ID, tags, and contexts")
         print(f"  Contact details: {contact}")
     print(f"  Activities: {len(optional['activities']['activity']) if 'activities' in optional else 'unavailable'}")

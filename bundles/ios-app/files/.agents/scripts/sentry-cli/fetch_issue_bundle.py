@@ -10,9 +10,10 @@ of {"value", "count"}, in which a null value counts the events without the tag.
 Events tagged diagnostic-run come from controlled probes, not the field, so the events, counts, and distributions
 leave them out, and probe_counts.json counts them, unless --include-probes. Counts and distributions come from
 sentry explore over the issue's lifetime, so they cover only the events Sentry still retains; the summary also
-gives Sentry's lifetime totals, which include probes. Distributions cover environment, release, device, os, and
-user, and each --tag KEY. Evidence it can't fetch, beyond the issue and its events, prints a warning, leaves its
-file out, and shows as unavailable: a missing file never means zero.
+gives Sentry's lifetime event count, which includes probes. Sentry has no such count of users: issue.json's
+userCount covers only retained events, so it falls to 0 once they expire. Distributions cover environment, release,
+device, os, and user, and each --tag KEY. Evidence it can't fetch, beyond the issue and its events, prints a warning,
+leaves its file out, and shows as unavailable: a missing file never means zero.
 
 The summary digests each representative event, in capped lines, so its JSON seldom needs opening: its dist and commit
 tag; each exception's type, value, and mechanism; the exception's stack and the crashed or else the current thread's;
@@ -150,12 +151,12 @@ def main():
     else:
         print(f"  {label}: {counts['events']}  Users: {counts['users']}")
         print(f"    First seen: {counts['firstSeen'] or 'none'}  Last seen: {counts['lastSeen'] or 'none'}")
-    print(f"  {lifetime}: {issue.get('count')}  Users: {issue.get('userCount')}")
+    print(f"  {lifetime}: {issue.get('count')}")
     print(f"    First seen: {first_seen}  Last seen: {issue.get('lastSeen') or 'unknown'}")
     if not args.include_probes:
         print("  Probe events left out: " + ("unavailable" if probes is None else str(probes["events"])))
     if not events:
-        first, last = (oneline((issue.get(key) or {}).get("version") or "unknown")
+        first, last = (oneline((issue.get(key) or {}).get("version") or "unknown", 100)
                        for key in ("firstRelease", "lastRelease"))
         print(f"  Releases: first {first}, last {last}")
     print(f"  Output: {out}")
@@ -177,7 +178,7 @@ def main():
     print("Tag distribution (" + ("events, probes included" if args.include_probes else "field events") + "):")
     for key, values in distributions.items():
         shown = "unavailable" if values is None else ", ".join(
-            f"{'(not set)' if row['value'] is None else oneline(row['value'])} ({row['count']})"
+            f"{'(not set)' if row['value'] is None else oneline(row['value'], 200)} ({row['count']})"
             for row in values[:5]) or "none"
         print(f"  {key}: {shown}")
     return 0
