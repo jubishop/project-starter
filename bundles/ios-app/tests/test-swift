@@ -129,6 +129,8 @@ def main():
             # Each run's logs and results replace the last run's, so the cache holds one build.
             shutil.rmtree(CACHE / "DerivedData/Logs", ignore_errors=True)
             shutil.rmtree(results, ignore_errors=True)
+            # SwiftPM can refuse to drop what another package, or a killed run, had it check out.
+            shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
             print("Testing " + package.name + " for iOS in the Simulator.", flush=True)
             subprocess.run(["xcodebuild", "test", "-quiet", "-scheme", package.name + "-Package",
                             "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),

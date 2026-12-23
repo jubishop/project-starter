@@ -131,6 +131,11 @@ def boot(state, device):
     state["tested"].append({"name": device["name"], "udid": udid, "package": os.path.basename(os.getcwd())})
 
 
+# As SwiftPM can, refuse to drop the packages resolved for another package.
+packages = args[args.index("-clonedSourcePackagesDirPath") + 1]
+if os.path.exists(packages):
+    sys.exit("repository in " + packages + " has uncommitted changes")
+os.makedirs(packages)
 problem = update(boot)
 if problem:
     sys.exit(problem)
@@ -240,6 +245,16 @@ class TestSwiftTests(unittest.TestCase):
         status, output = self.finish(self.start("checkout", TEST_SWIFT, "vps-service"))
         self.assertEqual(status, 2, output)
         self.assertIn("Bundles with Swift package tests: clip-art, ios-app", output)
+
+    def test_each_package_starts_without_the_packages_resolved_for_another(self):
+        # A killed run leaves its packages, and this run's first package leaves its own for the second.
+        self.add_package("checkout", "clip-art", "OtherTests")
+        resolved = self.work / "checkout/.cache/swift/SourcePackages"
+        resolved.mkdir(parents=True)
+        status, output = self.finish(self.start("checkout"))
+        self.assertEqual(status, 0, output)
+        self.assertEqual(len(self.state()["tested"]), 2, output)
+        self.assertFalse(resolved.exists())
 
     def test_a_failed_run_deletes_its_simulator(self):
         status, output = self.finish(self.start("checkout", FAKE_TEST_STATUS="65"))
