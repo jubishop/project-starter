@@ -5,3 +5,4 @@ __pycache__/
 .build/
 .swiftpm/
 /bundles/ios-app/files/Packages/AppTelemetry/Package.resolved
+/bundles/ios-app/tests/AppTelemetryTests/Package.resolved

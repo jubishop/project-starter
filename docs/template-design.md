@@ -498,9 +498,30 @@ anyone reviews it; scheduled CI, the strict QMD smoke check, health checks,
 and automatic rollback limit that risk. This supersedes the 2026-09-08 rule
 against unbounded version selectors and the per-release tested versions above.
 
-Dependabot returned on 2026-12-21 for one narrow exception, the actions that
-bundles pin to a commit; see
-[floating action tags](#floating-action-tags--2026-10-15).
+Dependabot returned for one narrow exception, pins that bundles sync, since an
+adopter can't update a managed file itself: on 2026-12-21, the actions that
+bundles pin to a commit, as
+[floating action tags](#floating-action-tags--2026-10-15) describes, and on
+2026-12-22, also by the user's decision, the exact `sentry-cocoa` version in
+the `ios-app` bundle's AppTelemetry package. Each month,
+[`.github/dependabot.yml`](../.github/dependabot.yml) checks that version and
+opens a pull request here for a minor or patch release at least seven days old.
+Hosted CI skips the Swift tests, so `bundles/ios-app/tests/test-swift` must
+pass on a Mac before it merges, and a [release](releases.md) then carries it to
+adopters. A major version needs AppTelemetry migrated, so an issue plans it.
+
+The tests' manifest takes any version 9, and its `Package.resolved` isn't
+tracked, so the package's exact pin alone decides the version. Dependabot
+updates one folder at a time, so it can't move an exact pin in both: the tests'
+finds nothing newer while the package's stays, and no longer resolves once the
+package's moves.
+
+A weekly check was rejected for its cost: sentry-cocoa shipped 10 releases in
+the two months before, and each one taken costs a release here and full iOS
+checks in every adopter. A fix can wait up to about a month unless someone asks
+for it sooner. A version range in the package was rejected because apps could
+then ship versions the tests here never ran, and moving the pin by hand because
+someone would have to notice each release.
 
 ### Floating action tags — 2026-10-15
 
@@ -521,12 +542,12 @@ beside it. GitHub's own `actions/*` keep their major tags, because those jobs
 already trust GitHub's runners. The user considered floating
 `tailscale/github-action` the same day and kept the pin.
 
-On 2026-12-21, the user decided that Dependabot keeps the bundles' pins
+On 2026-12-21, the user decided that Dependabot keeps the bundles' action pins
 current, now only `tailscale/github-action` in the `vps-service` bundle's
 `vps-ssh` action. An adopter can't update that pin, because the file is
 managed and a change there stops its next sync, so without an updater a
 security fix would reach no adopter until someone noticed it. Each week,
-[`.github/dependabot.yml`](../.github/dependabot.yml) checks only the bundles'
+[`.github/dependabot.yml`](../.github/dependabot.yml) checks the bundles'
 composite actions and opens a pull request here for a release at least seven
 days old, since a compromised one is likely pulled sooner. A
 [release](releases.md) then carries the merged pin to adopters. A scheduled

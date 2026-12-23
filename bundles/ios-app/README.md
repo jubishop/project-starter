@@ -34,7 +34,7 @@ source folders named `build`.
   exactly and a managed copy could drift from what a newer SwiftPM writes.
   The line names only that path, so the app's own `Package.resolved` files
   stay tracked. This repository's `.gitignore` ignores the same file in
-  `files/`, but not the test package's, which is committed.
+  `files/`, and the test package's, since the same exact pin decides both.
 
 [Its test](tests/test_gitignore.py) syncs the bundle into a fixture adopter
 and checks which output and source files Git then lists as untracked.
@@ -66,6 +66,9 @@ holds; [a check test](tests/test_check_ios.py) changes each production file
 the adopter's manifest lists. [`tests/test-swift`](tests/test-swift) runs
 the package's tests, in `tests/AppTelemetryTests`, for iOS in the Simulator,
 as [validation](../../docs/validation.md#swift-package-tests) describes.
+Dependabot proposes updates to the package's `sentry-cocoa` pin, as
+[latest stable toolchains](../../docs/template-design.md#latest-stable-toolchains--2026-10-09)
+describes.
 
 ## Swift checks and the second-Mac lane
 

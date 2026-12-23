@@ -8,7 +8,8 @@ let package = Package(
   platforms: [.iOS(.v26), .macOS(.v26)],
   dependencies: [
     .package(path: "../../files/Packages/AppTelemetry"),
-    .package(url: "https://github.com/getsentry/sentry-cocoa.git", exact: "9.37.0"),
+    // Any version 9: AppTelemetry's exact pin decides which, so Dependabot can move that pin alone.
+    .package(url: "https://github.com/getsentry/sentry-cocoa.git", from: "9.0.0"),
   ],
   targets: [
     .testTarget(

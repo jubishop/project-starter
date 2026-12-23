@@ -30,7 +30,7 @@ KNOWLEDGE_TOOLS = ("bin/smoke-qmd", "starter/.config/knowledge.json", "starter/b
                    ":(exclude)starter/bin/check", ":(exclude)starter/bin/_checks.py")
 # The ios-app bundle's Swift packages, their tests, and the command that runs those tests in the Simulator.
 SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
-SWIFT_PACKAGES = (SWIFT_TESTS, ":(glob)bundles/ios-app/**/*.swift", ":(glob)bundles/ios-app/**/Package.resolved")
+SWIFT_PACKAGES = (SWIFT_TESTS, ":(glob)bundles/ios-app/**/*.swift")
 # The summary line unittest prints once a suite's tests finish.
 TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
 # How long the suites get to end by themselves after Ctrl-C.

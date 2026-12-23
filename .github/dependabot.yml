@@ -1,5 +1,6 @@
-# Dependabot updates only the actions that the bundles' composite actions pin to a commit, which adopters can't update
-# themselves. Everything else here floats. See docs/template-design.md#floating-action-tags--2026-10-15.
+# Dependabot updates only the bundles' pins that adopters can't update themselves: the actions that composite actions
+# pin to a commit, and the ios-app bundle's exact sentry-cocoa version. Everything else here floats. See
+# docs/template-design.md#latest-stable-toolchains--2026-10-09.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -10,4 +11,20 @@ updates:
     cooldown:
       default-days: 7
     # An existing label: with none given, Dependabot creates its defaults.
+    labels: [dependencies]
+
+  # Hosted CI skips the Swift tests, so before merging an update, bundles/ios-app/tests/test-swift must pass on a Mac on
+  # its branch.
+  - package-ecosystem: swift
+    # The tests' own manifest takes any version 9, so this package's pin decides the version they run too.
+    directory: /bundles/ios-app/files/Packages/AppTelemetry
+    schedule:
+      # Each update taken costs a release and full iOS checks in every adopter.
+      interval: monthly
+    cooldown:
+      default-days: 7
+    # The next major version needs AppTelemetry migrated, so an issue plans it.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels: [dependencies]
