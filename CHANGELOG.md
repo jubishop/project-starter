@@ -3,6 +3,42 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.30.0 — 2026-12-22
+
+### Synced
+
+- A new opt-in bundle, `clip-art`, holds the clip art set that Groceries drew,
+  about 400 grocery and household items, so Groceries and Pantry Dates draw
+  from one set ([issue #192](https://github.com/jubishop/project-starter/issues/192)).
+  It syncs `Packages/ClipArt`: the drawings and their catalog, the script that
+  builds them into an app, and a Swift package that searches the set and
+  matches an item's name to a drawing, on its own or with Apple's on-device
+  model. The catalog marks what expires, so an app can offer and match only
+  that. The bundle's [page](bundles/clip-art/files/docs/clip-art/README.md)
+  says how an app adopts it, and its
+  [README](bundles/clip-art/README.md) how to add a drawing.
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+None. [jubishop/groceries#98](https://github.com/jubishop/groceries/issues/98)
+tracks Groceries' move onto the bundle, and
+[jubishop/pantrydates#9](https://github.com/jubishop/pantrydates/issues/9)
+Pantry Dates' adoption.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, with the ClipArt and
+AppTelemetry packages' tests in the iOS 27.0 Simulator with Xcode 27.3, and
+`bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and
+Git 2.56.1.
+
+A disposable clone of Groceries that drew its clip art from the bundle, with no
+copy of its own, passed its `bin/check --full`, its hosted and UI tests
+included.
+
 ## 4.29.0 — 2026-12-22
 
 ### Synced
