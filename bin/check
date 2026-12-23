@@ -77,12 +77,14 @@ def changed(paths):
 
 def changed_swift_bundles():
     """Return the bundles whose Swift packages' tests this checkout's changes could affect: those whose packages, the
-    JSON they read, or tests changed, or every one with such tests when the command that runs them did."""
-    bundles = sorted({path.relative_to(root).parts[1] for path in root.glob("bundles/*/tests/*/Package.swift")})
+    JSON they read, or tests changed, with the C sources and Python of ios-app's crash test, or every one with such
+    tests when the command that runs them did."""
+    bundles = sorted({path.relative_to(root).parts[1] for path in root.glob("bundles/*/tests/*Tests/Package.swift")})
     if changed((SWIFT_TESTS,)):
         return bundles
     return [name for name in bundles if changed(tuple(":(glob)bundles/" + name + "/" + pattern for pattern in (
-        "files/**/*.swift", "files/Packages/**/*.json", "tests/**/*.swift")))]
+        "files/**/*.swift", "files/Packages/**/*.json", "tests/**/*.swift", "tests/*/Sources/**",
+        "tests/crash_text.py")))]
 
 
 def run_suites():

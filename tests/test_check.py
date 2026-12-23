@@ -1,5 +1,6 @@
 """Test the maintainer bin/check's command line and how it runs the test suites."""
 from contextlib import suppress
+import json
 import os
 from pathlib import Path
 import re
@@ -90,6 +91,41 @@ class CheckCommandLineTests(unittest.TestCase):
                                             capture_output=True, timeout=HANG_GUARD)
                     self.assertEqual(result.returncode, 1)
                     self.assertEqual(result.stderr, expected)
+
+
+class SwiftBundleTests(unittest.TestCase):
+    # Print the bundles whose Swift tests the check at the path given would run.
+    BUNDLES = ("import json, sys; check = {'__name__': 'check', '__file__': sys.argv[1]}; "
+               "exec(open(sys.argv[1]).read(), check); print(json.dumps(check['changed_swift_bundles']()))")
+
+    def test_an_sdk_update_or_a_changed_crash_test_runs_the_swift_tests(self):
+        ios = "bundles/ios-app/tests/"
+        changes = {"bundles/ios-app/files/Packages/AppTelemetry/Package.swift": ["ios-app"],
+                   ios + "CrashText/Sources/Crashes/crashes.c": ["ios-app"], ios + "crash_text.py": ["ios-app"],
+                   ios + "test-swift": ["clip-art", "ios-app"], ios + "test_sentry.py": []}
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "starter checkout"
+            shutil.copytree(ROOT / "starter/bin", repo / "starter/bin", ignore=shutil.ignore_patterns("__pycache__"))
+            (repo / "bin").mkdir()
+            shutil.copy2(ROOT / "bin/check", repo / "bin/check")
+            for name in (*changes, ios + "AppTelemetryTests/Package.swift",
+                         "bundles/clip-art/tests/ClipArtTests/Package.swift"):
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).write_text("before\n")
+            identity = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid")
+            for args in (("init", "-q"), ("add", "--all"), (*identity, "commit", "-qm", "Base"),
+                         ("update-ref", "refs/remotes/origin/HEAD", "HEAD")):
+                subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+            for name, bundles in changes.items():
+                with self.subTest(name):
+                    (repo / name).write_text("after\n")
+                    result = subprocess.run([sys.executable, "-B", "-c", self.BUNDLES, str(repo / "bin/check")],
+                                            env=env, text=True, capture_output=True, timeout=HANG_GUARD)
+                    (repo / name).write_text("before\n")
+                    self.assertEqual(result.stderr, "")
+                    self.assertEqual(json.loads(result.stdout), bundles)
 
 
 class CheckSuiteTests(unittest.TestCase):

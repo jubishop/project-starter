@@ -5,9 +5,10 @@ Run the tests of each Swift package the bundles sync, or those of the bundles na
 package in a bundle's tests folder, named for its own folder, depends on the package it tests by path. Each run tests on
 a Simulator of its own, of the newest iPhone on the newest iOS runtime, named for its checkout and process ID, and
 deletes it afterward, so concurrent checkouts never share one; it first deletes the Simulators of earlier runs that have
-ended, such as killed ones, and the one earlier versions shared. The build and the last run's results stay in
-.cache/swift in this checkout, and the resolved packages are removed after each run. Needs Xcode with an iOS Simulator
-runtime.
+ended, such as killed ones, and the one earlier versions shared. For ios-app, it then crashes a small program for real,
+on the Mac, and checks what that sends (crash_text.py). The build and the last run's results stay in .cache/swift in
+this checkout, and the resolved packages are removed after each run. Needs Xcode with an iOS Simulator runtime, on Apple
+silicon.
 """
 from contextlib import suppress
 import json
@@ -22,6 +23,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "files/bin"))
 import _ios_stops as stops  # noqa: E402
+import crash_text  # noqa: E402
 
 ROOT = HERE.parents[2]
 CACHE = ROOT / ".cache/swift"
@@ -109,7 +111,7 @@ def main():
         print(__doc__.strip())
         return 0
     tested = {}
-    for path in sorted(ROOT.glob("bundles/*/tests/*/Package.swift")):
+    for path in sorted(ROOT.glob("bundles/*/tests/*Tests/Package.swift")):
         tested.setdefault(path.relative_to(ROOT).parts[1], []).append(path.parent)
     names = sys.argv[1:] or list(tested)
     if not set(names) <= set(tested):
@@ -132,6 +134,8 @@ def main():
                             "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
                             "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
                             "-resultBundlePath", str(results)], cwd=package, check=True)
+        if "ios-app" in names:
+            crash_text.run(HERE / "CrashText", CACHE)
     finally:
         with stops.held():
             if udid:

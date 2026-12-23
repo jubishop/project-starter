@@ -510,11 +510,21 @@ Hosted CI skips the Swift tests, so `bundles/ios-app/tests/test-swift` must
 pass on a Mac before it merges, and a [release](releases.md) then carries it to
 adopters. A major version needs AppTelemetry migrated, so an issue plans it.
 
-The tests' manifest takes any version 9, and its `Package.resolved` isn't
-tracked, so the package's exact pin alone decides the version. Dependabot
-updates one folder at a time, so it can't move an exact pin in both: the tests'
-finds nothing newer while the package's stays, and no longer resolves once the
-package's moves.
+A minor release can send a crash's text in a new field, as 9.21.0 did when it
+added an exception's user info, and the package's own tests build their crashes
+by hand, so they would still pass. What checks an update for that is
+`test-swift`'s crash test, `bundles/ios-app/tests/crash_text.py`, which crashes
+a real program and searches all it sends
+([issue #201](https://github.com/jubishop/project-starter/issues/201)). It
+can't make MetricKit's own report of a crash, which iOS writes and Sentry sends
+only from an app that turns it on. So whoever lands an update that changes the
+SDK's `SentryMXCrashDiagnosticProcessor.swift` reads that change for new text.
+
+The manifests of the tests and of the crash test's program take any version 9,
+and their `Package.resolved` files aren't tracked, so the package's exact pin
+alone decides the version. Dependabot updates one folder at a time, so it can't
+move an exact pin in each: another folder's finds nothing newer while the
+package's stays, and no longer resolves once the package's moves.
 
 A weekly check was rejected for its cost: sentry-cocoa shipped 10 releases in
 the two months before, and each one taken costs a release here and full iOS

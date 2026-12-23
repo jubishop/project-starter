@@ -6,3 +6,4 @@ __pycache__/
 .swiftpm/
 /bundles/ios-app/files/Packages/AppTelemetry/Package.resolved
 /bundles/ios-app/tests/AppTelemetryTests/Package.resolved
+/bundles/ios-app/tests/CrashText/Package.resolved

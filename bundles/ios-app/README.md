@@ -65,7 +65,9 @@ pass, the push gate, and release notes cover them whatever `checkedPaths`
 holds; [a check test](tests/test_check_ios.py) changes each production file
 the adopter's manifest lists. [`tests/test-swift`](tests/test-swift) runs
 the package's tests, in `tests/AppTelemetryTests`, for iOS in the Simulator,
-as [validation](../../docs/validation.md#swift-package-tests) describes.
+and then [`tests/crash_text.py`](tests/crash_text.py), which crashes the
+program in `tests/CrashText` on the Mac and checks what a real crash sends, as
+[validation](../../docs/validation.md#swift-package-tests) describes.
 Dependabot proposes updates to the package's `sentry-cocoa` pin, as
 [latest stable toolchains](../../docs/template-design.md#latest-stable-toolchains--2026-10-09)
 describes.

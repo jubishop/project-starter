@@ -239,6 +239,24 @@ keep or drop their text, registers, and raw diagnostics, stack addresses outside
 loaded code, the hooks, feedback, the breadcrumb hook's changes in both events
 and feedback, which an app's own breadcrumb callback can't skip, and an initial
 scope and tracing set through the options hook.
+
+Those tests build a crash's event by hand, so `test-swift` also makes real ones
+([issue #201](https://github.com/jubishop/project-starter/issues/201)).
+`crash_text.py` builds `CrashText`, a small Release program on AppTelemetry, for
+the Mac, and crashes it four ways, with text in an uncaught exception's reason
+and user info, in a Swift runtime failure's message, in the registers and the
+memory one points at, and as a bad address. Each crash's next launch sends it to
+a server on the Mac, and everything sent is searched for the text and its bytes.
+With `.drop` none may arrive, and with `.keep` all of it must. All eight runs
+took under 3 seconds on 2026-12-23, after a build of about 25, or 5 on a warm
+one, and macOS wrote no crash report of its own. With sentry-cocoa 9.37.0 and
+9.38.0, nothing arrived with `.drop`. When it left in, by turns, a crash's
+value, `user info` context, mechanism data, registers, stack addresses, and bad
+address, the check failed each time and named the text. `test_crash_text.py`
+tests the search with a fake program, on hosted runners too. The check can't
+make MetricKit's own report of a crash, which iOS writes, so only the tests
+above cover that.
+
 In the sync suite, the real bundle syncs the package into a fixture adopter,
 its manifest and sources as production code, and removing the bundle
 removes it.

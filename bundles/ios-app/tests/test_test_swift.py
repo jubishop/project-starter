@@ -2,7 +2,8 @@
 
 Copies of test-swift run in checkouts of their own against fake xcrun and xcodebuild commands, which keep the
 Simulators in a JSON file, replaced whole so the tests can read it at any time. The fake xcodebuild boots the
-Simulator it tests on and fails when another run has it booted.
+Simulator it tests on and fails when another run has it booted. A fake crash_text.py crashes nothing; test_crash_text.py
+tests the real one.
 """
 
 import json
@@ -21,6 +22,15 @@ from ios_fixture import HANG_GUARD, write_tool
 ROOT = Path(__file__).resolve().parents[3]
 TEST_SWIFT = "bundles/ios-app/tests/test-swift"
 STOPS = "bundles/ios-app/files/bin/_ios_stops.py"
+CRASH_TEXT = '''
+import os
+
+
+def run(package, cache):
+    if "FAKE_LEAK" in os.environ:
+        raise RuntimeError("With .drop, the text arrived.")
+    print("Crashed " + package.name + ".", flush=True)
+'''
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 # A Simulator that no run of test-swift made, which every run must leave alone.
 FOREIGN = {"name": "iPhone 18 Pro", "udid": "FOREIGN-UDID", "state": "Shutdown"}
@@ -173,6 +183,7 @@ class TestSwiftTests(unittest.TestCase):
     def start(self, checkout, command=TEST_SWIFT, *args, **env):
         """Start test-swift, or a command that runs it, from a checkout of its own that holds one test package."""
         self.copy(checkout, TEST_SWIFT, STOPS)
+        (self.work / checkout / TEST_SWIFT).with_name("crash_text.py").write_text(CRASH_TEXT)
         self.add_package(checkout, "ios-app", "SomeTests")
         run = subprocess.Popen([sys.executable, str(self.work / checkout / command), *args], env={**self.env, **env},
                                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
@@ -216,13 +227,15 @@ class TestSwiftTests(unittest.TestCase):
 
     def test_a_run_tests_every_bundles_packages_or_only_those_of_the_bundles_named(self):
         self.add_package("checkout", "clip-art", "OtherTests")
-        for args, packages in (((), ["OtherTests", "SomeTests"]), (("clip-art",), ["OtherTests"])):
+        for args, packages, crashes in (((), ["OtherTests", "SomeTests"], 1), (("ios-app",), ["SomeTests"], 1),
+                                        (("clip-art",), ["OtherTests"], 0)):
             with self.subTest(args):
                 self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
                 shutil.rmtree(self.work / "checkout/bundles/ios-app", ignore_errors=True)
                 status, output = self.finish(self.start("checkout", TEST_SWIFT, *args))
                 self.assertEqual(status, 0, output)
                 self.assertEqual([run["package"] for run in self.state()["tested"]], packages)
+                self.assertEqual(output.count("Crashed CrashText."), crashes, output)
         shutil.rmtree(self.work / "checkout/bundles/ios-app")
         status, output = self.finish(self.start("checkout", TEST_SWIFT, "vps-service"))
         self.assertEqual(status, 2, output)
@@ -232,6 +245,12 @@ class TestSwiftTests(unittest.TestCase):
         status, output = self.finish(self.start("checkout", FAKE_TEST_STATUS="65"))
         self.assertNotEqual(status, 0, output)
         self.assertEqual(len(self.state()["tested"]), 1)
+        self.assertEqual(self.state()["devices"], [FOREIGN])
+
+    def test_a_run_fails_when_a_real_crash_sends_its_text(self):
+        status, output = self.finish(self.start("checkout", FAKE_LEAK="1"))
+        self.assertEqual(status, 1, output)
+        self.assertIn("With .drop, the text arrived.", output)
         self.assertEqual(self.state()["devices"], [FOREIGN])
 
     def test_a_run_deletes_the_simulators_of_killed_runs_but_not_of_running_ones(self):

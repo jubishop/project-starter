@@ -14,7 +14,8 @@ updates:
     labels: [dependencies]
 
   # Hosted CI skips the Swift tests, so before merging an update, bundles/ios-app/tests/test-swift must pass on a Mac on
-  # its branch.
+  # its branch. Its crash test, crash_text.py, is what shows that the new version still sends none of a real crash's text
+  # from an app that drops it.
   - package-ecosystem: swift
     # The tests' own manifest takes any version 9, so this package's pin decides the version they run too.
     directory: /bundles/ios-app/files/Packages/AppTelemetry
