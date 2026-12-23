@@ -85,16 +85,37 @@ struct TelemetryTests {
     return event
   }
 
+  // The stack Sentry walks from the registers. The link register holds "Oat Milk", as when the
+  // compiler reused it, so its low 36 bits, "Oat " and more, become a frame that is in no image.
   private static func stacktrace() -> SentryStacktrace {
-    let frame = Frame()
-    frame.instructionAddress = "0x0000000104a1c0de"
+    let caller = Frame()
+    caller.package = "/App.app/App"
+    caller.instructionAddress = "0x0000000104a1beef"
+    let text = Frame()
+    text.imageAddress = "0x0000000000000000"
+    text.instructionAddress = "0x0000000d2074614f"
+    let top = Frame()
+    top.package = "/App.app/App"
+    top.instructionAddress = "0x0000000104a1c0de"
     return SentryStacktrace(
-      frames: [frame],
+      frames: [caller, text, top],
       registers: [
         "x0": "0x000000006b6c694d", "x1": "0xe400000000000000", "x8": "0x000000006b6c694d",
-        "lr": "0x000000006b6c694d", "pc": "0x0000000104a1c0de", "fp": "0x000000016b5dd0c0",
+        "lr": "0x6b6c694d2074614f", "pc": "0x0000000104a1c0de", "fp": "0x000000016b5dd0c0",
+        "sp": "0x000000016b5dd090",
       ]
     )
+  }
+
+  // What a dropped crash or hang keeps of that stack.
+  private static let sentAddresses = [
+    "0x0000000104a1beef", "0x0000000000000000", "0x0000000104a1c0de",
+  ]
+
+  private static func addresses(_ holder: [String: Any]) -> [String]? {
+    let stacktrace = holder["stacktrace"] as? [String: Any]
+    return (stacktrace?["frames"] as? [[String: Any]])?
+      .compactMap { $0["instruction_addr"] as? String }
   }
 
   // One of MetricKit's events as Sentry captures it, with iOS's raw diagnostic attached.
@@ -329,7 +350,7 @@ struct TelemetryTests {
     let items = try await capture.items { $0.contains { $0.type == "event" } }
     let event = try #require(items.filter { $0.type == "event" }.only)
     for item in items {
-      for leak in ["Milk", "6b6c694d", "\(0x6b6c_694d)", "e400000000000000"] {
+      for leak in ["Milk", "6b6c694d", "2074614f", "\(0x6b6c_694d)", "e400000000000000"] {
         #expect(!item.text.contains(leak), "The \(item.type) contains \(leak).")
       }
     }
@@ -347,10 +368,10 @@ struct TelemetryTests {
     let threads = (try event.json["threads"] as? [String: Any])?["values"] as? [[String: Any]]
     for holder in [exception, try #require(threads?.only)] {
       let stacktrace = holder["stacktrace"] as? [String: Any]
-      #expect((stacktrace?["frames"] as? [Any])?.count == 1)
+      #expect(Self.addresses(holder) == Self.sentAddresses)
       #expect(
         stacktrace?["registers"] as? [String: String]
-          == ["pc": "0x0000000104a1c0de", "fp": "0x000000016b5dd0c0"]
+          == ["fp": "0x000000016b5dd0c0", "sp": "0x000000016b5dd090"]
       )
     }
   }
@@ -371,6 +392,7 @@ struct TelemetryTests {
     let contexts = try crash.json["contexts"] as? [String: Any]
     #expect((contexts?["user info"] as? [String: String]) == ["item": "Milk"])
     #expect(crash.text.contains("6b6c694d"))
+    #expect(Self.addresses(exception)?.contains("0x0000000d2074614f") == true)
     #expect(crash.text.contains("\(0x6b6c_694d)"))
     #expect(items.filter { $0.type == "attachment" }.map(\.text) == ["Milk is on screen"])
   }
@@ -417,7 +439,13 @@ struct TelemetryTests {
     let own = Event(level: .error)
     own.exceptions = [Exception(value: "NSCocoaErrorDomain 512", type: "SaveFailure")]
     SentrySDK.capture(event: own)
-    SentrySDK.capture(event: Self.hangEvent("Fatal App Hang Fully Blocked"))
+    // A hang's words stay, but its stack is walked like a crash's.
+    let hang = Self.hangEvent("Fatal App Hang Fully Blocked")
+    let thread = SentryThread(threadId: 0)
+    thread.stacktrace = Self.stacktrace()
+    hang.exceptions?.first?.stacktrace = Self.stacktrace()
+    hang.threads = [thread]
+    SentrySDK.capture(event: hang)
     SentrySDK.capture(
       error: NSError(domain: "Feed", code: 7, userInfo: [NSDebugDescriptionErrorKey: "No feed"])
     )
@@ -427,6 +455,10 @@ struct TelemetryTests {
       Set(try events.map { try Self.exception($0)["value"] as? String })
         == ["NSCocoaErrorDomain 512", "App hanging for at least 2000 ms.", "No feed (Code: 7)"]
     )
+    let hung = try #require(events.first { $0.text.contains("Fatal App Hang") })
+    let hungThreads = (try hung.json["threads"] as? [String: Any])?["values"] as? [[String: Any]]
+    #expect(Self.addresses(try Self.exception(hung)) == Self.sentAddresses)
+    #expect(try Self.addresses(#require(hungThreads?.first)) == Self.sentAddresses)
     let captured = try #require(events.first { $0.text.contains("No feed") })
     let contexts = try captured.json["contexts"] as? [String: Any]
     #expect(contexts?["user info"] != nil)

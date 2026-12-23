@@ -24,16 +24,32 @@ enum TelemetryPrivacy {
   // iOS's own report of a crash. Its text is numbers and iOS's termination reason, but the raw
   // diagnostic it attaches can hold the exception's reason.
   private static let metricKitCrash = "MXCrashDiagnostic"
-  // The registers that only ever hold addresses. Any other can hold text itself, since a Swift
-  // string of up to 15 bytes sits in two registers, and compilers reuse even the link register.
-  private static let addressRegisters: Set<String> = ["pc", "fp", "sp"]
+  // The registers that only ever hold addresses of the stack. Any other can hold text itself, since
+  // a Swift string of up to 15 bytes sits in two registers, and compilers reuse even the link
+  // register. The program counter repeats the top frame's address.
+  private static let addressRegisters: Set<String> = ["fp", "sp"]
+  private static let noAddress = "0x0000000000000000"
 
   // Removes the text of a crash, which Sentry's crash handler takes from the exception, the Swift
-  // runtime, and memory near the crash. An exception without a mechanism is one the app wrote, and
-  // one whose mechanism is new to this list counts as a crash, so a later SDK's loses its text too.
+  // runtime, the registers, and, if the app turns that on, memory near the crash. An exception
+  // without a mechanism is one the app wrote, and one whose mechanism is new to this list counts as
+  // a crash, so a later SDK's loses its text too.
   static func dropCrashText(from event: Event, _ hint: Hint) {
-    let crashes = (event.exceptions ?? [])
-      .filter { $0.mechanism.map { !otherMechanisms.contains($0.type) } ?? false }
+    let exceptions = event.exceptions ?? []
+    for stacktrace in exceptions.map(\.stacktrace) + (event.threads ?? []).map(\.stacktrace) {
+      guard let stacktrace else { continue }
+      stacktrace.registers = stacktrace.registers.filter { addressRegisters.contains($0.key) }
+      // Sentry starts a stack from the program counter and link register, a hang's too, so text in
+      // either becomes a frame's address. Code is only at an address in a loaded image, which the
+      // frame then names as its package.
+      for frame in stacktrace.frames where frame.package == nil {
+        frame.instructionAddress = noAddress
+      }
+    }
+
+    let crashes = exceptions.filter { exception in
+      exception.mechanism.map { !otherMechanisms.contains($0.type) } ?? false
+    }
     guard !crashes.isEmpty else { return }
     for crash in crashes where crash.mechanism?.type != metricKitCrash {
       crash.value = nil
@@ -44,10 +60,6 @@ enum TelemetryPrivacy {
       crash.mechanism?.meta?.machException?["subcode"] = nil
     }
     event.context?["user info"] = nil
-    for stacktrace in crashes.map(\.stacktrace) + (event.threads ?? []).map(\.stacktrace) {
-      guard let stacktrace else { continue }
-      stacktrace.registers = stacktrace.registers.filter { addressRegisters.contains($0.key) }
-    }
     // What Sentry itself attached. The app's own files join later, from its attachments hook.
     hint.attachments = []
   }
