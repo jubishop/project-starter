@@ -63,7 +63,7 @@ Besides recording the [settings](#settings), an adopter:
 5. Sets up the
    [Sentry intake and triage](../../.agents/scripts/sentry-cli/README.md#setup)
    and [AppTelemetry](../../Packages/AppTelemetry/README.md#use) as their
-   pages describe.
+   pages describe. That includes choosing whether crashes go with their text.
 6. To release or manage TestFlight testers, sets `ASC_KEY_PATH`,
    `ASC_KEY_ID`, and `ASC_ISSUER_ID` for an App Store Connect API key, which
    Xcode also signs with, whose role can upload and submit builds, such as

@@ -15,6 +15,40 @@ enum TelemetryPrivacy {
     "user.name", "user.email", "user.username", "user.ip_address",
   ]
 
+  // The mechanisms of exceptions that aren't crashes: errors and failed requests as the app met
+  // them, and hangs, terminations, and diagnostics, which Sentry words from measurements alone.
+  private static let otherMechanisms: Set<String> = [
+    "NSError", "HTTPClientError", "AppHang", "watchdog_termination", "mx_app_launch_diagnostic",
+    "mx_cpu_exception", "mx_disk_write_exception", "mx_hang_diagnostic", "mx_memory_exception",
+  ]
+  // iOS's own report of a crash. Its text is numbers and iOS's termination reason, but the raw
+  // diagnostic it attaches can hold the exception's reason.
+  private static let metricKitCrash = "MXCrashDiagnostic"
+  // The registers that only ever hold addresses. Any other can hold text itself, since a Swift
+  // string of up to 15 bytes sits in two registers, and compilers reuse even the link register.
+  private static let addressRegisters: Set<String> = ["pc", "fp", "sp"]
+
+  // Removes the text of a crash, which Sentry's crash handler takes from the exception, the Swift
+  // runtime, and memory near the crash. An exception without a mechanism is one the app wrote, and
+  // one whose mechanism is new to this list counts as a crash, so a later SDK's loses its text too.
+  static func dropCrashText(from event: Event, _ hint: Hint) {
+    let crashes = (event.exceptions ?? [])
+      .filter { $0.mechanism.map { !otherMechanisms.contains($0.type) } ?? false }
+    guard !crashes.isEmpty else { return }
+    for crash in crashes where crash.mechanism?.type != metricKitCrash {
+      crash.value = nil
+      crash.mechanism?.desc = nil
+      crash.mechanism?.data = nil
+    }
+    event.context?["user info"] = nil
+    for stacktrace in crashes.map(\.stacktrace) + (event.threads ?? []).map(\.stacktrace) {
+      guard let stacktrace else { continue }
+      stacktrace.registers = stacktrace.registers.filter { addressRegisters.contains($0.key) }
+    }
+    // What Sentry itself attached. The app's own files join later, from its attachments hook.
+    hint.attachments = []
+  }
+
   static func scrub(_ event: Event) -> Event {
     event.user = event.user?.userId.map { User(userId: $0) }
     if let request = event.request {

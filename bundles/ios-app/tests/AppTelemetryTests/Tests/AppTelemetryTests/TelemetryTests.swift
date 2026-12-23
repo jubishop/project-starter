@@ -17,6 +17,7 @@ struct TelemetryTests {
 
   private func start(
     _ environment: TelemetryEnvironment = .release("production"),
+    crashText: CrashText = .drop,
     userID: String? = nil,
     hangReporting: HangReporting = .fatalOnly,
     attachments: @escaping @Sendable () -> [Sentry.Attachment] = { [] },
@@ -33,6 +34,7 @@ struct TelemetryTests {
         build: Self.build,
         gitCommit: "0123abc",
         environment: environment,
+        crashText: crashText,
         userID: userID,
         hangReporting: hangReporting
       ),
@@ -55,6 +57,59 @@ struct TelemetryTests {
     let event = Event(level: .error)
     event.exceptions = [exception]
     return event
+  }
+
+  // A crash as Sentry's crash handler reports it on the next launch, with "Milk" everywhere its text
+  // can hold what someone typed. A short Swift string sits in the registers themselves.
+  private static func crashEvent(_ mechanism: String, type: String) -> Event {
+    let exception = Exception(value: "Milk > Oat Milk is on screen", type: type)
+    exception.mechanism = Mechanism(type: mechanism)
+    exception.mechanism?.desc = "Milk"
+    exception.mechanism?.data = [
+      "crash_info_messages": ["Fatal error: no store has Milk"], "relevant_address": "0x10",
+    ]
+    exception.mechanism?.meta = MechanismContext()
+    exception.mechanism?.meta?.signal = ["number": 6, "name": "SIGABRT"]
+    exception.stacktrace = stacktrace()
+    let thread = SentryThread(threadId: 0)
+    thread.crashed = true
+    thread.stacktrace = stacktrace()
+    let event = Event(level: .fatal)
+    event.exceptions = [exception]
+    event.threads = [thread]
+    event.context = ["user info": ["item": "Milk"]]
+    return event
+  }
+
+  private static func stacktrace() -> SentryStacktrace {
+    let frame = Frame()
+    frame.instructionAddress = "0x0000000104a1c0de"
+    return SentryStacktrace(
+      frames: [frame],
+      registers: [
+        "x0": "0x000000006b6c694d", "x1": "0xe400000000000000", "x8": "0x000000006b6c694d",
+        "lr": "0x000000006b6c694d", "pc": "0x0000000104a1c0de", "fp": "0x000000016b5dd0c0",
+      ]
+    )
+  }
+
+  // One of MetricKit's events as Sentry captures it, with iOS's raw diagnostic attached.
+  private func captureMetricKitEvent(_ mechanism: String, value: String, diagnostic: String) {
+    let exception = Exception(value: value, type: "MetricKit")
+    exception.mechanism = Mechanism(type: mechanism)
+    exception.mechanism?.data = ["termination_reason": "Namespace SIGNAL, Code 6"]
+    let event = Event(level: .error)
+    event.exceptions = [exception]
+    SentrySDK.capture(event: event) { scope in
+      scope.addAttachment(
+        Sentry.Attachment(data: Data(diagnostic.utf8), filename: "DiagnosticReport.json")
+      )
+    }
+  }
+
+  private static func exception(_ item: SentryEnvelopeCapture.Item) throws -> [String: Any] {
+    let values = (try item.json["exception"] as? [String: Any])?["values"] as? [[String: Any]]
+    return try #require(values?.only)
   }
 
   private static func tags(_ json: [String: Any]) -> [String: String] {
@@ -241,6 +296,132 @@ struct TelemetryTests {
         as? String
     }
     #expect(types.sorted() == expected)
+  }
+
+  @Test(arguments: [
+    ("nsexception", "NSInvalidArgumentException"), ("cpp_exception", "C++ Exception"),
+    ("mach", "EXC_BREAKPOINT"), ("signal", "SIGABRT"), ("user", "User Reported Exception"),
+    ("a_later_sdks_crash", "Crash"),
+  ])
+  func aDroppedCrashKeepsItsTypeSignalAndStacksButNoText(_ mechanism: String, _ type: String)
+    async throws
+  {
+    defer { capture.close() }
+    _ = start(
+      attachments: { [Sentry.Attachment(data: Data("{}".utf8), filename: "recent-log.ndjson")] },
+      processEvent: { event in
+        // The app's hook sees none of the text either, so it can't pass it on.
+        event.tags = ["seen": event.exceptions?.first?.value ?? "nothing"]
+        return event
+      }
+    )
+
+    SentrySDK.capture(event: Self.crashEvent(mechanism, type: type)) { scope in
+      scope.addAttachment(
+        Sentry.Attachment(data: Data("Milk".utf8), filename: "view-hierarchy.json")
+      )
+    }
+
+    let items = try await capture.items { $0.contains { $0.type == "event" } }
+    let event = try #require(items.filter { $0.type == "event" }.only)
+    for item in items {
+      for leak in ["Milk", "6b6c694d", "e400000000000000"] {
+        #expect(!item.text.contains(leak), "The \(item.type) contains \(leak).")
+      }
+    }
+    #expect(items.filter { $0.type == "attachment" }.map(\.filename) == ["recent-log.ndjson"])
+    #expect(Self.tags(try event.json)["seen"] == "nothing")
+    let exception = try Self.exception(event)
+    #expect(exception["type"] as? String == type)
+    let sent = exception["mechanism"] as? [String: Any]
+    #expect(sent?["type"] as? String == mechanism)
+    let signal = (sent?["meta"] as? [String: Any])?["signal"] as? [String: Any]
+    #expect(signal?["name"] as? String == "SIGABRT")
+    let threads = (try event.json["threads"] as? [String: Any])?["values"] as? [[String: Any]]
+    for holder in [exception, try #require(threads?.only)] {
+      let stacktrace = holder["stacktrace"] as? [String: Any]
+      #expect((stacktrace?["frames"] as? [Any])?.count == 1)
+      #expect(
+        stacktrace?["registers"] as? [String: String]
+          == ["pc": "0x0000000104a1c0de", "fp": "0x000000016b5dd0c0"]
+      )
+    }
+  }
+
+  @Test func aKeptCrashSendsItsText() async throws {
+    defer { capture.close() }
+    _ = start(crashText: .keep)
+
+    SentrySDK.capture(event: Self.crashEvent("mach", type: "EXC_BREAKPOINT"))
+    captureMetricKitEvent("MXCrashDiagnostic", value: "Signal:6", diagnostic: "Milk is on screen")
+
+    let items = try await capture.items { $0.count { $0.type == "event" } == 2 }
+    let crash = try #require(items.first { $0.text.contains("EXC_BREAKPOINT") })
+    let exception = try Self.exception(crash)
+    #expect(exception["value"] as? String == "Milk > Oat Milk is on screen")
+    let data = (exception["mechanism"] as? [String: Any])?["data"] as? [String: Any]
+    #expect(data?["crash_info_messages"] as? [String] == ["Fatal error: no store has Milk"])
+    let contexts = try crash.json["contexts"] as? [String: Any]
+    #expect((contexts?["user info"] as? [String: String]) == ["item": "Milk"])
+    #expect(crash.text.contains("6b6c694d"))
+    #expect(items.filter { $0.type == "attachment" }.map(\.text) == ["Milk is on screen"])
+  }
+
+  // iOS's own report of a crash words it from numbers, but its raw diagnostic can hold the reason.
+  // The others hold only measurements and stacks.
+  @Test func droppingCrashTextWithholdsOnlyACrashsRawDiagnostic() async throws {
+    defer { capture.close() }
+    _ = start()
+
+    captureMetricKitEvent(
+      "MXCrashDiagnostic",
+      value: "MachException Type:10 Code:0 Signal:6",
+      diagnostic: "Milk is on screen"
+    )
+    let measured = [
+      "mx_app_launch_diagnostic", "mx_cpu_exception", "mx_disk_write_exception",
+      "mx_hang_diagnostic", "mx_memory_exception",
+    ]
+    for mechanism in measured {
+      captureMetricKitEvent(mechanism, value: "\(mechanism) 2.5 s", diagnostic: mechanism)
+    }
+
+    let items = try await capture.items { $0.count { $0.type == "event" } == measured.count + 1 }
+    let attached = items.filter { $0.type == "attachment" }
+    #expect(attached.map(\.text).sorted() == measured)
+    #expect(attached.allSatisfy { $0.filename == "DiagnosticReport.json" })
+    let exceptions = try items.filter { $0.type == "event" }.map(Self.exception)
+    #expect(
+      Set(exceptions.compactMap { $0["value"] as? String })
+        == Set(measured.map { "\($0) 2.5 s" } + ["MachException Type:10 Code:0 Signal:6"])
+    )
+    for exception in exceptions {
+      let data = (exception["mechanism"] as? [String: Any])?["data"] as? [String: String]
+      #expect(data == ["termination_reason": "Namespace SIGNAL, Code 6"])
+    }
+  }
+
+  // What the app captures is its own to word, and hangs and terminations are worded by Sentry.
+  @Test func droppingCrashTextLeavesTheAppsOwnErrorsAndHangsAlone() async throws {
+    defer { capture.close() }
+    _ = start()
+
+    let own = Event(level: .error)
+    own.exceptions = [Exception(value: "NSCocoaErrorDomain 512", type: "SaveFailure")]
+    SentrySDK.capture(event: own)
+    SentrySDK.capture(event: Self.hangEvent("Fatal App Hang Fully Blocked"))
+    SentrySDK.capture(
+      error: NSError(domain: "Feed", code: 7, userInfo: [NSDebugDescriptionErrorKey: "No feed"])
+    )
+
+    let events = try await capture.items(ofType: "event", count: 3)
+    #expect(
+      Set(try events.map { try Self.exception($0)["value"] as? String })
+        == ["NSCocoaErrorDomain 512", "App hanging for at least 2000 ms.", "No feed (Code: 7)"]
+    )
+    let captured = try #require(events.first { $0.text.contains("No feed") })
+    let contexts = try captured.json["contexts"] as? [String: Any]
+    #expect(contexts?["user info"] != nil)
   }
 
   @Test func hooksAttachFilesToEachErrorEventAndProcessItBeforeTheScrub() async throws {
