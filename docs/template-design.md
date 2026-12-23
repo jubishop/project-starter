@@ -1786,8 +1786,9 @@ The `ios-app` bundle's Sentry helpers also carry Screenr's
 because it named Screenr's binary and Sentry project
 ([issue #124](https://github.com/jubishop/project-starter/issues/124)).
 AppTelemetry has sentry-cocoa attach iOS's raw diagnostic to every MetricKit
-event, and Sentry keeps only 250 frames of a hang's call tree, so the
-attachment holds evidence the event lacks. These choices shaped it:
+event, except a crash's in an app that sets `crashText: .drop`, and Sentry keeps
+only 250 frames of a hang's call tree, so the attachment holds evidence the
+event lacks. These choices shaped it:
 
 - It reads the app's binary from `appBinary`, which the release commands'
   archive check already uses, and the app's Sentry project from the first of
