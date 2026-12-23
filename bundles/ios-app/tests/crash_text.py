@@ -25,6 +25,8 @@ CRASHES = {
 }
 # Only a hang takes this long. A crash and its sending take under a second.
 HANG_SECONDS = 300
+# A build takes under a minute, but it may first wait in line for hours where a wrapper on PATH limits builds.
+BUILD_SECONDS = 3 * 60 * 60
 
 
 class Server(socketserver.TCPServer):
@@ -44,8 +46,9 @@ class Server(socketserver.TCPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    # A connection that sends nothing can't hold up the next one for longer than this.
-    timeout = 5
+    # A connection that sends nothing can't hold up the next one for longer than this. The SDK drops a request after 15
+    # seconds without progress, so on a busy Mac this never gives up on one first.
+    timeout = 60
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -63,7 +66,8 @@ def build(package, cache):
     print("Building " + package.name + " for the Mac.", flush=True)
     subprocess.run(["xcodebuild", "build", "-quiet", "-scheme", package.name, "-configuration", "Release",
                     "-destination", "platform=macOS,arch=arm64", "-derivedDataPath", str(cache / "DerivedData"),
-                    "-clonedSourcePackagesDirPath", str(cache / "SourcePackages")], cwd=package, check=True)
+                    "-clonedSourcePackagesDirPath", str(cache / "SourcePackages")], cwd=package, check=True,
+                   timeout=BUILD_SECONDS)
     return cache / "DerivedData/Build/Products/Release" / package.name
 
 
@@ -94,13 +98,15 @@ def crash_and_send(program, server, crash_text, crash, texts):
         if 0 <= crashed.returncode <= 128:
             raise RuntimeError("The " + crash + " crash didn't end the program, which exited with "
                                + str(crashed.returncode) + ". " + crashed.stderr.strip())
-        deadline = time.monotonic() + HANG_SECONDS
+        began = time.monotonic()
         with subprocess.Popen([*command, "send"], stdin=subprocess.PIPE) as sender:
             try:
-                # Once the crash is here, a closed standard input has the program send whatever is left and exit.
-                while sender.poll() is None and time.monotonic() < deadline:
+                # Once the crash is here, a closed standard input has the program send whatever is left and exit. The SDK
+                # keeps a crash whose request failed, as one can on a busy Mac, and sends it again only then, so half the
+                # time is left for that.
+                while sender.poll() is None and (waited := time.monotonic() - began) < HANG_SECONDS:
                     server.handle_request()
-                    if not sender.stdin.closed and crash_event(server.bodies):
+                    if not sender.stdin.closed and (waited > HANG_SECONDS / 2 or crash_event(server.bodies)):
                         sender.stdin.close()
             finally:
                 sender.kill()

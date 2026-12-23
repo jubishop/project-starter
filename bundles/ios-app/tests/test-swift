@@ -2,13 +2,13 @@
 """Usage: bundles/ios-app/tests/test-swift [-h | --help] [BUNDLE ...]
 
 Run the tests of each Swift package the bundles sync, or those of the bundles named, for iOS in the Simulator. Each test
-package in a bundle's tests folder, named for its own folder, depends on the package it tests by path. Each run tests on
-a Simulator of its own, of the newest iPhone on the newest iOS runtime, named for its checkout and process ID, and
-deletes it afterward, so concurrent checkouts never share one; it first deletes the Simulators of earlier runs that have
-ended, such as killed ones, and the one earlier versions shared. For ios-app, it then crashes a small program for real,
-on the Mac, and checks what that sends (crash_text.py). The build and the last run's results stay in .cache/swift in
-this checkout, and the resolved packages are removed after each run. Needs Xcode with an iOS Simulator runtime, on Apple
-silicon.
+package in a bundle's tests folder, named for its own folder and ending in Tests, depends on the package it tests by
+path. Each run tests on a Simulator of its own, of the newest iPhone on the newest iOS runtime, named for its checkout
+and process ID, and deletes it afterward, so concurrent checkouts never share one; it first deletes the Simulators of
+earlier runs that have ended, such as killed ones, and the one earlier versions shared. For ios-app, it then crashes a
+small program for real, on the Mac, and checks what that sends (crash_text.py). The build and the last run's results
+stay in .cache/swift in this checkout, and the resolved packages are removed after each run. Needs Xcode with an iOS
+Simulator runtime, on Apple silicon.
 """
 from contextlib import suppress
 import json

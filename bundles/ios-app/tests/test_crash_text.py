@@ -2,19 +2,25 @@
 
 A fake CrashText leaves its crash in the folder it is given and sends it from its next launch, as the real one does.
 With .keep it sends the crash's texts, and with .drop none, unless FAKE_LEAK names a form to send the first one in.
+FAKE_HANG names the launch that hangs, and with FAKE_LOST_REQUEST the crash goes only once standard input closes, as the
+SDK sends one whose first request failed.
 """
 
 from pathlib import Path
+import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 import crash_text
-from ios_fixture import write_tool
+from ios_fixture import HANG_GUARD, write_tool
 
 PROGRAM = r'''
-import gzip, json, os, sys, urllib.request
+import gzip, json, os, sys, time, urllib.request
 setting, dsn, folder, crash, *texts = sys.argv[1:]
+if os.environ.get("FAKE_HANG") == ("send" if crash == "send" else "crash"):
+    time.sleep(''' + str(HANG_GUARD) + r''')
 left = os.path.join(folder, "crash.json")
 if crash != "send":
     with open(left, "w") as stream:
@@ -34,6 +40,8 @@ frames = [] if "FAKE_NO_STACK" in os.environ else [{"package": "/tmp/CrashText"}
 event = {"level": "fatal", "exception": {"values": [{"stacktrace": {"frames": frames}}]}}
 # The text goes in an item of its own, since it counts wherever it is.
 lines = [{"event_id": "1"}, {"type": "event"}, event, {"type": "new"}, {"sent": sent}]
+if "FAKE_LOST_REQUEST" in os.environ:
+    sys.stdin.read()
 if "FAKE_SILENCE" not in os.environ:
     body = gzip.compress("\n".join(map(json.dumps, lines)).encode())
     request = urllib.request.Request(dsn.replace("public@", ""), body, {"Content-Encoding": "gzip"})
@@ -77,6 +85,36 @@ class CrashTextTests(unittest.TestCase):
                     ("FAKE_SILENCE", "1", "The program's next launch sent no exception crash and exited with 0.")):
                 with self.subTest(fault):
                     self.assertIn(message, self.check(**{fault: value}) or "")
+
+    def send(self, waited, **env):
+        """Crash the fake program, send the crash from a launch that has seemed to run for this many seconds, and return
+        the server's count of requests."""
+        def clock():
+            yield time.monotonic() - waited
+            while True:
+                yield time.monotonic()
+
+        texts = crash_text.CRASHES["exception"].values()
+        with (mock.patch.dict("os.environ", env), crash_text.Server() as server,
+              mock.patch.object(crash_text, "time", mock.Mock(monotonic=mock.Mock(side_effect=clock())))):
+            crash_text.crash_and_send(self.program, server, "keep", "exception", texts)
+            return len(server.bodies)
+
+    def test_a_crash_whose_request_failed_is_sent_again(self):
+        self.assertEqual(self.send(crash_text.HANG_SECONDS / 2, FAKE_LOST_REQUEST="1"), 1)
+
+    def test_a_hang_ends_the_program_and_fails(self):
+        with self.subTest("crash"), mock.patch.object(crash_text, "HANG_SECONDS", 0.5):
+            with self.assertRaisesRegex(RuntimeError, "The exception crash left the program running."):
+                self.send(0, FAKE_HANG="crash")
+        with self.subTest("send"), self.assertRaisesRegex(RuntimeError, "sent no exception crash and exited with -9"):
+            self.send(crash_text.HANG_SECONDS, FAKE_HANG="send")
+        with self.subTest("build"), mock.patch.object(crash_text, "BUILD_SECONDS", 0.5):
+            tools = self.program.parent
+            write_tool(tools, "xcodebuild", "import time; time.sleep(" + str(HANG_GUARD) + ")")
+            with (mock.patch.dict("os.environ", PATH=str(tools)), mock.patch("builtins.print"),
+                  self.assertRaises(subprocess.TimeoutExpired)):
+                crash_text.build(tools, tools)
 
 
 if __name__ == "__main__":

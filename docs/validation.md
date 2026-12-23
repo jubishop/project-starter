@@ -226,9 +226,9 @@ deletes its own, and `bin/check`, stopped so, waits for that.
 Simulator tools. The command keeps its build and last results in `.cache/swift`
 and removes the resolved packages after each run, since sentry-cocoa's binary
 artifacts take over 3 GB. Outside GitHub Actions, `bin/check` runs it for each
-bundle whose Swift files, or the JSON its package reads, a change touches, and
-for all of them when that command changes; hosted runners skip it, since their
-Xcode and iOS runtime can lag the Mac's.
+bundle whose Swift files, crash test, or the JSON its package reads a change
+touches, and for all of them when that command changes; hosted runners skip it,
+since their Xcode and iOS runtime can lag the Mac's.
 
 The AppTelemetry tests start the global Sentry SDK through the package and
 read the envelopes it would send from a local `URLSession`. They cover a
@@ -249,13 +249,15 @@ memory one points at, and as a bad address. Each crash's next launch sends it to
 a server on the Mac, and everything sent is searched for the text and its bytes.
 With `.drop` none may arrive, and with `.keep` all of it must. All eight runs
 took under 3 seconds on 2026-12-23, after a build of about 25, or 5 on a warm
-one, and macOS wrote no crash report of its own. With sentry-cocoa 9.37.0 and
-9.38.0, nothing arrived with `.drop`. When it left in, by turns, a crash's
-value, `user info` context, mechanism data, registers, stack addresses, and bad
-address, the check failed each time and named the text. `test_crash_text.py`
-tests the search with a fake program, on hosted runners too. The check can't
-make MetricKit's own report of a crash, which iOS writes, so only the tests
-above cover that.
+one, and macOS wrote no crash report of its own. The check attaches no debugger
+and limits each wait, so a hang fails it and ends the program it started, and a
+crash whose request fails, as one can on a busy Mac, is sent once more. With
+sentry-cocoa 9.37.0 and 9.38.0, nothing arrived with `.drop`. When it left in,
+by turns, a crash's value, `user info` context, mechanism data, registers, stack
+addresses, and bad address, the check failed each time and named the text.
+`test_crash_text.py` tests the search, the limits, and the second sending with a
+fake program, on hosted runners too. The check can't make MetricKit's own report
+of a crash, which iOS writes, so only the tests above cover that.
 
 In the sync suite, the real bundle syncs the package into a fixture adopter,
 its manifest and sources as production code, and removing the bundle
