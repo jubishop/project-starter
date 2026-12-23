@@ -14,11 +14,11 @@ when every failure of a test run came from outside its tests.
 - A UI test whose app answered a query past XCTest's 30-second limit, as a
   starved Mac can make one, now runs once more too, and the check names it
   ([issue #188](https://github.com/jubishop/project-starter/issues/188)). That
-  takes an app log that shows it at work on the query that failed, until it
-  answered. A deadlocked app can fail its test with the same text, so without
-  that log, or when the app never answered, answered with an error, or did
-  nothing on the query for over 15 seconds, the check fails and shows the end of
-  the app's log.
+  takes an app log that shows it at work from when XCTest first asked until it
+  answered the query that failed. A deadlocked app can fail its test with the
+  same text, so without that log, or when the app never answered, answered with
+  an error, or did nothing for over 15 seconds, the check fails and shows the end
+  of the app's log.
 - In a rerun, a test that fails as expected, as Swift Testing's `withKnownIssue`
   has one do, counts as run, as it does in a first run
   ([issue #190](https://github.com/jubishop/project-starter/issues/190)).
@@ -52,11 +52,12 @@ new tests failed.
 With Xcode 27.3, `bin/check-ios` passed a small app after it ran again the UI
 test whose app once answered late, and failed it, with the end of its log, when
 the app deadlocked amid a query. `bin/check-swift-results` also failed one whose
-main thread logged 28 seconds of its own work before a late answer, and four
-tests whose app answered one query late, did no harm, and then hung. It took
-three whose app was only late, and a rerun of only a test that failed as
-expected. Before it counted only XCTest's own lines, and only in the step that
-failed, it found that the app of
+main thread logged 28 seconds of its own work before a late answer, four tests
+whose app answered one query late, did no harm, and then hung, and one whose app
+hung for 25 seconds before it began the query and then answered late. It took
+four whose app was only late, one of them at a tap, and a rerun of only a test
+that failed as expected. Before it counted only XCTest's own lines, and only from
+when XCTest first asked for the query that failed, it found that the app of
 [jubishop/screenr#981](https://github.com/jubishop/screenr/issues/981) had
 answered late, in that run's own result bundle.
 

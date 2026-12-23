@@ -47,11 +47,12 @@ STOPPED = re.compile(r"Test crashed with signal (?:term|kill)\.")
 # How the failure text begins for a test bundle whose test host app or UI test runner a Simulator didn't install or
 # launch, as one that has only just booted may not (jubishop/screenr#769).
 UNLAUNCHED = re.compile(r"Failed to install or launch the test runner\b")
-# The whole failure texts of a UI test whose app left a query unanswered past XCTest's limit. An app that a starved Mac
-# slows leaves the first (jubishop/screenr#981). A deadlocked one leaves either.
-LATE = re.compile(r"Failed to [\w ]+: Timed out while evaluating UI query\.")
-BUSY = re.compile(
-    r"Failed to (?:[\w ]+: U|u)nable to perform work on main run loop, process main thread busy for [\d.]+s")
+# What the failure text says of a UI test whose app left a query unanswered past XCTest's limit, whatever the test asked
+# for, such as 'Failed to tap "Add" Button: ' before it. A deadlocked app leaves either.
+UNANSWERED = re.compile(r"Timed out while evaluating UI query|"
+                        r"[Uu]nable to perform work on main run loop, process main thread busy")
+# The whole text of the only ones that an app slowed by a starved Mac leaves too (jubishop/screenr#981).
+LATE = re.compile(r"Failed to .+: Timed out while evaluating UI query\.")
 QUERY_SECONDS = 30
 # An app silent for longer amid a query may have hung, even if it answered in the end. In the run of
 # jubishop/screenr#981, whose app answered 8,826 queries, the longest silence was 12 seconds.
@@ -62,6 +63,8 @@ RUNNER_OUTPUT = "StandardOutputAndStandardError.txt"
 # XCTest can print these others, for what it gathers about the app.
 STEP = re.compile(r"^ +t = +(\d+\.\d+)s"
                   r"(?! +(?:Collecting debug information|Requesting snapshot of accessibility|Find:) )", re.MULTILINE)
+# How such a step ends when XCTest asks for the query of the step before again, and how many times it has.
+RETRY = re.compile(r".*\(retry (\d+)\)\n")
 TEST_START = re.compile(r"Start Test at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)")
 # A step's time is rounded, so its query can seem to begin just before it.
 STEP_SECONDS = 0.1
@@ -141,24 +144,31 @@ def build_problems(build, log, outside=None):
 
 def unfinished_queries(log, lines, start, end):
     """Return when an app began each query, between these times, that it didn't answer within XCTest's limit, given the
-    lines it logged, with what went wrong, or None if it was at work on the query until it answered."""
+    lines it logged, with since when it had been at work on queries, never silent for long, and what went wrong, or None
+    if it was at work on this one until it answered."""
     main = {line[2]: line[3] for line in lines if line[5].startswith("XCTPerformOnMainRunLoop[MT]")}
-    found, evaluating = [], {}
+    found, evaluating, working, latest = [], {}, {}, {}
     ends = [*(line.start() for line in lines[1:]), len(log)]
     for line, line_end in zip(lines, ends):
         at, (process, thread, category, message) = datetime.fromisoformat(line[1]), line.group(2, 3, 4, 5)
         if category != XCTEST:
             # An app can keep its main thread from the query while it logs work of its own.
             continue
+        begins = message.startswith("Evaluating query:")
+        if begins or thread == main.get(process) or (process, thread) in evaluating:
+            if process not in latest or (at - latest[process]).total_seconds() > SILENT_SECONDS:
+                working[process] = at
+            latest[process] = at
         for (owner, evaluator), query in evaluating.items():
             # The main thread reads the app's elements for the thread that evaluates the query. Others tell nothing.
             if owner == process and thread in (evaluator, main.get(process)):
                 query["silence"] = max(query["silence"], (at - query["last"]).total_seconds())
                 query["last"] = at
-        if message.startswith("Evaluating query:") and start <= at <= end:
+        if begins and start <= at <= end:
             if (process, thread) in evaluating:
-                found.append((evaluating[process, thread]["start"], "never answered a query"))
-            evaluating[process, thread] = {"start": at, "last": at, "silence": 0}
+                unanswered = evaluating[process, thread]
+                found.append((unanswered["start"], unanswered["since"], "never answered a query"))
+            evaluating[process, thread] = {"start": at, "since": working[process], "last": at, "silence": 0}
         elif message.startswith("Replying to query") and (process, thread) in evaluating:
             query = evaluating.pop((process, thread))
             if (at - query["start"]).total_seconds() <= QUERY_SECONDS:
@@ -170,8 +180,8 @@ def unfinished_queries(log, lines, start, end):
                 problem = f"did nothing on a query for {query['silence']:.0f} seconds before it answered"
             else:
                 problem = None
-            found.append((query["start"], problem))
-    return found + [(query["start"], "never answered a query") for query in evaluating.values()]
+            found.append((query["start"], query["since"], problem))
+    return found + [(query["start"], query["since"], "never answered a query") for query in evaluating.values()]
 
 
 def query_problem(name, texts, outputs):
@@ -179,16 +189,17 @@ def query_problem(name, texts, outputs):
     XCTest's limit, with the end of the app's log during the test, or None when that log shows the app at work on each
     such query until it answered, and each failure came from one.
 
-    XCTest tries some queries again before it fails the test, so a query answered late may have done no harm. It excuses
-    only a failure of the step it began in, since an app that has hung may not begin the next query at all."""
+    XCTest asks for most queries again, twice, before it fails the test, so a query answered late may have done no harm.
+    It excuses only a failure of the step it began in, since an app that has hung may not begin the next query at all,
+    and only when the app was at work on queries from when XCTest first asked, since one that hung then may recover."""
     test = r"^Test Case '-\[(?:\w+\.)?" + re.escape(name.partition("/")[2].replace("/", " ")) + r"\]' "
     runs = re.compile(test + r"started[^\n]*\n(.*?)" + test + r"\w+ \((\d+\.\d+) seconds\)", re.DOTALL | re.MULTILINE)
     failures, unexplained, problems, ends = 0, False, [], []
     for path, output in outputs.items():
         for run in runs.finditer(output) if Path(path).name == RUNNER_OUTPUT else ():
             _, *parts = STEP.split(run[1])
-            times, started = [float(at) for at in parts[::2]], TEST_START.search(run[1])
-            failed = [len(LATE.findall(step)) + len(BUSY.findall(step)) for step in parts[1::2]]
+            times, steps, started = [float(at) for at in parts[::2]], parts[1::2], TEST_START.search(run[1])
+            failed, retries = [len(UNANSWERED.findall(step)) for step in steps], map(RETRY.match, steps)
             if not any(failed) or not started:
                 continue
             # XCTest prints that time a moment into the test, in the first step.
@@ -200,11 +211,15 @@ def query_problem(name, texts, outputs):
                     found += unfinished_queries(log, lines, start, end)
                     during = [line[0] for line in lines if start <= datetime.fromisoformat(line[1]) <= end]
                     ends.append("\n".join([f"The end of its log in that test, from {beside}:", *during[-LAST_LINES:]]))
-            problems += [problem for _, problem in found if problem]
-            late = [(began - start).total_seconds() + STEP_SECONDS for began, problem in found if not problem]
+            problems += [problem for _, _, problem in found if problem]
+            late = [((began - start).total_seconds() + STEP_SECONDS, (since - start).total_seconds())
+                    for began, since, problem in found if not problem]
+            asked = [times[max(index - int(retry[1]), 0)] if retry else times[index]
+                     for index, retry in enumerate(retries)]
             failures += sum(failed)
-            unexplained |= any(count > sum(at <= began < after for began in late)
-                               for count, at, after in zip(failed, times, [*times[1:], float("inf")]))
+            unexplained |= any(
+                count > sum(at <= began < after and since <= first + SILENT_SECONDS for began, since in late)
+                for count, at, after, first in zip(failed, times, [*times[1:], float("inf")], asked))
     if failures >= len(texts) and not unexplained and not problems and all(LATE.fullmatch(text) for text in texts):
         return None
     problem = f"Its app {problems[0]}." if problems else "No log shows its app at work until it answered late."
@@ -238,7 +253,7 @@ def test_problems(summary, tests, outputs, outside=None, ran=()):
             if node.get("nodeType") == "Failure Message":
                 # The summary lists only a test's first failure, and a plan can run a test more than once.
                 text = node.get("name", "")
-                if LATE.fullmatch(text) or BUSY.fullmatch(text):
+                if UNANSWERED.search(text):
                     unanswered[name].append(text)
                 elif outside and not STOPPED.fullmatch(text) and not UNLAUNCHED.match(text):
                     problems.append(f"{test} failed: {text}")

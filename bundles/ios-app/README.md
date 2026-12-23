@@ -285,15 +285,20 @@ count, those of the category `Default`, from the thread that evaluated the query
 or the main thread, which reads the app's elements: an app can log its own work
 while that keeps its main thread from the query. Such a query must also have begun
 in the step that failed, by the times in the runner's output. XCTest asks up to
-three times whether an element exists, or to find it, so an app can answer late
-once, do no harm, and then hang without logging the query that fails.
+three times for most queries, such as whether an element exists, or to find one
+to tap, each in a step of its own, so an app can answer late once, do no harm,
+and then hang without logging the query that fails. Nor may XCTest have been
+silent there for over 15 seconds since it first asked, since an app that hangs
+before it begins the query can recover, and then be late with it too. The app
+answers one query at a time, so work on an earlier one isn't silence.
 
 Anything else fails the check, which prints why and the last 20 lines of the
 app's log in that test: an app that never answered, or answered with an error, a
 longer silence, or a log that is missing or shows no such query in that step. So
 does the text "Unable to perform work on main run loop, process main thread busy
 for 30.0s", which a main thread that was already stuck when the query came leaves
-more often.
+more often, and an error of either kind that the test itself threw, as
+`snapshot()` has it do.
 
 On 2026-12-22, the failed run of
 [jubishop/screenr#981](https://github.com/jubishop/screenr/issues/981) and a small
@@ -306,7 +311,8 @@ seconds, which other threads' logging didn't hide. Another small app's main thre
 spent 28 seconds on its own work, logging as it went, and then answered without
 an error, too late, so only XCTest's own lines show a hang like that. A third,
 late once, then used up its dispatch threads or stopped, and logged nothing of
-the queries that failed its test.
+the queries that failed its test. A fourth used them up just before XCTest asked,
+logged nothing for 25 seconds, and was then late with the query.
 
 Two cases look like the other kind. XCTest logs nothing while it takes one
 snapshot of a whole screen, so an app that was only slow fails the check when a

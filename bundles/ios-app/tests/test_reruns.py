@@ -30,6 +30,9 @@ ASSERTION = {**STOPPED, "testName": "testAdd()", "failureText": "XCTAssertTrue f
 LATE = {**STOPPED, "failureText": "Failed to resolve query: Timed out while evaluating UI query."}
 BUSY = {**STOPPED, "failureText": "Failed to get matching snapshots: Unable to perform work on main run loop, process "
                                   "main thread busy for 30.0s"}
+LATE_TAP = {**STOPPED, "failureText": 'Failed to tap "Add" Button: Timed out while evaluating UI query.'}
+LATE_ERROR = {**STOPPED, "failureText": 'failed: caught error: "Error Domain=com.apple.dt.XCTest.XCTFuture Code=1000 '
+                                        '"Timed out while evaluating UI query.""'}
 BUSY_TAP = {**STOPPED, "failureText": "Failed to unable to perform work on main run loop, process main thread busy for "
                                       "30.0s"}
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
@@ -37,13 +40,18 @@ SERIAL = ["-parallel-testing-enabled", "NO"]
 CLONES = ["-parallel-testing-worker-count", "3"]
 
 
-def runner_log(*texts, before=""):
+# The steps of a query that XCTest asks for again, 31 seconds after each time, before the test fails.
+ASKED = [f'    Find the "Add" Button{again}' for again in ("", " (retry 1)", " (retry 2)")]
+ASKED_BEFORE = f"    t =     8.73s {ASKED[0]}\n    t =    39.76s {ASKED[1]}\n"
+
+
+def runner_log(*texts, before="", step="Get all elements bound by index for: Descendants matching type Button"):
     """Return a UI test runner's output for a test that began at 12:03:02 and failed with these texts 153 seconds
-    later, in the step after these."""
+    later, in this step, at 12:04:13.297, after these before it."""
     test = "-[AppUITests.ListTests testList]"
     errors = "".join(f"/app/ListTests.swift:21: error: {test} : {text}\n" for text in texts)
     return (f"Test Case '{test}' started.\n    t =     0.35s Start Test at 2026-12-22 12:03:02.857\n{before}"
-            f"    t =    70.79s Get all elements bound by index for: Descendants matching type Button\n{errors}"
+            f"    t =    70.79s {step}\n{errors}"
             f"    t =   150.98s Tear Down\nTest Case '{test}' failed (153.238 seconds).\n")
 
 
@@ -132,6 +140,13 @@ class RerunTests(Reruns):
             runner = runner_log(LATE["failureText"]).replace("/app/ListTests.swift", gathered + "/app/ListTests.swift")
             self.check_with(0, Tests={**late, "logs": {RUNNER_LOG: runner, APP_LOG: log}})
             self.assertEqual(len(self.ran_tests()), 2)
+        with self.subTest("at a tap, whose query XCTest asked for three times"):
+            # The app answers one query at a time, so it began each later than XCTest asked for it, the last by 18 seconds.
+            asked = "".join(app_log(8, 16, 24, 32, reply=39.9, start=f"2026-12-22 12:{start}.300000")
+                            for start in ("03:11", "03:51", "04:31"))
+            self.check_with(0, Tests={"failures": [LATE_TAP], "logs": {
+                RUNNER_LOG: runner_log(LATE_TAP["failureText"], before=ASKED_BEFORE, step=ASKED[2]), APP_LOG: asked}})
+            self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
         with self.subTest("beside a stopped test"):
             self.check_with(0, Tests={**late, "failures": [LATE, KILLED]})
             self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME, KILLED_NAME])])
@@ -180,6 +195,16 @@ class RerunTests(Reruns):
                 runner_log(text, before="    t =    10.12s Checking existence of `\"Add\" Button`\n"
                                         "    t =    41.15s Checking existence of `\"Add\" Button` (retry 1)\n"),
                 app_log(8, 16, 24, reply=31.5, start="2026-12-22 12:03:12.630211")),
+            # An app that hangs so can recover, and then be late with the query too.
+            "a hang before it began the query": (
+                "No log shows its app at work until it answered late.", [LATE], runner_log(text),
+                app_log(8, 16, 24, reply=31.5, start="2026-12-22 12:04:30.295494")),
+            "a hang the first times XCTest asked": (
+                "No log shows its app at work until it answered late.", [LATE],
+                runner_log(text, before=ASKED_BEFORE, step=ASKED[2]), late),
+            "a tap": ("Its app never answered a query.", [LATE_TAP], runner_log(LATE_TAP["failureText"]), app_log(1, 8)),
+            "an error that the test threw": ("Its app never answered a query.", [LATE_ERROR],
+                                             runner_log(LATE_ERROR["failureText"]), app_log(1, 8)),
             "a second query": ("No log shows its app at work until it answered late.", [LATE], runner_log(text, text),
                                late),
             "no output of the runner": ("No log shows its app at work until it answered late.", [LATE], None, late),
