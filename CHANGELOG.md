@@ -3,6 +3,59 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.33.0 — 2026-12-23
+
+### Synced
+
+Both changes are in the `clip-art` bundle.
+
+- The set gains 30 drawings of pantry foods it lacked, about 430 in all
+  ([issue #193](https://github.com/jubishop/project-starter/issues/193)): dips
+  and spreads such as miso, pâté, and tapenade; nut butters; crispbread,
+  crostini, and croutons; vegetable chips, pork rinds, and energy bites; meat
+  sticks, fish jerky, pastrami, and tinned fish; dried and freeze-dried fruit;
+  supplement, fruit, and peanut butter powders; and flavored milk, fava beans,
+  and smoothie packs. Almond butter, meat sticks, and dried fruit, once
+  synonyms of peanut butter, beef jerky, and raisins, now have their own. An
+  item keeps the drawing an app saved for it, since no key changed.
+- `ArtPicker` matches an item by the food its name ends in, once the model
+  confirms it: garlic naan gets naan, which it often missed before, while
+  measuring cups still don't get plastic cups. The bundle's
+  [page](bundles/clip-art/files/docs/clip-art/README.md#how-matching-works)
+  says how matching works now. The confirmation is a new `ArtModel` method,
+  `isKind`, whose default agrees to every such ending, so an app's own model
+  builds unchanged.
+
+An adopter that doesn't enable `clip-art` receives only the new version.
+
+### Manual follow-up
+
+For Groceries, the one adopter that enables `clip-art`: deliver the sync as
+[production code](docs/releases.md#production-files-in-bundles). Its code and
+tests need no change.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Pantry Dates gets the
+new drawings when it enables the bundle
+([jubishop/pantrydates#9](https://github.com/jubishop/pantrydates/issues/9)).
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, with the ClipArt
+package's tests in the iOS 27.0 Simulator with Xcode 27.3, and
+`bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and
+Git 2.56.1. With 4.31.0's picker, the new picker tests failed.
+
+The contact sheet of the new drawings, on light and dark, named none that was
+outside its margin or off center. With the Mac's on-device model, the names in
+the owner's Pantry Dates history got 108 right drawings, 4 wrong ones, and 3
+fallbacks, against 51, 20, and 44 before. The 7 that still miss are names, such
+as brands, that don't say what the food is.
+
+A disposable clone of Groceries synced to this release passed GroceriesKit's
+tests and its own test that runs managed scripts.
+
 ## 4.32.0 — 2026-12-23
 
 ### Synced
