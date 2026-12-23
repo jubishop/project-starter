@@ -68,11 +68,10 @@ same check. A release that drops a bundle refuses to sync an adopter that
 enables it until `--remove-bundle` removes it. An adopter that enables no
 bundle syncs as before.
 
-Beside the `ios-app` bundle's Python tests, `bundles/ios-app/tests/test-swift`
-runs the tests of its Swift packages for iOS in the Simulator. Hosted
-runners skip them, so
-`bin/check` runs it on the Mac whenever a change touches them, as
-[validation](validation.md#swift-package-tests) describes.
+Beside each bundle's Python tests, `bundles/ios-app/tests/test-swift` runs the
+tests of the bundles' Swift packages for iOS in the Simulator. Hosted runners
+skip them, so `bin/check` runs it on the Mac for each bundle whose packages a
+change touches, as [validation](validation.md#swift-package-tests) describes.
 
 ### Bundle settings
 

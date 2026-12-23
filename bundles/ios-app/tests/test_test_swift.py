@@ -116,7 +116,7 @@ def boot(state, device):
     if device["state"] == "Booted":
         return "Another test run is using Simulator " + device["name"]
     device["state"] = "Booted"
-    state["tested"].append({"name": device["name"], "udid": udid})
+    state["tested"].append({"name": device["name"], "udid": udid, "package": os.path.basename(os.getcwd())})
 
 
 problem = update(boot)
@@ -169,13 +169,16 @@ class TestSwiftTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, path)
 
-    def start(self, checkout, command=TEST_SWIFT, **env):
+    def add_package(self, checkout, bundle, name):
+        package = self.work / checkout / "bundles" / bundle / "tests" / name / "Package.swift"
+        package.parent.mkdir(parents=True)
+        package.write_text("// swift-tools-version: 6.4\n")
+
+    def start(self, checkout, command=TEST_SWIFT, *args, **env):
         """Start test-swift, or a command that runs it, from a checkout of its own that holds one test package."""
         self.copy(checkout, TEST_SWIFT, STOPS)
-        package = self.work / checkout / "bundles/ios-app/tests/SomeTests/Package.swift"
-        package.parent.mkdir()
-        package.write_text("// swift-tools-version: 6.4\n")
-        run = subprocess.Popen([sys.executable, str(self.work / checkout / command)], env={**self.env, **env},
+        self.add_package(checkout, "ios-app", "SomeTests")
+        run = subprocess.Popen([sys.executable, str(self.work / checkout / command), *args], env={**self.env, **env},
                                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         self.runs.append(run)
         return run
@@ -214,6 +217,20 @@ class TestSwiftTests(unittest.TestCase):
         self.assertEqual(sorted(checkout for checkout in ("first", "second") for simulator in tested
                                 if checkout in simulator["name"]), ["first", "second"], tested)
         self.assertEqual(self.state()["devices"], [FOREIGN])
+
+    def test_a_run_tests_every_bundles_packages_or_only_those_of_the_bundles_named(self):
+        self.add_package("checkout", "clip-art", "OtherTests")
+        for args, packages in (((), ["OtherTests", "SomeTests"]), (("clip-art",), ["OtherTests"])):
+            with self.subTest(args):
+                self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
+                shutil.rmtree(self.work / "checkout/bundles/ios-app", ignore_errors=True)
+                status, output = self.finish(self.start("checkout", TEST_SWIFT, *args))
+                self.assertEqual(status, 0, output)
+                self.assertEqual([run["package"] for run in self.state()["tested"]], packages)
+        shutil.rmtree(self.work / "checkout/bundles/ios-app")
+        status, output = self.finish(self.start("checkout", TEST_SWIFT, "vps-service"))
+        self.assertEqual(status, 2, output)
+        self.assertIn("Bundles with Swift package tests: clip-art, ios-app", output)
 
     def test_a_failed_run_deletes_its_simulator(self):
         status, output = self.finish(self.start("checkout", FAKE_TEST_STATUS="65"))
@@ -269,17 +286,20 @@ class TestSwiftTests(unittest.TestCase):
 
     def test_ctrl_c_on_bin_check_lets_the_swift_tests_delete_their_simulator(self):
         checkout = self.work / "checkout"
-        self.copy("checkout", "bin/check", "bin/sync", ".github/workflows/check.yml", STOPS)
+        self.copy("checkout", "bin/check", "bin/sync", ".github/workflows/check.yml", TEST_SWIFT, STOPS)
         (checkout / "bundles/ios-app/bundle.json").write_text('{"description": "A sample bundle."}\n')
+        self.add_package("checkout", "clip-art", "OtherTests")
+        (checkout / "bundles/clip-art/bundle.json").write_text(
+            '{"description": "Another bundle.", "gitignore": [".build/"]}\n')
         shutil.copytree(ROOT / "starter", checkout / "starter", ignore=shutil.ignore_patterns("__pycache__", ".cache"))
         (checkout / "docs").mkdir()
         (checkout / "docs/README.md").write_text("# Design\n")
-        for tests in ("tests", "bundles/ios-app/tests"):
+        for tests in ("tests", "bundles/clip-art/tests", "bundles/ios-app/tests"):
             (checkout / tests).mkdir(parents=True, exist_ok=True)
             (checkout / tests / "test_one.py").write_text(
                 "import unittest\n\n\nclass OneTests(unittest.TestCase):\n    def test_one(self):\n        pass\n")
-        # Only the test package differs from origin's default branch, so bin/check runs the Swift tests but not its
-        # real-QMD smoke check, and it runs neither in GitHub Actions.
+        # Only one bundle's test package differs from origin's default branch, so bin/check runs its Swift tests but not
+        # the other bundle's or its real-QMD smoke check, and it runs none of them in GitHub Actions.
         self.env = {key: value for key, value in self.env.items() if not key.startswith(("GIT_", "GITHUB_"))}
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         for args in (("init", "--quiet"), ("add", "--all"),
@@ -291,6 +311,7 @@ class TestSwiftTests(unittest.TestCase):
         os.killpg(run.pid, signal.SIGINT)
         status, output = self.finish(run)
         self.assertEqual(status, -signal.SIGINT, output)
+        self.assertIn("The Swift packages of ios-app changed", output)
         self.assertIn("test-swift stopped before it finished.", output)
         self.assertEqual(self.state()["devices"], [FOREIGN], output)
 

@@ -4,8 +4,8 @@
 Validate the guide, the starter's documents, the bundles as bin/sync reads them, and this repository's skills, check
 Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, and
 each bundle's tests, all at once, on the current platform. Outside GitHub Actions, a change to the knowledge tools also
-runs bin/smoke-qmd with this machine's real QMD, and a change to the ios-app bundle's Swift packages runs their tests in
-the iOS Simulator. The check has no modes: it always runs everything.
+runs bin/smoke-qmd with this machine's real QMD, and a change to a bundle's Swift packages runs their tests in the iOS
+Simulator. The check has no modes: it always runs everything.
 """
 import ast
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -28,9 +28,8 @@ from _knowledge import git
 # The knowledge module, the commands and hooks that load it, its collections, and the smoke check that runs them.
 KNOWLEDGE_TOOLS = ("bin/smoke-qmd", "starter/.config/knowledge.json", "starter/bin",
                    ":(exclude)starter/bin/check", ":(exclude)starter/bin/_checks.py")
-# The ios-app bundle's Swift packages, their tests, and the command that runs those tests in the Simulator.
+# The command that runs the tests of the bundles' Swift packages in the Simulator.
 SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
-SWIFT_PACKAGES = (SWIFT_TESTS, ":(glob)bundles/ios-app/**/*.swift")
 # The summary line unittest prints once a suite's tests finish.
 TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
 # How long the suites get to end by themselves after Ctrl-C.
@@ -72,6 +71,16 @@ def changed(paths):
     return any(git(*command, "--", *paths, root=root) for command in (
         ("diff", "--name-only", *since), ("diff", "--cached", "--name-only", *since),
         ("ls-files", "--others", "--exclude-standard")))
+
+
+def changed_swift_bundles():
+    """Return the bundles whose Swift packages' tests this checkout's changes could affect: those whose packages, the
+    JSON they read, or tests changed, or every one with such tests when the command that runs them did."""
+    bundles = sorted({path.relative_to(root).parts[1] for path in root.glob("bundles/*/tests/*/Package.swift")})
+    if changed((SWIFT_TESTS,)):
+        return bundles
+    return [name for name in bundles if changed(tuple(":(glob)bundles/" + name + "/" + pattern for pattern in (
+        "files/**/*.swift", "files/Packages/**/*.json", "tests/**/*.swift")))]
 
 
 def run_suites():
@@ -167,10 +176,11 @@ def main():
         print("The knowledge tools changed, so bin/smoke-qmd checks them with this machine's QMD.", flush=True)
         run_with_cleanup([str(root / "bin/smoke-qmd"), "--strict-diagnostics"])
     # Only the Mac has Xcode's iOS Simulator; hosted runners skip the Swift package tests. See docs/releases.md#bundles.
-    if os.environ.get("GITHUB_ACTIONS") != "true" and changed(SWIFT_PACKAGES):
-        print("The ios-app bundle's Swift packages changed, so " + SWIFT_TESTS + " tests them in the Simulator.",
-              flush=True)
-        run_with_cleanup([str(root / SWIFT_TESTS)])
+    swift = [] if os.environ.get("GITHUB_ACTIONS") == "true" else changed_swift_bundles()
+    if swift:
+        print("The Swift packages of " + ", ".join(swift) + " changed, so " + SWIFT_TESTS
+              + " tests them in the Simulator.", flush=True)
+        run_with_cleanup([str(root / SWIFT_TESTS), *swift])
     print("Guide, starter, and bundle checks passed on " + sys.platform + ".")
     return 0
 
