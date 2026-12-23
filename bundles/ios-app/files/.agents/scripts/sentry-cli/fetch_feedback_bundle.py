@@ -7,9 +7,10 @@ JSON; events.json, with a data list, and event_<id>.json for the event; activiti
 list; notes.json; attachments.json, the event's attachment list; and attachments/, every attachment, downloaded as
 download_event_attachments.py does.
 
-The summary gives the submission time, release, environment, commit, device, and OS; whether the person was signed
-in, from whether the event has a user ID, which it leaves out; whether they left contact details, without them; the
-event ID; the attachments; the activity and note counts; and the person's message, quoted line by line. The message
+The summary gives the submission time, release, environment, commit, device, and OS; whether the event has a user ID,
+without it, which says only that the app set one, not that the person was signed in; whether they left contact details,
+without them; the event ID; the attachments; the activity and note counts; and the person's
+message, quoted line by line. The message
 is the issue's metadata.message, or else the event's feedback context, or else unavailable, never Sentry's title,
 summary, or AI categories, which only paraphrase it. Activities and notes are optional evidence: one it can't fetch
 prints a warning, leaves its file out, and shows as unavailable.
@@ -84,6 +85,7 @@ def main():
     contexts = event.get("contexts") if isinstance(event.get("contexts"), dict) else {}
     form = contexts.get("feedback") if isinstance(contexts.get("feedback"), dict) else {}
     message = metadata.get("message") or form.get("message")
+    contact = "left" if metadata.get("contact_email") or form.get("contact_email") else "none"
     tags = {tag.get("key"): tag.get("value") for tag in event.get("tags") or [] if isinstance(tag, dict)}
 
     def tag(*keys):
@@ -93,8 +95,7 @@ def main():
     print(f"  Submitted: {event.get('dateCreated') or issue.get('firstSeen')}")
     print(f"  Release: {tag('release')}  Environment: {tag('environment')}  Commit: {tag('git-commit-hash')}")
     print(f"  Device: {tag('device.model', 'device')}  OS: {tag('os')}")
-    print(f"  Person: {'signed in' if (event.get('user') or {}).get('id') else 'signed out'}; "
-          f"{'left contact details' if metadata.get('contact_email') or form.get('contact_email') else 'no contact'}")
+    print(f"  User ID: {'present' if (event.get('user') or {}).get('id') else 'none'}  Contact details: {contact}")
     print(f"  Event: {event['id']}")
     print(f"  Attachments: {', '.join(oneline(row['name']) for row in rows) or 'none'}")
     print(f"  Activities: {len(optional['activities']['activity']) if 'activities' in optional else 'unavailable'}")

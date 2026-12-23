@@ -1557,6 +1557,9 @@ gives the setup; these choices shaped it:
   testers each report matters more than the rare spam that triage closes.
   Reporting archived feedback instead was rejected, since archived feedback
   seems to leave Sentry's issue search after about 30 days.
+- A user ID never counts as a sign-in, since an app without accounts can send
+  its device's identifier as one, as PodHaven does
+  ([issue #209](https://github.com/jubishop/project-starter/issues/209)).
 
 ### vps-service bundle — 2026-12-16
 

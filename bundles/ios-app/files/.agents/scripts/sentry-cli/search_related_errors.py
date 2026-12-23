@@ -7,7 +7,7 @@ times in UTC with Z, such as 2026-11-08T20:00:00Z..2026-11-08T20:30:00Z, since s
 as local time.
 
 With --bundle it reads a fetch_feedback_bundle.py directory and searches the person's errors by user.id, or by the
-event's release and environment, release-wide, when they were signed out, from 10 minutes before the submission to
+event's release and environment, release-wide, when the event has no user ID, from 10 minutes before the submission to
 1 minute after, widening the start to 30 minutes before when that finds nothing. It prints the matches nearest the
 submission first.
 
@@ -63,7 +63,7 @@ def plan(bundle):
         terms, scope = {"user.id": str(user)}, "the same person"
     elif tags.get("release"):
         terms = {key: str(tags[key]) for key in ("release", "environment") if tags.get(key)}
-        scope = "release-wide, since the person was signed out"
+        scope = "release-wide, since the event has no user ID"
     else:
         raise Failure("the feedback event has neither a user ID nor a release to search by")
     if not all(SAFE.fullmatch(value) for value in terms.values()):

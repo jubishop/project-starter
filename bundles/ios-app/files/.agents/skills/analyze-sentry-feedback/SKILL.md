@@ -89,8 +89,9 @@ earlier issues with
 
 Fetch it and its attachments into the triage's working directory, `<dir>`,
 with `fetch_feedback_bundle.py <slug> --out <dir>/bundle`, and show the user
-its summary as a short private header. From the event, also read the user ID
-and the device and OS contexts. Read the owner's notes in `notes.json` and
+its summary as a short private header. From the event, also read the device
+and OS contexts and the user ID, which shows only that the app set one, not
+that the person was signed in. Read the owner's notes in `notes.json` and
 Sentry's activity, such as a spam flag, in `activities.json`, in time order.
 
 ### Attachments
@@ -186,7 +187,7 @@ This issue tracks [Sentry feedback `<shortId>`](<permalink>) (`<project>:<numeri
 
 ## Sentry record
 
-- **Feedback:** sent <PT date> from build `<release>` (commit `<commit>`), <signed in or signed out>; <attachment kinds and counts, or "none">
+- **Feedback:** sent <PT date> from build `<release>` (commit `<commit>`), <only where the app has accounts: signed in or signed out>; <attachment kinds and counts, or "none">
 - **Screen:** <the screen and its interface state, without content>
 - **Related Sentry issues:** <for each, the linked short ID, sanitized title, exception, top in-app frames, and tracking issue; or "None">
 

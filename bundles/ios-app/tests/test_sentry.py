@@ -55,6 +55,13 @@ COMMENTS = {"6": [{"body": "<!-- snissue:1005 -->\nanalyze first", "author": BOT
 LABELS = ["sentry-issue", "sentry-feedback", "area: ios", "area: server", "investigation", "p2"]
 
 
+def event(event_id, entries=(), tags=None, **fields):
+    """Return an event as Sentry's API gives it, with entries of (type, values)."""
+    return {"id": event_id, "dateCreated": "2026-12-14T00:00:00Z",
+            "entries": [{"type": kind, "data": {"values": values}} for kind, values in entries],
+            "tags": [{"key": key, "value": value} for key, value in (tags or {}).items()], **fields}
+
+
 def make_fake(directory, name, source):
     path = directory / name
     path.write_text(f"#!{sys.executable}\n{source}")
@@ -508,7 +515,7 @@ class HelperTests(AdopterTests):
         self.assertEqual({path.name: path.read_bytes() for path in downloaded.iterdir()},
                          {"screenshot-1.jpg": files["a1"], "a2-evil_log.ndjson": files["a2"],
                           "a3-screenshot-1.jpg": files["a3"]})
-        self.assertIn("  Person: signed in; left contact details", summary)
+        self.assertIn("  User ID: present  Contact details: left", summary)
         self.assertIn("  Release: com.example.App@1.0+7  Environment: production  Commit: unknown", summary)
         self.assertIn("  Activities: 1", summary)
         self.assertIn("  Notes: unavailable", summary)
@@ -564,6 +571,14 @@ class HelperTests(AdopterTests):
         self.assertIsNotNone(found, printed)
         self.assertIn("  #1  open  marker, not analyzed  Tracking",
                       self.helper("find_tracking_issues.py", "--issue", found[1]).stdout)
+
+    def test_a_release_wide_search_says_the_event_has_no_user_id(self):
+        bundle = self.work / "bundle"
+        bundle.mkdir()
+        (bundle / "events.json").write_text(json.dumps({"data": [event("f1", tags={"release": "1.0"})]}))
+        printed = self.helper("search_related_errors.py", "--bundle", str(bundle), "--out",
+                              str(self.work / "wide.json")).stdout
+        self.assertIn("Query: release:1.0 (release-wide, since the event has no user ID)\n", printed)
 
     def close(self, state, *args, code=0):
         """Run close_sentry_issue.py on an issue in the given state, whose "fake" configures the fake CLI instead."""
