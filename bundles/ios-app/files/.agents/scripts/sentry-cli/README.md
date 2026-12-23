@@ -122,6 +122,10 @@ prints a warning when Sentry can't give it, and its file is left out: a
 missing file never means zero. An empty list Sentry did give is saved and
 shown as empty.
 
+Only `https://sentry.io` serves the audit log, which records deletions. The CLI
+sends a relative `organizations/` path to the organization's region host, which
+answers 404, so the skills give the log's whole URL.
+
 ## Tests
 
 Project Starter's `bundles/ios-app/tests` runs the intake, commands, and
