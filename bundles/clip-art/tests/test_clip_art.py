@@ -96,7 +96,6 @@ class CheckTests(ClipArtFixture):
             "apples.svg uses the element image, which the style guide doesn't allow",
             "apples.svg's href 'apple.png' must refer to an ID in the drawing"])
 
-
     def test_a_key_the_latest_release_has_must_stay(self):
         script = self.work / "bundle/check-clip-art"
         bag = item("bag", "other", False)

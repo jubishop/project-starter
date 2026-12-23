@@ -206,22 +206,22 @@ do not establish real-QMD compatibility on a CI runner.
 
 The bundles' Swift packages keep their tests in `bundles/<name>/tests`, which
 never syncs. `bundles/ios-app/tests/test-swift` runs them for iOS in the
-Simulator, or only those of the bundles it is given. Each run creates a Simulator of its
-own, named for its checkout and process ID, and deletes it afterward, so
-concurrent checkouts never share one, and first deletes those of ended runs,
-such as killed ones. That adds at most a few seconds to a run of about 25 on
-a warm build, where a Mac-wide lock on one shared Simulator would make a
-concurrent run wait out the other. A run also deletes the Simulator earlier
-versions shared, named exactly "Project Starter Swift tests", once it is shut
-down. A run stopped by Ctrl-C, a SIGTERM, or a closed terminal still deletes
-its own, and `bin/check`, stopped so, waits for that. `test_test_swift.py`
-beside the command checks all of this against fake Simulator tools. The command
-keeps its build and last results in `.cache/swift` and removes the resolved
-packages after each run, since sentry-cocoa's binary artifacts take over 3 GB.
-Outside GitHub Actions, `bin/check` runs it for each bundle whose Swift files,
-or the JSON its package reads, a change touches, and for all of them when that
-command changes; hosted runners skip it, since their Xcode and iOS runtime can
-lag the Mac's.
+Simulator, or only those of the bundles it is given. Each run creates a
+Simulator of its own, named for its checkout and process ID, and deletes it
+afterward, so concurrent checkouts never share one, and first deletes those of
+ended runs, such as killed ones. That adds at most a few seconds to a run of
+about 25 on a warm build, where a Mac-wide lock on one shared Simulator would
+make a concurrent run wait out the other. A run also deletes the Simulator
+earlier versions shared, named exactly "Project Starter Swift tests", once it
+is shut down. A run stopped by Ctrl-C, a SIGTERM, or a closed terminal still
+deletes its own, and `bin/check`, stopped so, waits for that.
+`test_test_swift.py` beside the command checks all of this against fake
+Simulator tools. The command keeps its build and last results in `.cache/swift`
+and removes the resolved packages after each run, since sentry-cocoa's binary
+artifacts take over 3 GB. Outside GitHub Actions, `bin/check` runs it for each
+bundle whose Swift files, or the JSON its package reads, a change touches, and
+for all of them when that command changes; hosted runners skip it, since their
+Xcode and iOS runtime can lag the Mac's.
 
 The AppTelemetry tests start the global Sentry SDK through the package and
 read the envelopes it would send from a local `URLSession`. They cover a
