@@ -3,6 +3,82 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.32.0 — 2026-12-23
+
+### Synced
+
+Both changes are in the `ios-app` bundle.
+
+- `AppTelemetry` can keep a crash's text out of Sentry, and each app must say
+  whether it does
+  ([issue #194](https://github.com/jubishop/project-starter/issues/194)). That
+  text can hold what people typed: an exception's reason can describe what is
+  on screen, and Sentry puts strings it finds in memory near a crash in the
+  reason's place. With `crashText: .drop`, a crash keeps its type, signal, and
+  stacks, and loses its reason, user info, and runtime messages, the registers
+  that can hold text, and iOS's raw diagnostic. Hangs keep theirs. `.keep`
+  sends all of it, as `AppTelemetry` always did before. The setting has no
+  default, so an app doesn't build until it chooses.
+- The Sentry setup has the app's project remove the sender's city, region, and
+  country, which Sentry derives from the connection an event arrives over even
+  though `AppTelemetry` sends no IP address
+  ([issue #195](https://github.com/jubishop/project-starter/issues/195)). Its
+  [new step](bundles/ios-app/files/.agents/scripts/sentry-cli/README.md#setup)
+  sends the project a rule the bundle now syncs, which covers errors, crashes,
+  feedback, and the spans of traces.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Pantry Dates, PodHaven, and
+Screenr: the sync changes `AppTelemetry`'s sources,
+[production files](docs/releases.md#production-files-in-bundles), so it goes
+through the adopter's pull request with `bin/check --full`. In the same pull
+request, give `TelemetryConfiguration` its `crashText`, after `environment`,
+and make the docs that say what the app sends match it:
+
+- **Groceries and Screenr:** `.drop`. Screenr's `SentryPrivacyTests` and
+  `SentryPrivacyComparisonTests` expect a crash's reason, so have them expect it
+  gone, and a hang's kept.
+- **Pantry Dates:** `.drop`, in place of its own rule: remove `SentryPrivacy`'s
+  event scrub, the `processEvent` hook that runs it, and
+  `enableMetricKitRawPayload = false`. Hangs then attach iOS's raw diagnostic.
+- **PodHaven:** `.keep`, since it reports its own messages and error details on
+  purpose.
+
+Crashes change with each app's next release. The four apps' Sentry projects have
+had the location rule since 2026-12-23, so they need no setup step, but Pantry
+Dates' and PodHaven's docs say otherwise until this pull request corrects them.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Groceries', PodHaven's,
+and Screenr's own tests that run managed scripts passed with this release's
+files.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, with the AppTelemetry
+package's tests in the iOS 27.0 Simulator with Xcode 27.3, and `bin/check-linux`
+passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. With the
+rule off, the tests of a dropped crash's text and raw diagnostic failed.
+
+A Release build of a small app on this package, with sentry-cocoa 9.37.0,
+crashed in the iOS 27.0 Simulator from a Swift runtime failure, an
+`NSException`, and a bad memory access, each while it held the name of an item,
+and sent each crash to a temporary Sentry project on its next launch. With
+`.keep`, Sentry stored the name in the first two crashes' reasons and, in the
+first and third, as the bytes of a register. With `.drop`, no event held it, and
+each kept its type, signal, and stacks. That build still sent the link register,
+which this release drops too. Before the location rule, Sentry stored a city,
+region, and country with an error, feedback, and a trace's spans; `$user.geo.**`
+alone left them on a trace's child spans. With the rule, that build's error,
+feedback, trace, log, and crashes held none.
+
+In disposable clones of Groceries, Pantry Dates, and Screenr with this release's
+files and follow-up, their kits' Sentry tests passed.
+
 ## 4.31.0 — 2026-12-23
 
 ### Synced
