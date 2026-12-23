@@ -80,6 +80,31 @@ final class SentryEnvelopeCapture: Sendable {
     throw Timeout()
   }
 
+  // Leaves a watchdog termination as Sentry holds one back, with its run's session, for the next
+  // start to send.
+  func leaveHeldReport(sessionOf installationID: String) throws {
+    let report: [String: Any] = [
+      "run_id": UUID().uuidString, "source": "watchdogTermination",
+      "event": [
+        "event_id": "0123456789abcdef0123456789abcdef", "timestamp": 1_798_000_000,
+        "platform": "cocoa", "level": "fatal",
+      ],
+      "session": [
+        "sid": UUID().uuidString, "did": installationID, "init": true, "status": "crashed",
+        "started": "2026-12-23T18:00:00.000Z", "timestamp": "2026-12-23T18:01:00.000Z", "seq": 1,
+        "errors": 1, "attrs": ["release": "com.example.App@1.1+1"],
+      ],
+    ]
+    let projects = try FileManager.default.contentsOfDirectory(
+      at: cache.appending(path: "io.sentry"),
+      includingPropertiesForKeys: nil
+    )
+    for project in projects where project.hasDirectoryPath {
+      try JSONSerialization.data(withJSONObject: report)
+        .write(to: project.appending(path: "held-fatal-report.json"))
+    }
+  }
+
   func close() {
     SentrySDK.close()
     CapturingURLProtocol.forget(host)

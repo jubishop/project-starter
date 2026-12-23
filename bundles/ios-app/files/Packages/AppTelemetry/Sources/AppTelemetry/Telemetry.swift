@@ -117,6 +117,9 @@ public final class Telemetry: Sendable {
     // A session counts a launch and names the install, whether or not the app set a user, and no
     // callback sees it, so only an app that turns this on sends any.
     options.enableAutoSessionTracking = false
+    // In an app that traces, the span of a file read or written on the main thread holds a stack,
+    // whose paths have the ID of the app's folder, and no callback sees it either.
+    options.enableFileIOTracing = false
     hooks.configureOptions(options)
 
     // An initial scope the app sets runs after Telemetry's, so it adds to the commit tag and empty

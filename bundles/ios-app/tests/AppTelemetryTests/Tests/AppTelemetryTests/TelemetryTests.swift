@@ -365,6 +365,81 @@ struct TelemetryTests {
     }
   }
 
+  // An earlier version with sessions on can leave one inside a watchdog termination that Sentry held.
+  @Test func aHeldReportGoesWithoutItsSessionUnlessTheAppAsksForSessions() async throws {
+    defer { capture.close() }
+    for sessions in [false, true] {
+      _ = start(configureOptions: { $0.enableAutoSessionTracking = sessions })
+      try capture.leaveHeldReport(sessionOf: try await capture.installationID())
+      SentrySDK.close()
+      _ = start(configureOptions: { $0.enableAutoSessionTracking = sessions })
+      let items = try await capture.items { $0.count { $0.type == "event" } == (sessions ? 2 : 1) }
+      #expect(items.contains { $0.text.contains("\"crashed\"") } == sessions)
+      SentrySDK.close()
+    }
+  }
+
+  // iOS keeps an app, its data, and its app group in folders named with an ID of the install's own.
+  // An app's code has that path in every stack and image, and an error about a file names it.
+  @Test func reportsNameTheAppsFoldersWithoutTheirIDs() async throws {
+    defer { capture.close() }
+    _ = start(configureOptions: { $0.tracesSampleRate = 1 })
+    let id = "7F3A0C52-1B7E-4D0A-9C55-2E8D4B6A9F10"
+    let app = "/private/var/containers/Bundle/Application/"
+    let group = "/private/var/mobile/Containers/Shared/AppGroup/"
+    let data = "/var/mobile/Containers/Data/Application/"
+
+    let frame = Frame()
+    frame.package = "\(app)\(id)/App.app/App"
+    let system = Frame()
+    system.package = "/usr/lib/libobjc.A.dylib"
+    let image = DebugMeta()
+    image.codeFile = "\(app)\(id)/App.app/Frameworks/Kit.framework/Kit"
+    let event = Event(level: .error)
+    let exception = Exception(value: "No room in \(group)\(id)/list.sqlite.", type: "StoreError")
+    exception.mechanism = Mechanism(type: "NSError")
+    exception.mechanism?.desc = "file://\(data)\(id)"
+    exception.stacktrace = SentryStacktrace(frames: [system, frame], registers: [:])
+    let thread = SentryThread(threadId: 0)
+    let threadFrame = Frame()
+    threadFrame.package = frame.package
+    thread.stacktrace = SentryStacktrace(frames: [threadFrame], registers: [:])
+    event.exceptions = [exception]
+    event.threads = [thread]
+    event.debugMeta = [image]
+    event.context = [
+      "user info": [NSFilePathErrorKey: "\(data)\(id)/Library/Application Support/a"]
+    ]
+    SentrySDK.capture(event: event)
+    let trace = SentrySDK.startTransaction(name: "Load feed", operation: "ui.load")
+    let span = trace.startChild(operation: "file.read")
+    span.setData(value: "\(data)\(id)/Documents/feed.json", key: "file.path")
+    span.finish()
+    trace.finish()
+
+    let sent = try #require(try await capture.items(ofType: "event").only)
+    let json = try sent.json
+    let values = (json["exception"] as? [String: Any])?["values"] as? [[String: Any]]
+    let threads = (json["threads"] as? [String: Any])?["values"] as? [[String: Any]]
+    let packages = ((values ?? []) + (threads ?? []))
+      .flatMap { ($0["stacktrace"] as? [String: Any])?["frames"] as? [[String: Any]] ?? [] }
+      .compactMap { $0["package"] as? String }
+    #expect(packages == ["/usr/lib/libobjc.A.dylib", "\(app)App.app/App", "\(app)App.app/App"])
+    let images = (json["debug_meta"] as? [String: Any])?["images"] as? [[String: Any]]
+    #expect(
+      images?.map { $0["code_file"] as? String } == ["\(app)App.app/Frameworks/Kit.framework/Kit"]
+    )
+    #expect(values?.first?["value"] as? String == "No room in \(group)list.sqlite.")
+    let details = (json["contexts"] as? [String: Any])?["user info"] as? [String: String]
+    #expect(details == [NSFilePathErrorKey: "\(data)Library/Application Support/a"])
+    let transaction = try #require(try await capture.items(ofType: "transaction").only)
+    #expect(!sent.text.contains(id))
+    #expect(!transaction.text.contains(id))
+    let spans = try transaction.json["spans"] as? [[String: Any]]
+    let path = (spans?.first?["data"] as? [String: Any])?["file.path"] as? String
+    #expect(path == "\(data)Documents/feed.json")
+  }
+
   // Who used the earlier run isn't known, and Sentry fills in its own ID for the install.
   @Test func anEarlierRunsEventCarriesNoUserEvenOnceTheAppSetsOne() async throws {
     defer { capture.close() }

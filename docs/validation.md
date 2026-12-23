@@ -234,8 +234,9 @@ The AppTelemetry tests start the global Sentry SDK through the package and read
 the envelopes it would send from a local `URLSession`. They cover a development
 build that starts nothing, the release, dist, environment, and commit tag, an
 event that names another build, MetricKit, the user and URL scrub, an app
-without a user, whose reports hold no ID of the install or device, sessions for
-an app that asks, environment changes in events and logs, both hang policies,
+without a user, whose reports hold no ID of the install or device, the ID in the
+paths of the app's folders, sessions for an app that asks, one left in a report
+Sentry held back, environment changes in events and logs, both hang policies,
 crashes that keep or drop their text, registers, and raw diagnostics, stack
 addresses outside loaded code, the hooks, feedback, the breadcrumb hook's
 changes in both events and feedback, which an app's own breadcrumb callback

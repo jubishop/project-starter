@@ -18,13 +18,21 @@ README said that an app without a user sends none, but Sentry added its own:
   turns them on in `configureOptions`, and the package's
   [README](bundles/ios-app/files/Packages/AppTelemetry/README.md#decisions) says
   what they carry. With them off, the package also deletes a session that the
-  app's last version left open, which Sentry would send with the next crash.
+  app's last version left open, or in a report Sentry held back, which Sentry
+  would send with a crash.
 - **No device hash.** Events, crashes, and feedback lose `device_app_hash`,
   which was the same in every report from one device.
+- **No folder ID.** iOS names the folders of an app, its data, and its app group
+  with IDs it makes up for each install. The app's was in the path of every stack
+  frame and loaded image of its own code, so in nearly every event and crash, and
+  an error about a file could name any of them. Paths now go without the ID.
+  Sentry's tracing of file reads and writes, whose stacks no callback can scrub,
+  is off unless an app turns it on; the one app that traces, Screenr, had it off.
 - **No installation ID in a user's place.** Sentry put it in the logs and
   metrics of an app without a user and, in every app, in the hang, CPU, and disk
   write reports that MetricKit delivers to a later run. Those reports now go
-  without a user, so their Sentry issues count none.
+  without a user, so their Sentry issues count none, which the
+  `analyze-sentry-issue` skill now says.
 
 What a device had queued to send before it updated goes out as the app's last
 version wrote it.

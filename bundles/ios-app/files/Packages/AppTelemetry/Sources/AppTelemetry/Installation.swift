@@ -25,7 +25,8 @@ final class Installation: Sendable {
   }
 
   // Deletes the session that a run with sessions on left open. Sentry would send it with the next
-  // crash, however much later, even with sessions off. Each DSN has a folder of its own.
+  // crash, however much later, even with sessions off. A watchdog termination that Sentry held back,
+  // to add what MetricKit says of it, keeps its session inside. Each DSN has a folder of its own.
   func deleteSessions() {
     let files = FileManager.default
     let projects = try? files.contentsOfDirectory(
@@ -35,6 +36,14 @@ final class Installation: Sendable {
     for project in projects ?? [] {
       for session in ["session.current", "session.crashed", "session.abnormal"] {
         try? files.removeItem(at: project.appending(path: session))
+      }
+      let held = project.appending(path: "held-fatal-report.json")
+      if let data = try? Data(contentsOf: held),
+        var report = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        report.removeValue(forKey: "session") != nil,
+        let rest = try? JSONSerialization.data(withJSONObject: report)
+      {
+        try? rest.write(to: held, options: .atomic)
       }
     }
   }

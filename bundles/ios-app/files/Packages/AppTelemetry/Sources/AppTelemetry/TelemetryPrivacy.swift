@@ -4,9 +4,9 @@ import Sentry
 // Sentry's last look at what it sends, through its beforeSend, beforeBreadcrumb, beforeSendSpan,
 // beforeSendLog, and beforeSendMetric callbacks. Sentry is set to collect no personal data, and this
 // removes any that slips through: the user keeps only the opaque ID the app set, a URL loses its
-// credentials, query, and fragment, and the device keeps no name or ID. Beyond its URLs, what the
-// app itself writes, such as messages, error details, and breadcrumb data, is the app's to scrub
-// through its processEvent and processBreadcrumb hooks.
+// credentials, query, and fragment, a path the ID of the app's folder, and the device keeps no name or
+// ID. Beyond its URLs and paths, what the app itself writes, such as messages, error details, and
+// breadcrumb data, is the app's to scrub through its processEvent and processBreadcrumb hooks.
 enum TelemetryPrivacy {
   // Breadcrumb and span data that holds a URL, and data that holds a URL's query or fragment.
   private static let urlKeys: Set<String> = ["url", "to", "from", "http.url", "url.full"]
@@ -81,18 +81,28 @@ enum TelemetryPrivacy {
     }
     event.serverName = nil
     // Contexts include a captured error's user info, which holds a failed request's URL.
-    if var context = event.context?.mapValues({ $0.mapValues(reducingURLs(inValue:)) }) {
+    if var context = event.context?.mapValues({ $0.mapValues(reducing(value:)) }) {
       context["device"]?["name"] = nil
       context["app"]?[deviceHash] = nil
       event.context = context
     }
     for exception in event.exceptions ?? [] {
-      exception.value = exception.value.map(reducingURLs(in:))
+      exception.value = exception.value.map(reducing(text:))
       // A captured error's description and user info, which Sentry copies here too.
       if let mechanism = exception.mechanism {
-        mechanism.desc = mechanism.desc.map(reducingURLs(in:))
-        mechanism.data = mechanism.data?.mapValues(reducingURLs(inValue:))
+        mechanism.desc = mechanism.desc.map(reducing(text:))
+        mechanism.data = mechanism.data?.mapValues(reducing(value:))
       }
+    }
+    // The app's own code is in its folder, so every stack and list of loaded images has its path.
+    let stacktraces =
+      (event.exceptions ?? []).map(\.stacktrace) + (event.threads ?? []).map(\.stacktrace)
+      + [event.stacktrace]
+    for frame in stacktraces.compactMap(\.self).flatMap(\.frames) {
+      frame.package = frame.package.map(droppingFolderIDs(in:))
+    }
+    for image in event.debugMeta ?? [] {
+      image.codeFile = image.codeFile.map(droppingFolderIDs(in:))
     }
     // The scope's own breadcrumbs skip beforeBreadcrumb, so each event's are scrubbed here too.
     event.breadcrumbs = event.breadcrumbs?.compactMap(scrub)
@@ -100,7 +110,7 @@ enum TelemetryPrivacy {
   }
 
   static func scrub(_ breadcrumb: Breadcrumb) -> Breadcrumb? {
-    breadcrumb.message = breadcrumb.message.map(reducingURLs(in:))
+    breadcrumb.message = breadcrumb.message.map(reducing(text:))
     for (key, value) in breadcrumb.data ?? [:] {
       if droppedKeys.contains(key) {
         breadcrumb.setData(value: nil, key: key)
@@ -112,12 +122,16 @@ enum TelemetryPrivacy {
   }
 
   static func scrub(_ span: any Span) -> (any Span)? {
-    span.spanDescription = span.spanDescription.map(reducingURLs(in:))
+    span.spanDescription = span.spanDescription.map(reducing(text:))
     for (key, value) in span.data {
       if droppedKeys.contains(key) {
         span.removeData(key: key)
-      } else if urlKeys.contains(key), let url = value as? String {
-        span.setData(value: reduce(url), key: key)
+      } else if let text = value as? String {
+        // Sentry's span of a file being read or written has its whole path.
+        span.setData(
+          value: urlKeys.contains(key) ? reduce(text) : droppingFolderIDs(in: text),
+          key: key
+        )
       }
     }
     return span
@@ -158,17 +172,33 @@ enum TelemetryPrivacy {
 
   private static var webURL: Regex<Substring> { /https?:\/\/[^\s"'<>]+/.ignoresCase() }
 
-  // Text, such as a crash reason or a span's "GET <url>", with each web URL in it reduced.
-  static func reducingURLs(in text: String) -> String {
-    text.replacing(webURL) { reduce(String($0.output)) }
+  // The ID of a folder iOS gives an app or its app group. iOS makes it up for each install, and an app
+  // group's outlives updates, so it is the same in every report from one install.
+  private static var folderID: Regex<(Substring, Substring)> {
+    /(\/Containers\/(?:Bundle|Data|Shared)\/[a-z]+\/)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/?/
+      .ignoresCase()
   }
 
-  // Data with each web URL in its strings, however deeply nested, reduced.
-  static func reducingURLs(inValue value: Any) -> Any {
+  // Text with the ID of each app's folder out of its paths, which keep the rest: Sentry knows an app's
+  // own code by /private/var/containers/Bundle/Application.
+  static func droppingFolderIDs(in text: String) -> String {
+    // Most text has no such path, and an event can have hundreds of images.
+    guard text.localizedCaseInsensitiveContains("/Containers/") else { return text }
+    return text.replacing(folderID) { $0.output.1 }
+  }
+
+  // Text, such as a crash reason or a span's "GET <url>", with each web URL in it reduced and each
+  // path without its folder's ID.
+  static func reducing(text: String) -> String {
+    droppingFolderIDs(in: text.replacing(webURL) { reduce(String($0.output)) })
+  }
+
+  // Data with the text in it, however deeply nested, reduced so.
+  static func reducing(value: Any) -> Any {
     switch value {
-    case let text as String: reducingURLs(in: text)
-    case let dictionary as [String: Any]: dictionary.mapValues(reducingURLs(inValue:))
-    case let array as [Any]: array.map(reducingURLs(inValue:))
+    case let text as String: reducing(text: text)
+    case let dictionary as [String: Any]: dictionary.mapValues(reducing(value:))
+    case let array as [Any]: array.map(reducing(value:))
     default: value
     }
   }
