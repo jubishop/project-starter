@@ -3,6 +3,71 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.34.0 — 2026-12-23
+
+### Synced
+
+In the `ios-app` bundle, `AppTelemetry` no longer sends an ID of the install or
+the device that the app never set
+([issue #203](https://github.com/jubishop/project-starter/issues/203)). Its
+README said that an app without a user sends none, but Sentry added its own:
+
+- **Sessions are off.** Each time an app opened, Sentry got a session with its
+  start, its length, and the installation ID, a random one that Sentry keeps for
+  the install, whether or not the app set a user. An app that wants sessions
+  turns them on in `configureOptions`, and the package's
+  [README](bundles/ios-app/files/Packages/AppTelemetry/README.md#decisions) says
+  what they carry. With them off, the package also deletes a session that the
+  app's last version left open, which Sentry would send with the next crash.
+- **No device hash.** Events, crashes, and feedback lose `device_app_hash`,
+  which was the same in every report from one device.
+- **No installation ID in a user's place.** Sentry put it in the logs and
+  metrics of an app without a user and, in every app, in the hang, CPU, and disk
+  write reports that MetricKit delivers to a later run. Those reports now go
+  without a user, so their Sentry issues count none.
+
+What a device had queued to send before it updated goes out as the app's last
+version wrote it.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Pantry Dates,
+PodHaven, and Screenr: the sync changes `AppTelemetry`'s sources,
+[production files](docs/releases.md#production-files-in-bundles), so it goes
+through the adopter's pull request with `bin/check --full`. No app's code or
+tests need a change. In the same pull request, correct what these docs say:
+
+- **Screenr:** `ios/README.md` says that Sentry's session counts use its
+  installation ID. The app now sends no sessions.
+- **Pantry Dates:** `docs/ios-app.md` says that a report has no user ID or IP
+  address. It now has no ID of the install or device either, and Sentry no
+  longer learns when a person opens the app.
+
+Reports change with each app's next release.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, with the AppTelemetry
+package's tests in the iOS 27.0 Simulator with Xcode 27.3, and `bin/check-linux`
+passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On
+4.33.1's package, the new tests found an ID in everything an app without a user
+sends: sessions, events, traces, logs, metrics, and feedback.
+
+A Release program on macOS crashed for real while its scope held the device hash
+and it had a session open. With sessions off, its next launch sent neither; with
+sessions on, it sent the session without the hash. On 4.33.1's package, the
+launch sent the hash each time, and the session with sessions off too.
+
+Disposable clones of the five adopters, synced to this release, passed the
+telemetry tests of the Groceries, Pantry Dates, and Screenr kits, and the tests
+of Groceries, Health, PodHaven, and Screenr that run managed scripts.
+
 ## 4.33.1 — 2026-12-23
 
 ### Synced
