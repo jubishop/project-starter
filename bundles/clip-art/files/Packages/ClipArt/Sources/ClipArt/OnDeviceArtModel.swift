@@ -66,12 +66,14 @@ public struct OnDeviceArtModel: ArtModel {
         You check shopping lists. Say whether an item is a kind of the product named. Flavors and \
         varieties of a food are kinds of it: lemon yogurt is a kind of yogurt. A different product \
         whose name ends the same isn't: a cupcake pan isn't a pan of cupcakes, and a hot plate isn't \
-        a dinner plate.
+        a dinner plate. Nor is a different food: jalapeno peppers aren't the black pepper in a \
+        shaker, and lemon juice isn't orange juice.
         """
     )
-    // The drawing's own name tells apart what a short synonym leaves open, such as cups.
+    // The drawing's own name tells apart what a one-word synonym leaves open, such as cups.
     let shown = drawing.name.lowercased()
-    let product = term == shown ? "\"\(term)\"" : "\"\(term)\", as in \"\(shown)\""
+    let isClear = term == shown || term.contains(" ")
+    let product = isClear ? "\"\(term)\"" : "\"\(term)\", as in \"\(shown)\""
     return try await Self.answer {
       try await session.respond(
         to: "Is \"\(name)\" a kind of \(product)?",

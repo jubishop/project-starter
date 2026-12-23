@@ -372,7 +372,7 @@
       "name": "Lemons",
       "category": "produce",
       "expires": true,
-      "synonyms": ["lemon", "meyer lemons"]
+      "synonyms": ["lemon", "meyer lemons", "lemon juice"]
     },
     {
       "key": "lettuce",
@@ -386,7 +386,7 @@
       "name": "Limes",
       "category": "produce",
       "expires": true,
-      "synonyms": ["lime", "key limes"]
+      "synonyms": ["lime", "key limes", "lime juice"]
     },
     {
       "key": "lychees",
@@ -526,14 +526,14 @@
       "name": "Potatoes",
       "category": "produce",
       "expires": true,
-      "synonyms": ["potato", "russet potatoes", "yukon gold", "red potatoes", "baking potatoes"]
+      "synonyms": ["potato", "russet potatoes", "yukon gold", "red potatoes", "baking potatoes", "mashed potatoes"]
     },
     {
       "key": "pumpkins",
       "name": "Pumpkins",
       "category": "produce",
       "expires": true,
-      "synonyms": ["pumpkin", "pie pumpkin"]
+      "synonyms": ["pumpkin", "pie pumpkin", "pumpkin puree", "canned pumpkin"]
     },
     {
       "key": "radishes",
@@ -652,7 +652,7 @@
       "name": "Tomatoes",
       "category": "produce",
       "expires": true,
-      "synonyms": ["tomato", "roma tomatoes", "vine tomatoes", "heirloom tomatoes", "beefsteak tomatoes"]
+      "synonyms": ["tomato", "roma tomatoes", "vine tomatoes", "heirloom tomatoes", "beefsteak tomatoes", "tomato juice"]
     },
     {
       "key": "turnips",
@@ -918,7 +918,7 @@
       "name": "Bread",
       "category": "bakery",
       "expires": true,
-      "synonyms": ["loaf", "loaf of bread", "sourdough", "rye bread", "artisan bread", "boule"]
+      "synonyms": ["loaf", "loaf of bread", "sourdough", "rye bread", "artisan bread", "boule", "cornbread"]
     },
     {
       "key": "breadsticks",
@@ -1296,7 +1296,7 @@
       "name": "Almond butter",
       "category": "pantry",
       "expires": true,
-      "synonyms": ["nut butter", "cashew butter", "mixed nut butter", "seed butter"]
+      "synonyms": ["nut butter", "cashew butter", "mixed nut butter", "seed butter", "sunflower butter"]
     },
     {
       "key": "applesauce",
@@ -1366,7 +1366,7 @@
       "name": "Canned fruit",
       "category": "pantry",
       "expires": true,
-      "synonyms": ["canned peaches", "fruit cocktail", "canned pineapple"]
+      "synonyms": ["canned peaches", "fruit cocktail", "canned pineapple", "fruit cups", "canned apricots"]
     },
     {
       "key": "canned-soup",
@@ -1478,7 +1478,7 @@
       "name": "Fruit powder",
       "category": "pantry",
       "expires": true,
-      "synonyms": ["powdered fruit", "berry powder", "lemon powder", "kiwi powder", "strawberry powder", "acai powder"]
+      "synonyms": ["powdered fruit", "berry powder", "lemon powder", "strawberry powder", "kiwi powder", "acai powder"]
     },
     {
       "key": "granola",
@@ -1492,7 +1492,7 @@
       "name": "Hazelnut spread",
       "category": "pantry",
       "expires": true,
-      "synonyms": ["chocolate spread", "chocolate hazelnut spread"]
+      "synonyms": ["chocolate spread", "chocolate hazelnut spread", "cookie butter"]
     },
     {
       "key": "honey",
@@ -1506,7 +1506,7 @@
       "name": "Jam",
       "category": "pantry",
       "expires": true,
-      "synonyms": ["jelly", "preserves", "marmalade", "strawberry jam", "grape jelly", "apple butter"]
+      "synonyms": ["jelly", "preserves", "marmalade", "strawberry jam", "grape jelly", "apple butter", "pumpkin butter"]
     },
     {
       "key": "lasagna-noodles",
@@ -1828,7 +1828,7 @@
       "name": "Paprika",
       "category": "condiments-and-spices",
       "expires": true,
-      "synonyms": ["smoked paprika", "chili powder", "cayenne"]
+      "synonyms": ["smoked paprika", "chili powder", "cayenne", "cayenne pepper", "crushed red pepper", "red pepper flakes"]
     },
     {
       "key": "pesto",
@@ -1989,7 +1989,7 @@
       "name": "Fish jerky",
       "category": "snacks-and-sweets",
       "expires": true,
-      "synonyms": ["salmon jerky", "smoked salmon jerky", "tuna jerky", "dried fish"]
+      "synonyms": ["salmon jerky", "tuna jerky", "dried fish"]
     },
     {
       "key": "freeze-dried-fruit",
@@ -2017,7 +2017,7 @@
       "name": "Granola bars",
       "category": "snacks-and-sweets",
       "expires": true,
-      "synonyms": ["granola bar", "protein bars", "cereal bars", "energy bars", "snack bars", "bars", "nut bars", "seed bars", "hemp bars"]
+      "synonyms": ["granola bar", "protein bars", "cereal bars", "energy bars", "snack bars", "bars", "nut bars", "seed bars", "fig bars", "hemp bars", "oat bars", "goji bars"]
     },
     {
       "key": "gum",
@@ -2220,7 +2220,7 @@
       "name": "Frozen berries",
       "category": "frozen",
       "expires": true,
-      "synonyms": ["frozen fruit", "frozen strawberries", "frozen blueberries", "smoothie fruit"]
+      "synonyms": ["frozen fruit", "frozen strawberries", "frozen blueberries", "smoothie fruit", "frozen cherries"]
     },
     {
       "key": "frozen-burritos",
@@ -2416,7 +2416,7 @@
       "name": "Iced tea",
       "category": "drinks",
       "expires": true,
-      "synonyms": ["sweet tea", "bottled tea", "ice tea"]
+      "synonyms": ["sweet tea", "bottled tea", "ice tea", "iced green tea"]
     },
     {
       "key": "juice-boxes",
@@ -2479,14 +2479,14 @@
       "name": "Soda",
       "category": "drinks",
       "expires": true,
-      "synonyms": ["pop", "soft drink", "cola", "root beer", "ginger ale", "soda cans"]
+      "synonyms": ["pop", "soft drink", "cola", "root beer", "ginger ale", "soda cans", "ginger beer"]
     },
     {
       "key": "sparkling-water",
       "name": "Sparkling water",
       "category": "drinks",
       "expires": true,
-      "synonyms": ["seltzer", "club soda", "mineral water", "tonic water", "carbonated water"]
+      "synonyms": ["seltzer", "club soda", "mineral water", "tonic water", "carbonated water", "seltzer water"]
     },
     {
       "key": "sports-drinks",
@@ -2794,7 +2794,7 @@
       "name": "Feminine care",
       "category": "personal-care",
       "expires": false,
-      "synonyms": ["tampons", "pads", "sanitary pads", "panty liners", "period products"]
+      "synonyms": ["tampons", "pads", "sanitary pads", "panty liners", "period products", "menstrual cups"]
     },
     {
       "key": "hairbrushes",

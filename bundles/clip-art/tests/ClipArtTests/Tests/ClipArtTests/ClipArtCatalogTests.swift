@@ -51,6 +51,15 @@ struct ClipArtCatalogTests {
     #expect(try clipArt().named(text)?.key == key)
   }
 
+  // Their last words alone name another drawing: orange juice, baby food, beer, butter, or cups.
+  @Test(arguments: [
+    ("Lemon juice", "lemons"), ("Pumpkin puree", "pumpkins"), ("Ginger beer", "soda"),
+    ("Sunflower butter", "almond-butter"), ("Fruit cups", "canned-fruit"),
+  ])
+  func foodsWithAMisleadingLastWordAreListedWhole(text: String, key: String) throws {
+    #expect(try clipArt().named(text)?.key == key)
+  }
+
   @Test(arguments: ["", "...", "screwdriver", "milk crate", "grocery bag"])
   func namesNoDrawingShowsMatchNothing(text: String) throws {
     #expect(try clipArt().named(text) == nil)
