@@ -5,12 +5,15 @@ control characters and cut to a length, and only so many frames, breadcrumbs, an
 the file its helper saved.
 """
 
+from datetime import datetime, timedelta, timezone
 import re
 import sys
 
 sys.dont_write_bytecode = True
 from _sentry import oneline  # noqa: E402
 
+# The shortest time Sentry keeps an event, on its Developer plan; other plans keep one for longer.
+EVENT_RETENTION = timedelta(days=30)
 STANDARD_CONTEXTS = {"app", "culture", "device", "os", "runtime", "trace"}
 METRICKIT = re.compile(r"mx_|MX")  # The mechanisms of what MetricKit reports, such as mx_hang_diagnostic.
 EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS, BREADCRUMBS, FAILED_REQUESTS = 3, 4, 12, 15, 15, 5
@@ -29,6 +32,24 @@ def rows(value):
 
 def counted(number, noun):
     return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def moment(value):
+    """Parse an ISO 8601 time, taking one without a zone as UTC, or return None."""
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def expired(item):
+    """Whether an item that Sentry lists no events for has outlived them, instead of being too new for that.
+
+    Sentry gives an item no lastSeen once its last event is gone, so then the time of its first event decides.
+    """
+    last = moment(item.get("lastSeen") or item.get("firstSeen"))
+    return last is not None and datetime.now(timezone.utc) - last > EVENT_RETENTION
 
 
 def tags(event):

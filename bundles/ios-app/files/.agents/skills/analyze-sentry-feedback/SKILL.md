@@ -75,6 +75,13 @@ No output means that no deletion is on record, so it most likely expired, as
 an item does about 90 days after its last event; an error says nothing either
 way. Report which, then continue from the GitHub history alone.
 
+Feedback that Sentry finds can still have outlived its event, which expires
+sooner, after 30 days on Sentry's Developer plan. Step 3's fetch then says so
+and saves what remains: the message, release, activity, and notes, without
+attachments, breadcrumbs, a user ID, or errors near the report. Report the
+event as expired, not the feedback as gone, and diagnose from those and the
+GitHub history.
+
 ## Step 2: Find the tracking issue and history
 
 Review the tracking history as `track-sentry-findings` describes, listing the
@@ -99,11 +106,11 @@ Sentry's activity, such as a spam flag, in `activities.json`, in time order.
 
 View each screenshot for the screen and state the message describes, and
 read the logs around the submission as `docs/sentry-triage.md` describes. No
-attachments at all means the person sent none and the app had nothing to
-attach; say so. The app writes and uploads these files and Sentry only
-carries them, so a log that is missing, empty, or ends far from the
-submission reflects the app's logging or attachment behavior, where any fix
-belongs; say how it limits the timeline.
+attachments at all, unless the event expired, means the person sent none and
+the app had nothing to attach; say so. The app writes and uploads these files
+and Sentry only carries them, so a log that is missing, empty, or ends far
+from the submission reflects the app's logging or attachment behavior, where
+any fix belongs; say how it limits the timeline.
 
 ### Build and known fixes
 

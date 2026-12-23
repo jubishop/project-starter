@@ -1565,6 +1565,12 @@ gives the setup; these choices shaped it:
   stack to its summarizer, since Sentry marks frames without a binary or name
   there as the app's. A failed request counts by its level too, because
   sentry-cocoa records one that got no response without a status.
+- A fetch of an item that outlived its events succeeds with what remains, so
+  triage goes on
+  ([issue #207](https://github.com/jubishop/project-starter/issues/207)). It
+  calls events expired only once the item's last known event is over 30 days
+  old, Sentry's shortest retention, and fails for a newer item that lists none,
+  since something else is then wrong.
 - A user ID never counts as a sign-in, since an app without accounts can send
   its device's identifier as one, as PodHaven does
   ([issue #209](https://github.com/jubishop/project-starter/issues/209)).

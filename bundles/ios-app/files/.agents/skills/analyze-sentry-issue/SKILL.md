@@ -74,6 +74,12 @@ No output means that no deletion is on record, so it most likely expired, as
 an item does about 90 days after its last event; an error says nothing either
 way. Report which, then continue from the GitHub history alone.
 
+An issue that Sentry finds can still have outlived its events, which expire
+sooner, after 30 days on Sentry's Developer plan. Step 3's fetch then says so
+and saves what remains: the title and exception, lifetime totals, first and
+last release, and activity. Report the events as expired, not the issue as
+gone, and diagnose from those and the GitHub history.
+
 ## Step 2: Find the tracking issue and history
 
 Review the tracking history as `track-sentry-findings` describes, listing the

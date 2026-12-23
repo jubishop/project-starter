@@ -5,6 +5,7 @@ projects, and each test runs the adopter's copies against fake sentry, gh, and c
 """
 
 import base64
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,8 @@ GIT = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_AUTHOR_
        "GIT_AUTHOR_EMAIL": "test@example.invalid", "GIT_COMMITTER_NAME": "Test",
        "GIT_COMMITTER_EMAIL": "test@example.invalid"}
 BOT = {"__typename": "Bot", "login": "github-actions"}
+# Longer ago than Sentry keeps events, but not their issue or feedback item.
+EXPIRED = "2026-01-05T00:00:00Z"
 FINDINGS = "<!-- analyze-sentry-issue-findings:start -->\n## Findings\n<!-- analyze-sentry-issue-findings:end -->"
 
 
@@ -683,6 +686,68 @@ class HelperTests(AdopterTests):
         self.assertEqual(digest[17], "    2026-12-14T00:00:17  http  failed request  sent [31mred  method=PUT "
                                      "status_code=404 url=https://example.com/late")
         self.assertEqual(len(digest), 18)
+
+    def test_an_item_whose_events_expired_keeps_what_sentry_still_holds(self):
+        # Once its last event is gone, Sentry gives an item no lastSeen.
+        old = {"firstSeen": EXPIRED, "lastSeen": None, "firstRelease": {"version": "com.example.App@1.0+7"},
+               "lastRelease": {"version": "com.example.App@1.1+9"}}
+        endpoint = f"organizations/{ORG}/issues/2002/"
+        rest = {endpoint + "events/?full=true&limit=1": [], endpoint + "activities/": {"activity": [{"type": "note"}]},
+                endpoint + "notes/": [{"id": "1"}]}
+        self.write_sentry({"issues": {"2002": dict(self.FEEDBACK, **old), "1001": dict(self.ISSUE, **old)},
+                           "api": rest})
+        bundle = self.work / "feedback"
+        summary = self.helper("fetch_feedback_bundle.py", "2002", "--out", str(bundle)).stdout
+        self.assertEqual(sorted(path.name for path in bundle.iterdir()),
+                         ["activities.json", "events.json", "issue.json", "notes.json"])
+        self.assertEqual(summary, f"""\
+Feedback app-ios:2002 — APP-IOS-9
+  Submitted: {EXPIRED}
+  Release: com.example.App@1.0+7
+  Event: expired from Sentry, with its attachments, breadcrumbs, user ID, tags, and contexts
+  Contact details: left
+  Activities: 1
+  Notes: 1
+  Output: {bundle}
+
+Message:
+> Line one
+> [2Jline two
+""")
+        near = self.helper("search_related_errors.py", "--bundle", str(bundle), "--out", str(self.work / "near.json"),
+                           code=1).stderr
+        self.assertIn("the feedback's event expired from Sentry, and any errors near it with it", near)
+
+        issue_out = self.work / "issue"
+        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(issue_out)).stdout
+        self.assertIn("  Sentry's lifetime events: 5  Users: 3\n"
+                      "    First seen: 2026-01-05T00:00:00Z  Last seen: unknown\n", summary)
+        self.assertIn("  Releases: first com.example.App@1.0+7, last com.example.App@1.1+9\n", summary)
+        self.assertTrue(summary.endswith("\nRepresentative events: none, since every event expired from Sentry, with "
+                                         "its stacks, breadcrumbs, tags, and attachments\n"), summary)
+        self.assertEqual(sorted(path.name for path in issue_out.iterdir()),
+                         ["counts.json", "events.json", "issue.json", "probe_counts.json"])
+        # A search can match nothing for its own reasons, unless Sentry counts no events at all.
+        self.assertIn("since every event expired from Sentry",
+                      self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "narrowed"),
+                                  "--event-query", "os:27").stdout)
+        scope = {"query": "issue.id:1001 !has:diagnostic-run", "field": "count()",
+                 "rows": [{"count()": 3, "count_unique(user)": 2, "min(timestamp)": "c", "max(timestamp)": "d"}]}
+        self.write_sentry({"issues": {"1001": dict(self.ISSUE, **old)}, "explore": [scope]})
+        filtered = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "filtered"), "--event-query",
+                               "os:27", code=1).stderr
+        self.assertIn("no representative events matched the issue and the requested filters", filtered)
+        self.assertNotIn("expired", filtered)
+        self.assertIn("no representative events matched", self.helper(
+            "fetch_issue_bundle.py", "1001", "--out", str(self.work / "unlisted"), code=1).stderr)
+
+        # An item too new for its events to have expired has some that Sentry hasn't listed.
+        new = {"firstSeen": datetime.now(timezone.utc).isoformat(), "lastSeen": None}
+        self.write_sentry({"issues": {"2002": dict(self.FEEDBACK, **new), "1001": dict(self.ISSUE, **new)},
+                           "api": rest})
+        for helper, item in (("fetch_feedback_bundle.py", "2002"), ("fetch_issue_bundle.py", "1001")):
+            missing = self.helper(helper, item, "--out", str(self.work / f"new-{item}"), code=1).stderr
+            self.assertIn("too recent to have expired", missing)
 
     def test_a_related_errors_numeric_id_finds_its_tracking_issue(self):
         self.write_sentry({"explore": [{"query": "project:[app-ios,app-server] is:unhandled", "rows": [
