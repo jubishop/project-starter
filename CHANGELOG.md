@@ -16,9 +16,9 @@ Both changes are in the `ios-app` bundle.
   on screen, and Sentry puts strings it finds in memory near a crash in the
   reason's place. With `crashText: .drop`, a crash keeps its type, signal, and
   stacks, and loses its reason, user info, and runtime messages, the registers
-  that can hold text, and iOS's raw diagnostic. Hangs keep theirs. `.keep`
-  sends all of it, as `AppTelemetry` always did before. The setting has no
-  default, so an app doesn't build until it chooses.
+  and memory address that can hold text, and iOS's raw diagnostic. Hangs keep
+  theirs. `.keep` sends all of it, as `AppTelemetry` always did before. The
+  setting has no default, so an app doesn't build until it chooses.
 - The Sentry setup has the app's project remove the sender's city, region, and
   country, which Sentry derives from the connection an event arrives over even
   though `AppTelemetry` sends no IP address
@@ -31,8 +31,8 @@ An adopter that doesn't enable `ios-app` receives only the new version.
 
 ### Manual follow-up
 
-For an adopter that enables `ios-app`, Groceries, Pantry Dates, PodHaven, and
-Screenr: the sync changes `AppTelemetry`'s sources,
+For an adopter that enables `ios-app`, Groceries, Health, Pantry Dates,
+PodHaven, and Screenr: the sync changes `AppTelemetry`'s sources,
 [production files](docs/releases.md#production-files-in-bundles), so it goes
 through the adopter's pull request with `bin/check --full`. In the same pull
 request, give `TelemetryConfiguration` its `crashText`, after `environment`,
@@ -46,10 +46,12 @@ and make the docs that say what the app sends match it:
   `enableMetricKitRawPayload = false`. Hangs then attach iOS's raw diagnostic.
 - **PodHaven:** `.keep`, since it reports its own messages and error details on
   purpose.
+- **Health:** `.keep`, which follows from what its Sentry docs already decide.
 
-Crashes change with each app's next release. The four apps' Sentry projects have
-had the location rule since 2026-12-23, so they need no setup step, but Pantry
-Dates' and PodHaven's docs say otherwise until this pull request corrects them.
+Crashes change with the next release of each app that drops their text. The five
+apps' Sentry projects have had the location rule since 2026-12-23, so they need
+no setup step, but Pantry Dates' and PodHaven's docs say otherwise until this
+pull request corrects them.
 
 Every other adopter takes the
 [sync-only](docs/releases.md#sync-only-releases) path. Groceries', PodHaven's,
@@ -70,11 +72,12 @@ crashed in the iOS 27.0 Simulator from a Swift runtime failure, an
 and sent each crash to a temporary Sentry project on its next launch. With
 `.keep`, Sentry stored the name in the first two crashes' reasons and, in the
 first and third, as the bytes of a register. With `.drop`, no event held it, and
-each kept its type, signal, and stacks. That build still sent the link register,
-which this release drops too. Before the location rule, Sentry stored a city,
-region, and country with an error, feedback, and a trace's spans; `$user.geo.**`
-alone left them on a trace's child spans. With the rule, that build's error,
-feedback, trace, log, and crashes held none.
+each kept its type, signal, and stacks. That build still sent the link register
+and the address of the bad access, which this release drops too. Before the
+location rule, Sentry stored a city, region, and country with an error,
+feedback, and a trace's spans; `$user.geo.**` alone left them on a trace's child
+spans. With the rule, that build's error, feedback, trace, log, and crashes held
+none.
 
 In disposable clones of Groceries, Pantry Dates, and Screenr with this release's
 files and follow-up, their kits' Sentry tests passed.

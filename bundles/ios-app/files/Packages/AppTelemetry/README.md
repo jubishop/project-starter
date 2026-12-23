@@ -100,16 +100,18 @@ existed. Each choice, and what it changes for each app:
   handler puts strings it finds in memory near a crash in the reason's place.
   So `crashText` has no default, and each app chooses:
   - `.keep` sends the reason or those strings, the Swift runtime's message, such
-    as `Index out of range`, the exception's user info, and every register. It
-    also sends iOS's raw diagnostic of a crash, which holds the reason, when
-    `configureOptions` turns on MetricKit's crash reports. PodHaven keeps crash
-    text, since it reports its own messages and error details on purpose.
-  - `.drop` sends none of that. A crash keeps its type, signal, codes, and
-    stacks, which show where it happened, and the `pc`, `fp`, and `sp`
+    as `Index out of range`, the exception's user info, every register, and the
+    address of a bad memory access. It also sends iOS's raw diagnostic of a
+    crash, which holds the reason, when `configureOptions` turns on MetricKit's
+    crash reports. PodHaven, which reports its own messages and error details on
+    purpose, and Health keep crash text.
+  - `.drop` sends none of that. A crash keeps its type, signal, exception code,
+    and stacks, which show where it happened, and the `pc`, `fp`, and `sp`
     registers, which hold only addresses. Any other can hold text, since a Swift
-    string of up to 15 bytes sits in two of them. MetricKit's report of a crash
-    keeps its numbers and iOS's termination reason. Groceries, Screenr, and
-    Pantry Dates drop crash text.
+    string of up to 15 bytes sits in two of them, and so can the address of a
+    bad access, when the crash followed text as a pointer. MetricKit's report of
+    a crash keeps its numbers and iOS's termination reason. Groceries, Screenr,
+    and Pantry Dates drop crash text.
 
   The text goes before `processEvent` runs, so that hook never sees it. An
   exception whose mechanism the package doesn't know counts as a crash. What the
@@ -122,8 +124,8 @@ existed. Each choice, and what it changes for each app:
 - **MetricKit.** On, with iOS's raw payload, as in both apps, since Sentry
   keeps only 250 frames of a hang's call tree. A hang's payload goes even from
   an app that drops [crash text](#decisions): in iOS 27's MetricKit it holds the
-  stacks, the hang's length, the build, the device, and the names of the code's
-  signposts, and none of the app's text.
+  stacks, the hang's length, the build, the device and its region setting, and
+  the names of the code's signposts, and none of the app's text.
 - **Hangs.** By default, `HangReporting.fatalOnly` sends only the App Hang
   tracker's fatal report, sent on the next launch after a hang ended the app,
   as Screenr did: the tracker's other events reported launch stalls that held
