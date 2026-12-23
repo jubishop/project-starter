@@ -50,14 +50,21 @@ UNLAUNCHED = re.compile(r"Failed to install or launch the test runner\b")
 # The whole failure texts of a UI test whose app left a query unanswered past XCTest's limit. An app that a starved Mac
 # slows leaves the first (jubishop/screenr#981). A deadlocked one leaves either.
 LATE = re.compile(r"Failed to [\w ]+: Timed out while evaluating UI query\.")
-BUSY = re.compile(r"Failed to [\w ]+: Unable to perform work on main run loop, process main thread busy for [\d.]+s")
+BUSY = re.compile(
+    r"Failed to (?:[\w ]+: U|u)nable to perform work on main run loop, process main thread busy for [\d.]+s")
 QUERY_SECONDS = 30
 # An app silent for longer amid a query may have hung, even if it answered in the end. In the run of
 # jubishop/screenr#981, whose app answered 8,826 queries, the longest silence was 12 seconds.
 SILENT_SECONDS = 15
 # A test runner's own output. The exported diagnostics keep each app's log beside it, with -<bundle ID> in its name.
 RUNNER_OUTPUT = "StandardOutputAndStandardError.txt"
+# How each step of a test begins there, with its seconds into the test. Between a step that fails and its failure,
+# XCTest can print these others, for what it gathers about the app.
+STEP = re.compile(r"^ +t = +(\d+\.\d+)s"
+                  r"(?! +(?:Collecting debug information|Requesting snapshot of accessibility|Find:) )", re.MULTILINE)
 TEST_START = re.compile(r"Start Test at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)")
+# A step's time is rounded, so its query can seem to begin just before it.
+STEP_SECONDS = 0.1
 # What an app, or XCTest within it, logged: the time, process, thread, category, and message. The export sometimes drops
 # a few bytes, so this can begin amid another line.
 LOGGED = re.compile(
@@ -133,8 +140,8 @@ def build_problems(build, log, outside=None):
 
 
 def unfinished_queries(log, lines, start, end):
-    """Return what went wrong with each query that an app began to evaluate between these times and didn't answer within
-    XCTest's limit, given the lines it logged, or None for one that it was at work on until it answered."""
+    """Return when an app began each query, between these times, that it didn't answer within XCTest's limit, given the
+    lines it logged, with what went wrong, or None if it was at work on the query until it answered."""
     main = {line[2]: line[3] for line in lines if line[5].startswith("XCTPerformOnMainRunLoop[MT]")}
     found, evaluating = [], {}
     ends = [*(line.start() for line in lines[1:]), len(log)]
@@ -150,7 +157,7 @@ def unfinished_queries(log, lines, start, end):
                 query["last"] = at
         if message.startswith("Evaluating query:") and start <= at <= end:
             if (process, thread) in evaluating:
-                found.append("never answered a query")
+                found.append((evaluating[process, thread]["start"], "never answered a query"))
             evaluating[process, thread] = {"start": at, "last": at, "silence": 0}
         elif message.startswith("Replying to query") and (process, thread) in evaluating:
             query = evaluating.pop((process, thread))
@@ -158,37 +165,47 @@ def unfinished_queries(log, lines, start, end):
                 continue
             # The reply can take several lines, and ends with its error.
             if "(error: (null))" not in log[line.start():line_end]:
-                found.append("answered a query with an error")
+                problem = "answered a query with an error"
             elif query["silence"] > SILENT_SECONDS:
-                found.append(f"did nothing on a query for {query['silence']:.0f} seconds before it answered")
+                problem = f"did nothing on a query for {query['silence']:.0f} seconds before it answered"
             else:
-                found.append(None)
-    return found + ["never answered a query"] * len(evaluating)
+                problem = None
+            found.append((query["start"], problem))
+    return found + [(query["start"], "never answered a query") for query in evaluating.values()]
 
 
 def query_problem(name, texts, outputs):
     """Return the problem of a UI test with these failure texts, which its app left by not answering a query within
     XCTest's limit, with the end of the app's log during the test, or None when that log shows the app at work on each
-    such query until it answered."""
+    such query until it answered, and each failure came from one.
+
+    XCTest tries some queries again before it fails the test, so a query answered late may have done no harm. It excuses
+    only a failure of the step it began in, since an app that has hung may not begin the next query at all."""
     test = r"^Test Case '-\[(?:\w+\.)?" + re.escape(name.partition("/")[2].replace("/", " ")) + r"\]' "
     runs = re.compile(test + r"started[^\n]*\n(.*?)" + test + r"\w+ \((\d+\.\d+) seconds\)", re.DOTALL | re.MULTILINE)
-    explained, problems, ends = 0, [], []
+    failures, unexplained, problems, ends = 0, False, [], []
     for path, output in outputs.items():
         for run in runs.finditer(output) if Path(path).name == RUNNER_OUTPUT else ():
-            failures, started = len(LATE.findall(run[1])) + len(BUSY.findall(run[1])), TEST_START.search(run[1])
-            if not failures or not started:
+            _, *parts = STEP.split(run[1])
+            times, started = [float(at) for at in parts[::2]], TEST_START.search(run[1])
+            failed = [len(LATE.findall(step)) + len(BUSY.findall(step)) for step in parts[1::2]]
+            if not any(failed) or not started:
                 continue
-            start = datetime.fromisoformat(started[1])
-            end, found = start + timedelta(seconds=float(run[2])), []
+            # XCTest prints that time a moment into the test, in the first step.
+            begun, found = datetime.fromisoformat(started[1]), []
+            start, end = begun - timedelta(seconds=times[0]), begun + timedelta(seconds=float(run[2]))
             for beside, log in outputs.items():
                 if beside != path and Path(beside).parent == Path(path).parent:
                     lines = list(LOGGED.finditer(log))
                     found += unfinished_queries(log, lines, start, end)
                     during = [line[0] for line in lines if start <= datetime.fromisoformat(line[1]) <= end]
                     ends.append("\n".join([f"The end of its log in that test, from {beside}:", *during[-LAST_LINES:]]))
-            problems += [problem for problem in found if problem]
-            explained += failures if len(found) >= failures else 0
-    if explained >= len(texts) and not problems and all(LATE.fullmatch(text) for text in texts):
+            problems += [problem for _, problem in found if problem]
+            late = [(began - start).total_seconds() + STEP_SECONDS for began, problem in found if not problem]
+            failures += sum(failed)
+            unexplained |= any(count > sum(at <= began < after for began in late)
+                               for count, at, after in zip(failed, times, [*times[1:], float("inf")]))
+    if failures >= len(texts) and not unexplained and not problems and all(LATE.fullmatch(text) for text in texts):
         return None
     problem = f"Its app {problems[0]}." if problems else "No log shows its app at work until it answered late."
     return "\n".join([f"{name} failed: {texts[0].rstrip('.')}. {problem}", *ends])
@@ -244,8 +261,9 @@ def test_problems(summary, tests, outputs, outside=None, ran=()):
     for path, text in outputs.items():
         problems += [f"{path}:{number}: {line}" for number, line in enumerate(text.splitlines(), 1)
                      if RUNTIME_DIAGNOSTIC.search(line)]
-    for name, text in outside["tests"].items() if outside else ():
-        # The app's log must excuse a late answer even if the test tree doesn't give it.
+    for failure in summary["testFailures"] if outside else ():
+        # The app's log must excuse a late answer even if the test tree doesn't give it, or its whole bundle runs again.
+        name, text = test_name(failure.get("testIdentifierURL") or ""), failure.get("failureText") or ""
         if LATE.fullmatch(text) and name not in unanswered:
             unanswered[name].append(text)
     # Last, since bin/check-ios prints only the end of these.

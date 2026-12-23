@@ -283,13 +283,17 @@ only late when it answered each of them without an error, and XCTest's work on
 it never went silent for over 15 seconds before that. Only XCTest's own lines
 count, those of the category `Default`, from the thread that evaluated the query
 or the main thread, which reads the app's elements: an app can log its own work
-while that keeps its main thread from the query.
+while that keeps its main thread from the query. Such a query must also have begun
+in the step that failed, by the times in the runner's output. XCTest asks up to
+three times whether an element exists, or to find it, so an app can answer late
+once, do no harm, and then hang without logging the query that fails.
 
 Anything else fails the check, which prints why and the last 20 lines of the
 app's log in that test: an app that never answered, or answered with an error, a
-longer silence, or a log that is missing or shows no such query. So does the text
-"Unable to perform work on main run loop, process main thread busy for 30.0s",
-which a main thread that was already stuck when the query came leaves more often.
+longer silence, or a log that is missing or shows no such query in that step. So
+does the text "Unable to perform work on main run loop, process main thread busy
+for 30.0s", which a main thread that was already stuck when the query came leaves
+more often.
 
 On 2026-12-22, the failed run of
 [jubishop/screenr#981](https://github.com/jubishop/screenr/issues/981) and a small
@@ -300,10 +304,15 @@ limit would have been too short. The small app's main thread, stuck forever befo
 or during a query, made XCTest's code there answer with an error after 30 or 60
 seconds, which other threads' logging didn't hide. Another small app's main thread
 spent 28 seconds on its own work, logging as it went, and then answered without
-an error, too late, so only XCTest's own lines show a hang like that. One case
-fails though its app was only slow: XCTest logs nothing while it takes one
-snapshot of a whole screen, so a snapshot of over 15 seconds amid a late answer
-looks like a hang.
+an error, too late, so only XCTest's own lines show a hang like that. A third,
+late once, then used up its dispatch threads or stopped, and logged nothing of
+the queries that failed its test.
+
+Two cases look like the other kind. XCTest logs nothing while it takes one
+snapshot of a whole screen, so an app that was only slow fails the check when a
+snapshot takes over 15 seconds amid a late answer. And an app whose main thread
+hangs again and again, for under 15 seconds each time, looks slow, so its test
+runs once more.
 
 ### Evidence
 

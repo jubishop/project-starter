@@ -30,17 +30,19 @@ ASSERTION = {**STOPPED, "testName": "testAdd()", "failureText": "XCTAssertTrue f
 LATE = {**STOPPED, "failureText": "Failed to resolve query: Timed out while evaluating UI query."}
 BUSY = {**STOPPED, "failureText": "Failed to get matching snapshots: Unable to perform work on main run loop, process "
                                   "main thread busy for 30.0s"}
+BUSY_TAP = {**STOPPED, "failureText": "Failed to unable to perform work on main run loop, process main thread busy for "
+                                      "30.0s"}
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
 SERIAL = ["-parallel-testing-enabled", "NO"]
 CLONES = ["-parallel-testing-worker-count", "3"]
 
 
-def runner_log(*texts):
+def runner_log(*texts, before=""):
     """Return a UI test runner's output for a test that began at 12:03:02 and failed with these texts 153 seconds
-    later."""
+    later, in the step after these."""
     test = "-[AppUITests.ListTests testList]"
     errors = "".join(f"/app/ListTests.swift:21: error: {test} : {text}\n" for text in texts)
-    return (f"Test Case '{test}' started.\n    t =     0.00s Start Test at 2026-12-22 12:03:02.507\n"
+    return (f"Test Case '{test}' started.\n    t =     0.35s Start Test at 2026-12-22 12:03:02.857\n{before}"
             f"    t =    70.79s Get all elements bound by index for: Descendants matching type Button\n{errors}"
             f"    t =   150.98s Tear Down\nTest Case '{test}' failed (153.238 seconds).\n")
 
@@ -123,6 +125,13 @@ class RerunTests(Reruns):
         self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {LATE['failureText']}\n==>", result.stdout)
         self.assertIn(f"after a rerun of what failed only from outside the tests: {STOPPED_NAME}. Evidence:",
                       result.stdout)
+        with self.subTest("with what XCTest gathers before it reports the failure"):
+            gathered = ("    t =   100.80s     Collecting debug information to assist test failure triage\n"
+                        "    t =   100.80s         Requesting snapshot of accessibility hierarchy for app with pid 5\n"
+                        "    t =   105.12s     Find: Descendants matching type Button\n")
+            runner = runner_log(LATE["failureText"]).replace("/app/ListTests.swift", gathered + "/app/ListTests.swift")
+            self.check_with(0, Tests={**late, "logs": {RUNNER_LOG: runner, APP_LOG: log}})
+            self.assertEqual(len(self.ran_tests()), 2)
         with self.subTest("beside a stopped test"):
             self.check_with(0, Tests={**late, "failures": [LATE, KILLED]})
             self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME, KILLED_NAME])])
@@ -160,8 +169,17 @@ class RerunTests(Reruns):
                 begun + "".join(rest[:-2]) + working + "".join(rest[-2:])),
             "a busy main thread": ("No log shows its app at work until it answered late.", [BUSY],
                                    runner_log(BUSY["failureText"]), late),
+            "a busy main thread at a tap": ("Its app answered a query with an error.", [BUSY_TAP],
+                                            runner_log(BUSY_TAP["failureText"]), app_log(reply=30.1, error=timed_out)),
             "an answer in time": ("No log shows its app at work until it answered late.", [LATE], runner_log(text),
                                   app_log(8, 16, 24, reply=29.9)),
+            # XCTest tries some queries again, so one answered late can do no harm. The app then hung before it began
+            # the query that failed, as one that has used up its dispatch threads does.
+            "a hang after a late answer": (
+                "No log shows its app at work until it answered late.", [LATE],
+                runner_log(text, before="    t =    10.12s Checking existence of `\"Add\" Button`\n"
+                                        "    t =    41.15s Checking existence of `\"Add\" Button` (retry 1)\n"),
+                app_log(8, 16, 24, reply=31.5, start="2026-12-22 12:03:12.630211")),
             "a second query": ("No log shows its app at work until it answered late.", [LATE], runner_log(text, text),
                                late),
             "no output of the runner": ("No log shows its app at work until it answered late.", [LATE], None, late),
@@ -178,11 +196,12 @@ class RerunTests(Reruns):
                     self.assertRegex(result.stderr, rf"The end of its log in that test, from .+/{APP_LOG}:\n")
                     last = [line for line in log.splitlines() if line.startswith("2026-")][-1]
                     self.assertIn(f"\n{last}\ncheck-swift-results:", result.stderr)
-        with self.subTest("a failure that only the summary gives"):
-            hung = {"failures": [LATE], "silent": [STOPPED["testIdentifierURL"]],
-                    "logs": {RUNNER_LOG: runner_log(text), APP_LOG: app_log(1, 8)}}
-            self.assertIn("Its app never answered a query.\n", self.check_with(1, Tests=hung).stderr)
-            self.assertEqual(len(self.ran_tests()), 1)
+        for case, failures in (("alone", [LATE]), ("in a bundle that runs again whole", [LATE, UNLAUNCHED])):
+            with self.subTest("a failure that only the summary gives", case=case):
+                hung = {"failures": failures, "silent": [STOPPED["testIdentifierURL"]],
+                        "logs": {RUNNER_LOG: runner_log(text), APP_LOG: app_log(1, 8)}}
+                self.assertIn("Its app never answered a query.\n", self.check_with(1, Tests=hung).stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
         self.assertEqual(self.records(), [])
 
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
