@@ -17,8 +17,7 @@ bundle's suite at once, so a run takes about as long as its slowest suite,
 and a failure in any suite fails the check after all of them finish. The
 first Ctrl-C, SIGTERM, or closed terminal ends the suites and the smoke check
 too, even when only `bin/check` gets the signal. First, `bin/check` prints
-what each unfinished suite has said, whose last line names the test it was
-running.
+what each unfinished suite has said, which ends with the test it was running.
 
 The workflow cancels a job after 45 minutes. In December 2026 the macOS job
 took up to 18, so a few tests can each wait out their 5-minute `HANG_GUARD`

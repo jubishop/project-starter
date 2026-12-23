@@ -92,8 +92,8 @@ def run_suites():
     Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. No
     two suites write the same files, so running them at once keeps the check near its slowest suite's time. A reader
     of the last unittest summary, as a suite runner records a suite's test count, gets the total. A stop first prints
-    what each unfinished suite has said, whose last line names the test it was running. Then it ends every suite with
-    a SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
+    what each unfinished suite has said, which ends with the test it was running. Then it ends every suite with a
+    SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
     """
     suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
     # A log cut off mid-run still names the suites that never printed.
