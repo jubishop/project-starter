@@ -143,10 +143,12 @@ To release without a commit, first set the version in a pull request:
   TestFlight version, so set that one, 1.0.1. For an external group it can
   still commit: when Apple is already reviewing an older build of the version,
   it moves to the next patch version, 1.0.2.
-- **`bin/appstore`** moves to the next minor version, or to `--release`'s. Set
-  the App Store version, such as 2.0, then run `bin/appstore --release 2.0`,
-  which takes the version `main` already has when no release tag has it.
-  Release to TestFlight before that pull request merges, since from 2.0
-  `bin/testflight` moves on to 2.0.1. Keep other app changes out of the pull
-  request: `bin/appstore` asks before it releases app changes that testers
-  lack, and without a terminal it stops.
+- **`bin/appstore`** moves to the next minor version, or to `--release`'s,
+  unless `main` already has an App Store version that no release tag has. Set
+  that version, such as 2.0, then run `bin/appstore --release 2.0`. Without
+  `--release` it takes 2.0 too, but once `main` has moved on, only
+  `--release 2.0` stops instead of releasing another version. Release to
+  TestFlight before that pull request merges, since from 2.0 `bin/testflight`
+  moves on to 2.0.1. Keep other app changes out of the pull request:
+  `bin/appstore` asks before it releases app changes that testers lack, and
+  without a terminal it stops.

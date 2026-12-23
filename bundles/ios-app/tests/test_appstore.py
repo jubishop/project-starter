@@ -94,11 +94,13 @@ class AppStore(Fixture):
         self.give_testers_head()
         head = self.commit("🔧 build(ios): Move the version to 2.0", {VERSION_FILE: "MARKETING_VERSION = 2.0\n"})
         release = ("bin/appstore", "--release", "2.0")
-        # The gate fails before the upload.
-        result = self.run_command(*release, code=1, env={"FAKE_GATE_STATUS": "1"})
-        self.assertIn("The release gate, bin/release-gate --fast, failed.", result.stderr)
-        self.assertEqual(self.receipt(), {"version": "2.0", "notes": "Try the new search screen.", "commit": head,
-                                          "build": None, "status": "uploading"})
+        # The gate fails before the upload. Without --release, the command chooses 2.0 too, rather than skip it for 2.1.
+        for args in (("bin/appstore",), release):
+            (self.repo / ".git/ios-app-appstore-release.json").unlink(missing_ok=True)
+            result = self.run_command(*args, "--notes", "Faster search.", code=1, env={"FAKE_GATE_STATUS": "1"})
+            self.assertIn("The release gate, bin/release-gate --fast, failed.", result.stderr)
+            self.assertEqual(self.receipt(), {"version": "2.0", "notes": "Faster search.", "commit": head,
+                                              "build": None, "status": "uploading"})
         self.assertEqual((self.archives(), self.git("tag", "--points-at", "HEAD")), ([], ""))
         # Repeating it uploads and tags the build, but Apple is still processing it when the wait ends.
         result = self.run_command(*release, code=1, env={"FAKE_UPLOAD_POLLS": "1000",
@@ -107,7 +109,7 @@ class AppStore(Fixture):
         self.assertIn("==> Resuming App Store 2.0, uploading", result.stdout)
         self.assertIn("2.0 (11) did not finish processing in 1 seconds", result.stderr)
         self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v2.0b11")
-        self.assertEqual(self.gh_state()["releases"], {"v2.0b11": "Try the new search screen."})
+        self.assertEqual(self.gh_state()["releases"], {"v2.0b11": "Faster search."})
         # Repeating it again submits that build.
         self.asc.builds["build-11"]["polls"] = 0
         result = self.run_command(*release)
@@ -115,7 +117,7 @@ class AppStore(Fixture):
                       result.stdout)
         version = self.submitted("2.0")
         self.assertEqual((version["appVersionState"], version["build"]), ("WAITING_FOR_REVIEW", "build-11"))
-        self.assertEqual((len(self.archives()), len(self.uploads()), len(self.events("llm"))), (1, 1, 1))
+        self.assertEqual((len(self.archives()), len(self.uploads())), (1, 1))
         self.assertEqual({event["head"] for event in self.events("gate")}, {head})
         self.assertEqual((self.git("rev-parse", "HEAD"), self.origin_git("rev-parse", "main")), (head, head))
 
@@ -189,6 +191,15 @@ class AppStore(Fixture):
         for args in (("--status", "--notes", "x"), ("--release", "1.2.3"), ("--build", "12")):
             self.assertEqual(self.run_command("bin/appstore", *args, code=2).stdout, "")
         self.assertEqual((self.writes(), self.archives(), self.version()), ([], [], "1.0"))
+
+    def test_release_says_bin_testflight_would_skip_an_unreleased_version(self):
+        head = self.commit("🔧 build(ios): Move the version to 2.0", {VERSION_FILE: "MARKETING_VERSION = 2.0\n"})
+        result = self.run_command("bin/appstore", code=1)
+        self.assertEqual(result.stderr, "error: Stopped before releasing app changes testers don't have. Since "
+                                        "bin/testflight would move 2.0 on to 2.0.1, set an older TestFlight version in "
+                                        "a pull request, run bin/testflight, then set 2.0 again, or run bin/appstore "
+                                        "in a terminal and answer y.\n")
+        self.assertEqual((self.writes(), self.archives(), self.origin_git("rev-parse", "main")), ([], [], head))
 
     def test_deleting_the_receipt_abandons_a_release_whose_build_apple_rejected(self):
         self.give_testers_head()

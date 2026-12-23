@@ -7,13 +7,17 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 
 ### Synced
 
-- In the `ios-app` bundle, `bin/appstore --release` takes the version `main`
-  already has, such as 2.0, when no release tag has it, and then releases it
-  without a commit
+- In the `ios-app` bundle, `bin/appstore` releases an App Store version that
+  `main` already has, such as 2.0, without a commit when no release tag has it
   ([issue #197](https://github.com/jubishop/project-starter/issues/197)).
-  Before, it refused that version, so every App Store upload first committed a
-  version change to `main`. It still refuses a version that a tag has, and now
-  names the `--build` that submits that tag's build.
+  Before, `--release 2.0` refused that version, so every App Store upload first
+  committed a version change to `main`, and without `--release` the command
+  skipped it for the next minor version, 2.1. `--release` still refuses a
+  version that a tag has, and now names the `--build` that submits that tag's
+  build. When testers lack app changes, the command no longer says to run
+  `bin/testflight` first from such a version, since that would move 2.0 on to
+  2.0.1. An adopter's own script that needs the version the command would
+  choose gets it from `next_store_version` in `bin/_ios_release.py`.
 - The bundle's [page](bundles/ios-app/files/docs/ios-app/README.md#releases)
   says how to release with `bin/testflight` or `bin/appstore` without a commit:
   set the version in a pull request first.

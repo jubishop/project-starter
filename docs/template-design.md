@@ -1758,8 +1758,10 @@ their settings; these choices shaped them:
 - Export options are generated, with the team the archive names, so no app
   keeps an `ExportOptions.plist`. Retries of App Store Connect reads ride
   out a moment's 429 or 5xx in long waits; changes are never repeated.
-- `bin/appstore --release` takes the version `main` already has, so an app
-  whose release must not commit can set the version in a pull request
+- `bin/appstore` releases an App Store version that `main` already has and no
+  release tag has, with or without `--release`, so an app whose release must
+  not commit can set the version in a pull request, and a caller that never
+  passes `--release` doesn't skip it for the next minor version
   ([issue #197](https://github.com/jubishop/project-starter/issues/197)).
 - The commands release only from `main`, the default branch every app
   uses, and the release gate runs once per commit in a run.
