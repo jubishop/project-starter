@@ -106,6 +106,13 @@ enum TelemetryPrivacy {
     }
     // The scope's own breadcrumbs skip beforeBreadcrumb, so each event's are scrubbed here too.
     event.breadcrumbs = event.breadcrumbs?.compactMap(scrub)
+    // Sentry passes a trace's child spans to beforeSendSpan, but its first span only inside the
+    // transaction, which has no public property for it.
+    if event is Transaction, event.responds(to: Selector(("trace"))),
+      let root = event.value(forKey: "trace") as? any Span
+    {
+      _ = scrub(root)
+    }
     return event
   }
 

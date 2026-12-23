@@ -414,7 +414,9 @@ struct TelemetryTests {
     SentrySDK.capture(event: event)
     let trace = SentrySDK.startTransaction(name: "Load feed", operation: "ui.load")
     let span = trace.startChild(operation: "file.read")
-    span.setData(value: "\(data)\(id)/Documents/feed.json", key: "file.path")
+    for span in [trace, span] {
+      span.setData(value: "\(data)\(id)/Documents/feed.json", key: "file.path")
+    }
     span.finish()
     trace.finish()
 
@@ -942,15 +944,27 @@ struct TelemetryTests {
       operation: "http.client",
       description: "GET https://api.example.com/feeds?token=s3cret"
     )
-    span.setData(value: "https://api.example.com/feeds?token=s3cret", key: "url")
-    span.setData(value: "token=s3cret", key: "http.query")
+    // The trace's own span goes by another way than its children.
+    transaction.spanDescription = span.spanDescription
+    for span in [transaction, span] {
+      span.setData(value: "https://api.example.com/feeds?token=s3cret", key: "url")
+      span.setData(value: "token=s3cret", key: "http.query")
+    }
     span.finish()
     transaction.finish()
     SentrySDK.capture(error: Failure())
 
     let sent = try #require(try await capture.items(ofType: "transaction").only)
     let spans = try #require(try sent.json["spans"] as? [[String: Any]])
-    #expect(spans.first?["description"] as? String == "GET https://api.example.com/feeds")
+    let root = try #require(
+      (try sent.json["contexts"] as? [String: Any])?["trace"] as? [String: Any]
+    )
+    for span in spans + [root] {
+      #expect(span["description"] as? String == "GET https://api.example.com/feeds")
+      let url = (span["data"] as? [String: Any])?["url"] as? String
+      #expect(url == "https://api.example.com/feeds")
+    }
+    #expect(spans.count == 1)
     #expect(!sent.text.contains("s3cret"))
     let event = try #require(try await capture.items(ofType: "event").only).json
     #expect((event["user"] as? [String: Any])?["ip_address"] == nil)

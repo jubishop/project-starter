@@ -36,6 +36,9 @@ README said that an app without a user sends none, but Sentry added its own:
   write reports that MetricKit delivers to a later run. Those reports now go
   without a user, so their Sentry issues count none, which the
   `analyze-sentry-issue` skill now says.
+- **A trace's first span is scrubbed.** The scrub reached only the spans under
+  it, so its URLs kept their credentials, query, and fragment, and its paths the
+  folder ID. No adopter puts either there.
 
 What a device had queued to send before it updated goes out as the app's last
 version wrote it.
@@ -72,8 +75,9 @@ package's tests in the iOS 27.0 Simulator with Xcode 27.3, and `bin/check-linux`
 passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On
 4.33.1's package, the new tests found an ID in everything an app without a user
 sends: sessions, events, traces, logs, metrics, and feedback. Without the change
-for each, the tests of the folder ID, a Mac's paths, a file loaded by its URL,
-Core Data's stack in a trace, and the report Sentry held back failed too.
+for each, the tests of the folder ID, a Mac's paths, a file loaded by its URL, a
+trace's first span, Core Data's stack in a trace, and the report Sentry held
+back failed too.
 
 The folder ID came to light in reports that Sentry already had from real
 iPhones: each install's differed, and stayed the same across its reports. The
@@ -89,8 +93,7 @@ sessions on, it sent the session without the hash. On 4.33.1's package, the
 launch sent the hash each time, and the session with sessions off too.
 
 Disposable clones of Groceries, Pantry Dates, and Screenr passed their kits'
-telemetry tests with this package before its last changes, to a Mac's paths,
-files' URLs, and Core Data's tracing. Clones of Groceries, Health, PodHaven, and
+telemetry tests with this package. Clones of Groceries, Health, PodHaven, and
 Screenr, synced to this release before its last changes to the package and the
 skill, passed the tests that run managed scripts. PodHaven and Health were not
 compiled with the package, whose public API is unchanged.
