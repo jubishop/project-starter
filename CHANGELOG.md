@@ -3,6 +3,64 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.35.0 — 2026-12-23
+
+### Synced
+
+In the `ios-app` bundle, the Sentry triage helpers and the two analysis skills
+answer what triage had to work out by hand, or got wrong:
+
+- **Digests.** `fetch_issue_bundle.py` prints each representative event's dist
+  and commit, exceptions with their mechanism, stacks, app-specific contexts,
+  and last breadcrumbs, so triage seldom opens an event's JSON
+  ([issue #206](https://github.com/jubishop/project-starter/issues/206)).
+  `fetch_feedback_bundle.py` prints the breadcrumbs from before a report, with
+  any requests that failed
+  ([issue #208](https://github.com/jubishop/project-starter/issues/208)). Both
+  come from a new module, `bin/_sentry_events.py`, which caps each value and
+  list. The feedback skill's privacy list now covers breadcrumbs.
+- **Expired events.** Sentry drops an item's events weeks before the item. The
+  fetch helpers then save and summarize what it still holds, instead of
+  failing, and the skills tell an item whose events expired from one that is
+  gone ([issue #207](https://github.com/jubishop/project-starter/issues/207)).
+- **Deleted items.** The skills' command for finding a deletion always got a
+  404. It now reads the audit log where Sentry serves it, and prints only the
+  item's own entry
+  ([issue #204](https://github.com/jubishop/project-starter/issues/204)).
+- **Numeric IDs.** `search_related_errors.py` prints each match's numeric issue
+  ID, which `find_tracking_issues.py` and `close_sentry_issue.py` take
+  ([issue #205](https://github.com/jubishop/project-starter/issues/205)).
+- **User IDs.** The helpers say whether an event has a user ID, never that the
+  person was signed in, and the feedback skill records sign-in only where the
+  app has accounts
+  ([issue #209](https://github.com/jubishop/project-starter/issues/209)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For PodHaven: in `docs/sentry-triage.md`, end the bullet on its lack of
+accounts at "vendor identifier", since no helper says "signed in" anymore.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file. Groceries',
+PodHaven's, and Screenr's own tests that run managed scripts passed with this
+release's files.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux`
+passed the `ios-app` suite on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+On 4.34.0's code, the new tests failed. Read-only runs against live Sentry
+digested errors with an exception's stack, with only a current thread's, with no
+exception, and from MetricKit, fetched an error and a feedback item whose events
+had expired, printed numeric IDs, and found one deletion's entry in the audit
+log. No feedback event was left in Sentry to digest, so only the tests, on
+made-up events, cover its breadcrumbs.
+
 ## 4.34.0 — 2026-12-23
 
 ### Synced
