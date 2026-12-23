@@ -3,6 +3,42 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.31.0 — 2026-12-23
+
+### Synced
+
+- In the `ios-app` bundle, `bin/appstore --release` takes the version `main`
+  already has, such as 2.0, when no release tag has it, and then releases it
+  without a commit
+  ([issue #197](https://github.com/jubishop/project-starter/issues/197)).
+  Before, it refused that version, so every App Store upload first committed a
+  version change to `main`. It still refuses a version that a tag has, and now
+  names the `--build` that submits that tag's build.
+- The bundle's [page](bundles/ios-app/files/docs/ios-app/README.md#releases)
+  says how to release with `bin/testflight` or `bin/appstore` without a commit:
+  set the version in a pull request first.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For Pantry Dates: under Version in `docs/development-workflow.md`, say that a
+pull request can set the App Store version for `bin/appstore --release`, and
+that the TestFlight release comes before that pull request merges.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Groceries', PodHaven's,
+and Screenr's own tests that run managed scripts passed with this release's
+files.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux`
+passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.30.0's
+code, the new tests failed. No release ran against App Store Connect itself,
+only against the tests' fake.
+
 ## 4.30.0 — 2026-12-22
 
 ### Synced
