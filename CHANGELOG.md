@@ -3,6 +3,34 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.33.1 — 2026-12-23
+
+### Synced
+
+In the `ios-app` bundle, the `analyze-sentry-issue` skill says what a report
+lacks on purpose when its app sets `crashText: .drop`
+([issue #202](https://github.com/jubishop/project-starter/issues/202)): a crash
+has no exception reason, user info, or bad address, MetricKit's report of one
+has no raw diagnostic, and a stack address of zero shows only that no loaded
+code was at the real address. Before, a triage could take that zero for a call
+through a null pointer.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. The skill is neither a
+[production](docs/releases.md#production-files-in-bundles) nor a
+[checked](docs/releases.md#checked-files-in-bundles) file, so every adopter
+takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+Real crashes of a Release program on this release's AppTelemetry, unchanged
+since 4.32.0, sent none of their text with `.drop` and all of it with `.keep`
+([issue #201](https://github.com/jubishop/project-starter/issues/201)):
+exceptions, Swift runtime failures, text in registers, and a bad address.
+
 ## 4.33.0 — 2026-12-23
 
 ### Synced
