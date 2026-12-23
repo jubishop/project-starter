@@ -9,6 +9,7 @@ Simulator. The check has no modes: it always runs everything.
 """
 import ast
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import suppress
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -89,38 +91,56 @@ def run_suites():
 
     Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. No
     two suites write the same files, so running them at once keeps the check near its slowest suite's time. A reader
-    of the last unittest summary, as a suite runner records a suite's test count, gets the total. A stop ends every
-    suite with a SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
+    of the last unittest summary, as a suite runner records a suite's test count, gets the total. A stop first prints
+    what each unfinished suite has said, whose last line names the test it was running. Then it ends every suite with
+    a SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
     """
     suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
     # A log cut off mid-run still names the suites that never printed.
     print("Running " + ", ".join(suites) + " at once.", flush=True)
     failed, total, started = set(), 0, time.monotonic()
-    processes, runs, stopped = {}, {}, threading.Event()
+    processes, runs, printed, stopped = {}, {}, set(), threading.Event()
+    # Files, since a stop can read at once all that a suite has written to one.
+    outputs = {tests: tempfile.TemporaryFile() for tests in suites}
 
     def run_suite(tests):
         processes[tests] = process = subprocess.Popen(
-            [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"], cwd=root, stdout=subprocess.PIPE,
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"], cwd=root, stdout=outputs[tests],
             stderr=subprocess.STDOUT)
         # A stop may have come while the suite started.
         if stopped.is_set():
             process.terminate()
-        return process.communicate()[0]
+        process.wait()
+
+    def print_suite(tests, state=""):
+        # The suite writes at the offset it shares with this file, so read without moving that.
+        output = os.pread(outputs[tests].fileno(), os.fstat(outputs[tests].fileno()).st_size, 0)
+        print("\n" + tests + state + ":", flush=True)
+        sys.stdout.buffer.write(output if output.endswith(b"\n") else output + b"\n")
+        # Before the flush: what a stop keeps it from writing stays buffered for the next one.
+        printed.add(tests)
+        sys.stdout.buffer.flush()
+        return output
 
     with ThreadPoolExecutor(len(suites)) as pool:
         try:
             runs.update((pool.submit(run_suite, tests), tests) for tests in suites)
             for run in ended(runs):
-                tests, output = runs[run], run.result()
-                print("\n" + tests + ":", flush=True)
-                sys.stdout.buffer.write(output)
-                sys.stdout.buffer.flush()
+                run.result()
+                tests = runs[run]
+                output = print_suite(tests)
                 if processes[tests].returncode:
                     failed.add(tests)
                 # A test's own output can quote another run's summary, so the suite's is its last.
                 counts = TEST_COUNT.findall(output)
                 total += int(counts[-1]) if counts else 0
         except BaseException as error:
+            # Before any wait, since GitHub kills a canceled step 10 seconds after its first signal. A closed terminal
+            # takes no output.
+            with suppress(OSError):
+                for run, tests in runs.items():
+                    if tests not in printed:
+                        print_suite(tests, "" if run.done() else ", unfinished")
             if isinstance(error, KeyboardInterrupt):
                 wait(runs, SUITE_STOP_SECONDS)
             stopped.set()

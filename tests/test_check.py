@@ -151,8 +151,8 @@ class CheckSuiteTests(unittest.TestCase):
         for stops, status in (([signal.SIGTERM], 143), ([signal.SIGHUP, signal.SIGTERM], 129),
                               ([signal.SIGINT], -signal.SIGINT)):
             with self.subTest([number.name for number in stops]):
-                process = subprocess.Popen([str(check)], cwd=self.repo, env=self.env, stdout=subprocess.DEVNULL,
-                                           stderr=subprocess.DEVNULL, start_new_session=True)
+                process = subprocess.Popen([str(check)], cwd=self.repo, env=self.env, text=True,
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
                 try:
                     deadline = time.monotonic() + HANG_GUARD
                     while len(list(self.markers.iterdir())) < 3:
@@ -162,7 +162,9 @@ class CheckSuiteTests(unittest.TestCase):
                     # Paused, the check gets every signal at once, and on Linux may take one on any of its threads.
                     for number in (signal.SIGSTOP, *stops, signal.SIGCONT):
                         process.send_signal(number)
-                    self.assertEqual(process.wait(timeout=HANG_GUARD), status)
+                    output = process.communicate(timeout=HANG_GUARD)[0]
+                    self.assertEqual(process.returncode, status)
+                    self.assertEqual(output.count(", unfinished:\ntest_every_suite_runs_at_once "), 3, output)
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
                 finally:
@@ -171,6 +173,47 @@ class CheckSuiteTests(unittest.TestCase):
                     process.wait()
                     for marker in self.markers.iterdir():
                         marker.unlink()
+
+    def test_a_canceled_hosted_step_prints_what_its_unfinished_suites_said(self):
+        # One suite ends, and the others wait for a third until the test stands in for it. The stopped check gives them
+        # longer to end than this test waits for its output, since GitHub kills a canceled step before that time is up.
+        (self.repo / "bundles/one/tests/test_suite.py").write_text(
+            "import unittest\n\nclass SuiteTests(unittest.TestCase):\n    def test_ends(self):\n        pass\n")
+        self.env["SUITE_WAIT"] = str(2 * HANG_GUARD)
+        check = self.repo / "bin/check"
+        check.write_text(check.read_text().replace("SUITE_STOP_SECONDS = 10\n",
+                                                   "SUITE_STOP_SECONDS = " + str(2 * HANG_GUARD) + "\n"))
+        # GitHub runs a step's command as a Bash script and sends its first signal, a SIGINT, to that process alone.
+        step = self.repo.parent / "step.sh"
+        step.write_text(re.search(r"(?m)^ +run: (.*bin/check\n)", (self.repo / ".github/workflows/check.yml")
+                                  .read_text())[1])
+        # The check would inherit a SIGINT this suite ignores, as in a shell's background job.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        log = self.repo.parent / "step.log"
+        with log.open("wb") as output:
+            process = subprocess.Popen(["bash", "-e", str(step)], cwd=self.repo, env=self.env, stdout=output,
+                                       stderr=subprocess.DEVNULL, start_new_session=True)
+
+        def wait_until(ready):
+            deadline = time.monotonic() + HANG_GUARD
+            while not ready():
+                self.assertIsNone(process.poll(), log.read_text())
+                self.assertLess(time.monotonic(), deadline, log.read_text())
+                time.sleep(0.05)
+
+        try:
+            wait_until(lambda: len(list(self.markers.iterdir())) == 2 and "\nOK\n" in log.read_text())
+            process.send_signal(signal.SIGINT)
+            wait_until(lambda: log.read_text().count(" ... \n") == 2)
+            (self.markers / "third").touch()
+            self.assertEqual(process.wait(timeout=HANG_GUARD), -signal.SIGINT)
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        running = r"test_every_suite_runs_at_once \(.*\) \.\.\. \n"
+        self.assertRegex(log.read_text(), r"\ARunning .*\n\nbundles/one/tests:\ntest_ends [^:]*\n\nOK\n"
+                         r"\ntests, unfinished:\n" + running + r"\nbundles/two/tests, unfinished:\n" + running + r"\Z")
 
 
 if __name__ == "__main__":

@@ -23,8 +23,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # bin/check runs its test suites at once, so its slowest suite sets a run's time; the cap only stops a hung run.
-    timeout-minutes: 20
+    # bin/check runs its test suites at once, so its slowest suite sets a run's time, up to 18 minutes on macOS in
+    # December 2026. The cap only stops a hung run. It must leave room beside that time for several of the tests' hang
+    # guards, HANG_GUARD's 5 minutes each, so that a test that hangs still fails with its own name and message.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,4 +53,6 @@ jobs:
           shellcheck --version
           actionlint -version
       - name: Check guide, starter, and GitHub integration
-        run: bin/check
+        # GitHub signals only a canceled step's own process, which exec makes bin/check instead of the shell, so that it
+        # prints what its unfinished suites have said.
+        run: exec bin/check

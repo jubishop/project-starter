@@ -16,9 +16,17 @@ tool versions in each run. `bin/check` runs the maintainer suite and each
 bundle's suite at once, so a run takes about as long as its slowest suite,
 and a failure in any suite fails the check after all of them finish. The
 first Ctrl-C, SIGTERM, or closed terminal ends the suites and the smoke check
-too, even when only `bin/check` gets the signal. Run one after another, the
-three suites outgrew the macOS job's former 10-minute cap in December 2026:
-the first two took 208 and 222 seconds there, and the cap stopped the third.
+too, even when only `bin/check` gets the signal. First, `bin/check` prints
+what each unfinished suite has said, whose last line names the test it was
+running.
+
+The workflow cancels a job after 45 minutes. In December 2026 the macOS job
+took up to 18, so a few tests can each wait out their 5-minute `HANG_GUARD`
+and still fail with their own names and messages. Keep room for at least two
+such waits beside the slowest run when either grows. GitHub signals only a
+canceled step's own process and kills it 10 seconds later, so the workflow
+starts `bin/check` with `exec`, and the canceled job still names the tests
+that were running.
 See the
 [workflow runs](https://github.com/jubishop/project-starter/actions/workflows/check.yml)
 for results tied to exact commits.
