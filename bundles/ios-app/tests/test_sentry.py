@@ -18,6 +18,7 @@ from urllib.parse import urlencode
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fakes  # noqa: E402
+from ios_fixture import HANG_GUARD  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 ORG, REPO = "example-org", "owner/app"
@@ -69,7 +70,7 @@ class AdopterTests(unittest.TestCase):
         env = dict(os.environ, **GIT)
         for command in (["git", "init", "-q", "-b", "main"], ["git", "commit", "-q", "--allow-empty", "-m", "Start"],
                         [str(ROOT / "bin/sync"), "--init", "--ref", "WORKTREE", "--bundle", "ios-app", "."]):
-            subprocess.run(command, cwd=cls.adopter, env=env, check=True, capture_output=True, timeout=120)
+            subprocess.run(command, cwd=cls.adopter, env=env, check=True, capture_output=True, timeout=HANG_GUARD)
         manifest_path = cls.adopter / ".project-starter.json"
         manifest = json.loads(manifest_path.read_text())
         manifest["bundles"]["ios-app"] = SETTINGS
@@ -80,7 +81,7 @@ class AdopterTests(unittest.TestCase):
         subprocess.run(["git", "remote", "add", "origin", f"git@github.com:{REPO}.git"], cwd=cls.adopter, env=env,
                        check=True)
         for command in (["git", "add", "-A"], ["git", "commit", "-q", "-m", "Adopt with ios-app"]):
-            subprocess.run(command, cwd=cls.adopter, env=env, check=True, timeout=60)
+            subprocess.run(command, cwd=cls.adopter, env=env, check=True, timeout=HANG_GUARD)
 
     @classmethod
     def tearDownClass(cls):
@@ -113,7 +114,7 @@ class AdopterTests(unittest.TestCase):
     def run_command(self, *args, cwd=None, input=None, env=None, code=0):
         result = subprocess.run([str(self.adopter / args[0]), *args[1:]], cwd=cwd or self.adopter,
                                 env={**self.env, **(env or {})}, input=input, capture_output=True, text=True,
-                                timeout=60)
+                                timeout=HANG_GUARD)
         self.assertEqual(result.returncode, code, (args, result.stdout, result.stderr))
         return result
 
@@ -140,7 +141,7 @@ class InstallTests(AdopterTests):
                  "from _checks import validate, skill_errors; root = Path('.').resolve(); "
                  "print('\\n'.join(validate(root) + skill_errors(root)))")
         result = subprocess.run([sys.executable, "-c", check], cwd=self.adopter, capture_output=True, text=True,
-                                env={**self.env, "PATH": os.environ["PATH"]}, timeout=60)
+                                env={**self.env, "PATH": os.environ["PATH"]}, timeout=HANG_GUARD)
         self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
         helpers = sorted(path.relative_to(self.adopter).as_posix()
                          for path in (self.adopter / ".agents/scripts/sentry-cli").glob("*.py"))

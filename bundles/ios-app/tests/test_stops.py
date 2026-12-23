@@ -12,7 +12,7 @@ import sys
 import time
 import unittest
 
-from ios_fixture import Fixture, SETTINGS, write_tool
+from ios_fixture import Fixture, HANG_GUARD, SETTINGS, write_tool
 
 VERSION_FILE = "ios/Config/Version.xcconfig"
 
@@ -34,7 +34,7 @@ class Stops(Fixture):
         return process, output, release
 
     def assert_stopped(self, process, output):
-        self.assertEqual(process.wait(timeout=60), 130, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         self.assert_no_simulators(output.read_text())
 
     def assert_no_simulators(self, output):
@@ -63,7 +63,7 @@ class CheckStops(Stops):
             # Whatever read the check's output, such as the terminal, is gone before the check reports the cleanup.
             process.stdout.close()
             process.send_signal(signal.SIGHUP)
-            process.wait(timeout=60)
+            process.wait(timeout=HANG_GUARD)
         self.assert_no_simulators("")
 
     def test_a_second_stop_leaves_the_cleanup_alone(self):
@@ -103,7 +103,7 @@ class CheckStops(Stops):
         process, output, release = self.start_held("test")
         process.send_signal(signal.SIGHUP)
         release.touch()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
 
 
 class ReleaseStops(Stops):
@@ -138,7 +138,7 @@ class ReleaseStops(Stops):
                     time.sleep(1)
                     self.assertIsNone(release.poll(), output.read_text())
                     shutdown.touch()
-                    self.assertEqual(release.wait(timeout=60), 130, output.read_text())
+                    self.assertEqual(release.wait(timeout=HANG_GUARD), 130, output.read_text())
                 self.assert_no_simulators(output.read_text())
                 self.assertIn("bin/check-ios stopped before it finished.", output.read_text())
                 self.assertIn("error: stopped before the command finished.", output.read_text())
@@ -151,7 +151,7 @@ class CtrlCOnlyGate(Stops):
         gate = ("import pathlib, sys, time\n"
                 "try:\n"
                 "    pathlib.Path(sys.argv[1]).touch()\n"
-                "    time.sleep(30)\n"
+                f"    time.sleep({HANG_GUARD})\n"
                 "except KeyboardInterrupt:\n"
                 "    time.sleep(1)\n"
                 "    print('cleaned up', flush=True)\n")
@@ -163,7 +163,7 @@ class CtrlCOnlyGate(Stops):
         process, output = self.start_command(sys.executable, "-c", runner, gate, str(started))
         self.wait_for(started, "the gate", process)
         os.killpg(process.pid, signal.SIGINT)
-        self.assertEqual(process.wait(timeout=60), 130, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         self.assertIn("cleaned up\n", output.read_text())
 
 

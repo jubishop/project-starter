@@ -5,7 +5,7 @@ import fcntl
 import os
 import unittest
 
-from ios_fixture import Fixture
+from ios_fixture import Fixture, HANG_GUARD
 
 
 class ValidationSlotTests(Fixture):
@@ -28,7 +28,7 @@ class ValidationSlotTests(Fixture):
                            process)
         self.assertNotIn("swift-format lint", self.steps())
         lock.close()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         text = output.read_text()
         self.assertIn("Waiting for a validation slot (IOS_APP_VALIDATION_SLOTS=1), held by:", text)
         self.assertIn("Took validation slot 1", text)
@@ -52,8 +52,8 @@ class ValidationSlotTests(Fixture):
         self.assertEqual(self.steps().count("swift-format lint"), 1)
         self.commit("Add New")
         release.touch()
-        self.assertEqual(first.wait(timeout=60), 0, first_output.read_text())
-        self.assertEqual(second.wait(timeout=60), 1, second_output.read_text())
+        self.assertEqual(first.wait(timeout=HANG_GUARD), 0, first_output.read_text())
+        self.assertEqual(second.wait(timeout=HANG_GUARD), 1, second_output.read_text())
         self.assertIn("The other bin/check-ios run in this checkout ended", second_output.read_text())
         self.assertNotIn("won't be recorded", second_output.read_text())
         self.assertEqual(self.steps().count("swift-format lint"), 2)
@@ -70,7 +70,7 @@ class ValidationSlotTests(Fixture):
         self.wait_for(f"{release}.started", "the check's build", process)
         other = self.hold(self.home / ".cache/ios-app/validation-slot-2.lock", "pid 1: bin/check-ios in /elsewhere\n")
         release.touch()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         self.assertEqual(self.simulator_limits(), ["2"])
         settings = {"IOS_APP_SIMULATORS_ALONE": "4", "IOS_APP_SIMULATORS_BESIDE_ANOTHER": "1"}
         self.check(check=0, **settings)

@@ -17,7 +17,7 @@ import unittest
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import asc_fake  # noqa: E402
-from release_fixture import Fixture, VERSION_FILE  # noqa: E402
+from release_fixture import Fixture, HANG_GUARD, VERSION_FILE  # noqa: E402
 
 HITS = set()
 
@@ -371,13 +371,13 @@ class Release(Fixture):
                 with subprocess.Popen([str(self.repo / "bin/testflight")], cwd=self.repo, stdin=subprocess.DEVNULL,
                                       env={**self.env, "FAKE_ARCHIVE_HANGS": str(started)}, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, text=True) as release:
-                    deadline = time.monotonic() + 60
+                    deadline = time.monotonic() + HANG_GUARD
                     while not started.exists() and release.poll() is None and time.monotonic() < deadline:
                         time.sleep(0.05)
                     release.send_signal(stop)
                     time.sleep(pause)
                     release.send_signal(second)
-                    output = release.communicate(timeout=30)
+                    output = release.communicate(timeout=HANG_GUARD)
                 self.assertEqual(release.returncode, 130, output)
                 self.assertIn("stopped before the command finished", output[1])
                 # xcodebuild was interrupted, not killed, so its compilers stop before its derived data goes.

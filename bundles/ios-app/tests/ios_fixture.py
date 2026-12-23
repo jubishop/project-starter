@@ -18,6 +18,9 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+# How many seconds the bundle's tests, and the fakes they write, give anything that only a hang would keep from
+# happening. A passing test never waits this long, so it leaves room for a Mac busy with other sessions' tests.
+HANG_GUARD = 300
 SETTINGS = {"project": "ios/App.xcodeproj", "scheme": "App", "testPlan": "App", "destinations": ["iPhone"],
             "packageTests": ["ios/AppKit"], "lintRoots": ["ios"], "checkedPaths": ["ios", ":(exclude,glob)ios/*.md"],
             "testHostConfig": "app.testHost", "testLane": "app"}
@@ -84,7 +87,7 @@ def hold(name):
     release = setting("HOLD_" + name)
     if release:
         Path(release + ".started").write_text(str(os.getpid()))
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + HANG_GUARD
         while not os.path.exists(release) and time.monotonic() < deadline:
             time.sleep(0.05)
 
@@ -262,7 +265,7 @@ elif tool == "sw_vers":
     print(setting("MACOS", "27.0"))
 elif tool == "caffeinate":
     pid = int(option("-w"))
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + HANG_GUARD
     while time.monotonic() < deadline:
         try:
             os.kill(pid, 0)
@@ -292,8 +295,9 @@ threading.setprofile(first)
 
 
 def write_tool(folder, name, body):
+    """Write a Python command whose code, body, can use HANG_GUARD."""
     path = folder / name
-    path.write_text(f"#!{sys.executable}\n{body}")
+    path.write_text(f"#!{sys.executable}\nHANG_GUARD = {HANG_GUARD}\n{body}")
     path.chmod(0o755)
     return path
 
@@ -351,7 +355,7 @@ class Fixture(unittest.TestCase):
 
     def run_command(self, *args, check=True, input=None, env=None, cwd=None):
         result = subprocess.run(args, cwd=cwd or self.repo, env={**self.env, **(env or {})}, text=True,
-                                capture_output=True, input=input, timeout=120)
+                                capture_output=True, input=input, timeout=HANG_GUARD)
         if check:
             self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
         return result
@@ -427,8 +431,8 @@ class Fixture(unittest.TestCase):
                 for device in devices if not device["name"].startswith("ios-app-template ")
                 or device["state"] != "Shutdown"]
 
-    def wait_for(self, path, what, process=None, seconds=30):
-        deadline = time.monotonic() + seconds
+    def wait_for(self, path, what, process=None):
+        deadline = time.monotonic() + HANG_GUARD
         while not Path(path).exists():
             if process is not None and process.poll() is not None:
                 self.fail(f"the check ended before {what}: {process.stdout.read() if process.stdout else ''}")
@@ -436,8 +440,8 @@ class Fixture(unittest.TestCase):
                 self.fail(f"timed out waiting for {what}")
             time.sleep(0.05)
 
-    def wait_for_text(self, path, text, process, seconds=30):
-        deadline = time.monotonic() + seconds
+    def wait_for_text(self, path, text, process):
+        deadline = time.monotonic() + HANG_GUARD
         while text not in (Path(path).read_text() if Path(path).exists() else ""):
             if process.poll() is not None:
                 self.fail(f"the check ended before printing {text!r}: {Path(path).read_text()}")

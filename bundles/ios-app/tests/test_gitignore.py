@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
+from ios_fixture import HANG_GUARD
+
 ROOT = Path(__file__).resolve().parents[3]
 # Output that Swift packages, SourceKit-LSP, Xcode, and the bundle's xcodebuild commands write, including the
 # Package.resolved that resolving the bundle's AppTelemetry package writes beside it.
@@ -35,7 +37,7 @@ class GitignoreTests(unittest.TestCase):
         self.env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.excludesFile", GIT_CONFIG_VALUE_0=os.devnull)
 
     def run_command(self, *args):
-        result = subprocess.run(args, cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=60)
+        result = subprocess.run(args, cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=HANG_GUARD)
         self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
         return result.stdout
 

@@ -5,7 +5,7 @@ import signal
 import subprocess
 import unittest
 
-from ios_fixture import TEMPLATE, TOOLS_NAMED, Fixture, test_plan as plan
+from ios_fixture import HANG_GUARD, TEMPLATE, TOOLS_NAMED, Fixture, test_plan as plan
 from test_stops import Stops
 
 
@@ -103,7 +103,7 @@ class TwoCheckTests(Simulators):
         self.assertNotIn("simctl clone", self.steps())
         release.touch()
         for process, output in ((first, first_output), (second, second_output)):
-            self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+            self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         ((udid, _),) = self.templates().items()
         commands = self.simctl()
         self.assertEqual([command[0] for command in commands].count("create"), 1)
@@ -120,7 +120,7 @@ class TwoCheckTests(Simulators):
         self.assertIn(TEMPLATE["udid"], self.templates())
         release.touch()
         for process, output in ((first, first_output), (second, second_output)):
-            self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+            self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         self.assertIn("Xcode 27.4 Build version 27E9", next(iter(self.templates().values()))["name"])
         self.assertEqual((len(self.templates()), self.left()), (1, []))
 
@@ -137,7 +137,7 @@ class TemplateStopTests(Stops, Simulators):
                     # The check lets simctl finish these.
                     self.assert_still_running(process)
                 release.touch()
-                self.assertEqual(process.wait(timeout=60), 130, output.read_text())
+                self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
                 self.assertEqual(self.left(), [], output.read_text())
                 self.assertEqual([made["name"] for made in self.templates().values()],
                                  [TEMPLATE["name"]] if step in ("shutdown", "rename") else [])
@@ -148,10 +148,11 @@ class TemplateStopTests(Stops, Simulators):
 
     def test_a_stop_while_a_template_settles_deletes_it(self):
         self.set_simulators()
-        process, output = self.start(IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="60")
+        # It settles for longer than the wait below allows, so a stop that let it finish settling would fail the test.
+        process, output = self.start(IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS=str(2 * HANG_GUARD))
         self.wait_for_text(self.events_file, "DidShowContinuousPathIntroduction", process)
         process.terminate()
-        self.assertEqual(process.wait(timeout=30), 130, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         self.assertEqual((self.templates(), self.left()), ({}, []))
 
     def test_a_stop_while_it_clones_a_template_keeps_the_template(self):
@@ -159,7 +160,7 @@ class TemplateStopTests(Stops, Simulators):
         process.terminate()
         self.assert_still_running(process)
         release.touch()
-        self.assertEqual(process.wait(timeout=60), 130, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         self.assertEqual((list(self.templates()), self.left()), ([TEMPLATE["udid"]], []))
         self.assertNotIn("xcodebuild test", self.steps())
 
@@ -167,7 +168,7 @@ class TemplateStopTests(Stops, Simulators):
         self.set_simulators()
         process, _, _ = self.start_held("boot")
         process.kill()
-        process.wait(timeout=30)
+        process.wait(timeout=HANG_GUARD)
         (unfinished,) = self.left()
         self.assertEqual(unfinished, f"ios-app-check-template-{process.pid}")
         self.assertIn(f"Deleted Simulator {unfinished} (", self.check(check=0).stdout)

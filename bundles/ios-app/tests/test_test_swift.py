@@ -16,6 +16,8 @@ import tempfile
 import time
 import unittest
 
+from ios_fixture import HANG_GUARD, write_tool
+
 ROOT = Path(__file__).resolve().parents[3]
 TEST_SWIFT = "bundles/ios-app/tests/test-swift"
 STOPS = "bundles/ios-app/files/bin/_ios_stops.py"
@@ -39,7 +41,7 @@ def hold(name):
     release = os.environ.get("FAKE_HOLD_" + name)
     if release:
         open(release + ".started", "w").close()
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + HANG_GUARD
         while not os.path.exists(release) and time.monotonic() < deadline:
             time.sleep(0.05)
 
@@ -128,12 +130,6 @@ sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
 '''
 
 
-def make_fake(directory, name, source):
-    path = directory / name
-    path.write_text(f"#!{sys.executable}\n{source}")
-    path.chmod(0o755)
-
-
 class TestSwiftTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="ios-app test-swift ")
@@ -141,8 +137,8 @@ class TestSwiftTests(unittest.TestCase):
         self.work = Path(temporary.name).resolve()
         fake = self.work / "fake"
         fake.mkdir()
-        make_fake(fake, "xcrun", XCRUN)
-        make_fake(fake, "xcodebuild", XCODEBUILD)
+        write_tool(fake, "xcrun", XCRUN)
+        write_tool(fake, "xcodebuild", XCODEBUILD)
         self.simulators = self.work / "simulators.json"
         self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
         self.env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
@@ -184,7 +180,7 @@ class TestSwiftTests(unittest.TestCase):
         return run
 
     def wait_for(self, path, run):
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + HANG_GUARD
         while not Path(path).exists():
             if run.poll() is not None:
                 self.fail(f"test-swift ended before {path}: " + self.finish(run)[1])
@@ -192,7 +188,7 @@ class TestSwiftTests(unittest.TestCase):
             time.sleep(0.05)
 
     def finish(self, run):
-        stdout, stderr = run.communicate(timeout=60)
+        stdout, stderr = run.communicate(timeout=HANG_GUARD)
         return run.returncode, stdout + stderr
 
     def state(self):
@@ -200,7 +196,7 @@ class TestSwiftTests(unittest.TestCase):
 
     def wait_until_testing(self, count, run):
         """Wait until count runs have started testing, the last of them run."""
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + HANG_GUARD
         while len(self.state()["tested"]) < count:
             if run.poll() is not None:
                 self.fail("test-swift ended before testing: " + self.finish(run)[1])
@@ -239,11 +235,11 @@ class TestSwiftTests(unittest.TestCase):
         self.assertEqual(self.state()["devices"], [FOREIGN])
 
     def test_a_run_deletes_the_simulators_of_killed_runs_but_not_of_running_ones(self):
-        killed = self.start("killed", FAKE_TEST_SECONDS="60")
+        killed = self.start("killed", FAKE_TEST_SECONDS=str(HANG_GUARD))
         self.wait_until_testing(1, killed)
         os.killpg(killed.pid, signal.SIGKILL)
-        killed.communicate(timeout=60)
-        running = self.start("running", FAKE_TEST_SECONDS="60")
+        killed.communicate(timeout=HANG_GUARD)
+        running = self.start("running", FAKE_TEST_SECONDS=str(HANG_GUARD))
         self.wait_until_testing(2, running)
         status, output = self.finish(self.start("finished"))
         self.assertEqual(status, 0, output)
@@ -261,7 +257,7 @@ class TestSwiftTests(unittest.TestCase):
             with self.subTest(number.name):
                 self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
                 delete = self.work / f"{number.name}-delete"
-                run = self.start(number.name, FAKE_TEST_SECONDS="60", FAKE_HOLD_delete=str(delete))
+                run = self.start(number.name, FAKE_TEST_SECONDS=str(HANG_GUARD), FAKE_HOLD_delete=str(delete))
                 self.wait_until_testing(1, run)
                 os.killpg(run.pid, number)
                 self.wait_for(f"{delete}.started", run)
@@ -306,7 +302,7 @@ class TestSwiftTests(unittest.TestCase):
                      ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet",
                       "--message", "Fixture"), ("update-ref", "refs/remotes/origin/HEAD", "HEAD")):
             subprocess.run(["git", *args], cwd=checkout, env=self.env, check=True)
-        run = self.start("checkout", "bin/check", FAKE_TEST_SECONDS="60", FAKE_STOP_SECONDS="2")
+        run = self.start("checkout", "bin/check", FAKE_TEST_SECONDS=str(HANG_GUARD), FAKE_STOP_SECONDS="2")
         self.wait_until_testing(1, run)
         os.killpg(run.pid, signal.SIGINT)
         status, output = self.finish(run)

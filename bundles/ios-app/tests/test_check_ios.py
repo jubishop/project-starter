@@ -7,7 +7,7 @@ import os
 import shutil
 import unittest
 
-from ios_fixture import RUNTIMES, TEMPLATE, Fixture
+from ios_fixture import HANG_GUARD, RUNTIMES, TEMPLATE, Fixture
 
 CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus",
                "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
@@ -180,7 +180,7 @@ class CheckIOSTests(Fixture):
         self.wait_for(f"{release}.started", "the build", process)
         self.write("ios/App/New.swift", "struct New {}\n")
         release.touch()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         self.assertIn("This pass is not recorded", output.read_text())
         self.assertNotIn(UNRECORDED, output.read_text())
         self.assertEqual(self.records(), [])
@@ -307,7 +307,7 @@ class CheckIOSTests(Fixture):
         process, output = self.start(FAKE_HOLD_test=str(self.base / "terminated"))
         self.wait_for(self.base / "terminated.started", "the tests", process)
         process.terminate()
-        self.assertEqual(process.wait(timeout=60), 130, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         with self.assertRaises(ProcessLookupError):
             os.kill(int((self.base / "terminated.started").read_text()), 0)
         self.assertEqual(self.left(), [])

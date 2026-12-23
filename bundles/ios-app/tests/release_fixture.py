@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import asc_fake  # noqa: E402
 import ios_fixture  # noqa: E402
 
-ROOT = ios_fixture.ROOT
+ROOT, HANG_GUARD = ios_fixture.ROOT, ios_fixture.HANG_GUARD
 BUNDLE_ID = "com.example.App"
 VERSION_FILE = "ios/Config/Version.xcconfig"
 SETTINGS = {**ios_fixture.SETTINGS, "sentryOrg": "example-org", "sentryProjects": ["app-ios", "app-server"],
@@ -100,7 +100,7 @@ if tool == "xcodebuild" and "archive" in args:
         signal.signal(signal.SIGINT, signal.default_int_handler)
         Path(setting("ARCHIVE_HANGS")).touch()
         try:
-            time.sleep(60)
+            time.sleep(HANG_GUARD)
         except KeyboardInterrupt:
             # Its compilers can still write derived data until it exits.
             time.sleep(1)
@@ -248,7 +248,7 @@ class Fixture(unittest.TestCase):
 
         git("init", "--quiet")
         subprocess.run([str(ROOT / "bin/sync"), "--init", "--ref", "WORKTREE", "--bundle", "ios-app", str(repo)],
-                       env=cls.base_env, check=True, capture_output=True, timeout=120)
+                       env=cls.base_env, check=True, capture_output=True, timeout=HANG_GUARD)
         manifest = json.loads((repo / ".project-starter.json").read_text())
         manifest["bundles"]["ios-app"] = dict(SETTINGS)
         (repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -296,7 +296,7 @@ class Fixture(unittest.TestCase):
 
     def run_command(self, *args, code=0, env=None):
         result = subprocess.run([str(self.repo / args[0]), *args[1:]], cwd=self.repo, env={**self.env, **(env or {})},
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=HANG_GUARD)
         if code is not None:
             self.assertEqual(result.returncode, code, (args, result.stdout, result.stderr))
         return result

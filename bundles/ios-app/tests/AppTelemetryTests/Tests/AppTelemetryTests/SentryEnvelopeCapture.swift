@@ -53,9 +53,10 @@ final class SentryEnvelopeCapture: Sendable {
     return try received()
   }
 
-  // Waits until done accepts the items so far, since Sentry sends from background queues.
+  // Waits until done accepts the items so far, since Sentry sends from background queues. Only a
+  // hang takes this long; it matches HANG_GUARD in ios_fixture.py.
   func items(until done: ([Item]) throws -> Bool) async throws -> [Item] {
-    let deadline = ContinuousClock.now + .seconds(60)
+    let deadline = ContinuousClock.now + .seconds(300)
     while ContinuousClock.now < deadline {
       let found = try items()
       if try done(found) { return found }

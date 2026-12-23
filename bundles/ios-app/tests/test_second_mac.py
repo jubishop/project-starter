@@ -16,7 +16,7 @@ import subprocess
 import time
 import unittest
 
-from ios_fixture import Fixture, SETTINGS, TEMPLATE, write_tool
+from ios_fixture import Fixture, HANG_GUARD, SETTINGS, TEMPLATE, write_tool
 
 HOST = "mini"
 SIMULATOR, MY_MAC = "platform=iOS Simulator", "platform=macOS"
@@ -285,7 +285,7 @@ class SecondMacTests(SecondMac):
         self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", result.stderr)
         self.assertIsNone(first.poll(), output.read_text())
         release.touch()
-        self.assertEqual(first.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(first.wait(timeout=HANG_GUARD), 0, output.read_text())
         self.assertIn(f"iOS checks passed on the second Mac, {HOST}, with no warnings", output.read_text())
         self.assertNotIn("xcodebuild test", self.steps())
         self.assertEqual(self.remote_tests(), [(SIMULATOR, "3"), (SIMULATOR, "2")])
@@ -392,7 +392,7 @@ class SecondMacTests(SecondMac):
                                    "bin/check-ios, or a validation slot here, held by: pid 1 since 2026-12-16 "
                                    "09:00:00 PST", process)
         lane.close()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
         self.assertNotIn("xcodebuild test", self.steps())
         # It left the queue here once the lane took it, so no ticket of its waits for a slot.
@@ -406,7 +406,7 @@ class SecondMacTests(SecondMac):
         # The run there stops, and gets the time to delete its Simulator.
         self.wait_for(f"{shutdown}.started", "the second Mac's cleanup")
         shutdown.touch()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         text = output.read_text()
         self.assertRegex(text, r"Running on this Mac: the (connection to the second Mac, mini, failed during its run|"
                                r"second Mac, mini, ended its run with exit status -?\d+ and no result)")
@@ -445,7 +445,7 @@ class SecondMacTests(SecondMac):
             process.wait(timeout=1)
         self.assertEqual(self.mirror_refs(), set())
         tidying.close()
-        self.assertEqual(process.wait(timeout=60), 1, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
         self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", output.read_text())
 
     def test_an_apps_first_checks_can_make_its_mirror_at_once(self):
@@ -454,7 +454,7 @@ class SecondMacTests(SecondMac):
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                   for _ in range(4)]
         for probe in probes:
-            stdout, stderr = probe.communicate(timeout=60)
+            stdout, stderr = probe.communicate(timeout=HANG_GUARD)
             self.assertEqual((probe.returncode, stderr), (0, ""))
             self.assertEqual(json.loads(stdout)["folder"], str(self.lanes))
         self.assertEqual(self.mirror_refs(), set())
@@ -494,7 +494,7 @@ class SecondMacWithMyMacTests(SecondMac):
         self.assertEqual(self.steps().count("xcodebuild build"), 1)
         self.assertEqual(self.runs_at(self.events_file), [(SIMULATOR, "3")])
         my_mac.close()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         self.assertEqual(self.runs_at(self.events_file), [(SIMULATOR, "3"), (MY_MAC, None)])
 
     def test_my_mac_tests_there_wait_for_each_other_while_other_work_goes_on(self):
@@ -508,7 +508,7 @@ class SecondMacWithMyMacTests(SecondMac):
         self.assertIsNone(first.poll(), first_output.read_text())
         release.touch()
         for process, output in ((first, first_output), (other, other_output)):
-            self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+            self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
             self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
         self.assertCountEqual(self.remote_tests(), [(MY_MAC, None)] * 2 + [(SIMULATOR, "2"), (SIMULATOR, "3")])
 

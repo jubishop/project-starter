@@ -9,7 +9,7 @@ import sys
 import time
 import unittest
 
-from ios_fixture import Fixture, write_tool
+from ios_fixture import Fixture, HANG_GUARD, write_tool
 from test_second_mac import ENDS_SOON, HOST, SecondMac
 
 # xcodebuild and swift as links to one script, as on a Mac with such wrappers, that then runs the next tool on PATH. A
@@ -43,7 +43,7 @@ def turn():
 with open(path, "a+") as slot:
     quick = args[0] in ("-version", "-checkFirstLaunchStatus", "--version")
     if not quick and not inherited() and not os.environ.get("FAKE_BUILD_SLOT_BROKEN"):
-        waiting, end = False, time.monotonic() + 120
+        waiting, end = False, time.monotonic() + HANG_GUARD
         while True:
             try:
                 if not turn():
@@ -80,8 +80,8 @@ with slots.validation_slot("a script", place):
     with build_slot.held(os.environ, os.getcwd(), *([place] if mode == "lend" else [])) as slot:
         sys.exit(subprocess.run(command, pass_fds=(slot,)).returncode)
 '''
-# Runs until the test makes the file it names, once it wrote .started beside it, or for about a minute.
-HOLD = 'touch "$0.started"; n=0; until [ -e "$0" ] || [ $((n += 1)) -gt 1200 ]; do sleep 0.05; done'
+# Runs until the test makes the file it names, once it wrote .started beside it, or for about HANG_GUARD seconds.
+HOLD = f'touch "$0.started"; n=0; until [ -e "$0" ] || [ $((n += 1)) -gt {HANG_GUARD * 20} ]; do sleep 0.05; done'
 
 
 class BuildSlots(Fixture):
@@ -115,7 +115,7 @@ class BuildSlots(Fixture):
         return self.home / f".cache/ios-app/validation-slot-{number}.lock"
 
     def finish(self, process, output):
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
 
 
 class BuildSlotTests(BuildSlots):
@@ -128,7 +128,7 @@ class BuildSlotTests(BuildSlots):
         time.sleep(minutes * 60 + 0.5)
         self.assertIsNone(process.poll(), output.read_text())
         lock.close()
-        self.assertEqual(process.wait(timeout=60), 0, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         # The check waited once, before its first build, for a slot that every step then ran in.
         self.assertEqual(output.read_text().count("waiting for one of 1 build slots"), 1)
         self.assertEqual(len(self.taken()), 1)
@@ -143,7 +143,7 @@ class BuildSlotTests(BuildSlots):
         process, output = self.start("--test-timeout", "0.02", FAKE_HOLD_test=str(never))
         self.wait_for_text(output, "waiting for one of 1 build slots", process)
         lock.close()
-        self.assertEqual(process.wait(timeout=60), 1, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
         self.assertIn("Tests on iPhone: stopped after 0.02 minutes without finishing", output.read_text())
         self.take()
 
@@ -156,7 +156,7 @@ class BuildSlotTests(BuildSlots):
             self.take()
         process.kill()
         process.wait()
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + HANG_GUARD
         while True:
             try:
                 self.take()
@@ -267,7 +267,7 @@ class BuildSlotTests(BuildSlots):
         process, output = self.start()
         self.wait_for_text(output, "waiting for one of 1 build slots", process)
         process.terminate()
-        self.assertEqual(process.wait(timeout=60), 130, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         self.assertEqual(self.taken(), [])
         self.assertNotIn("swift", self.steps())
 
@@ -354,7 +354,7 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
         lane.close()
         self.wait_for(f"{release}.started", "the second Mac's tests", process)
         self.drop_connection()
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + HANG_GUARD
         while output.read_text().count("waiting for one of 1 build slots") < 2:
             self.assertIsNone(process.poll(), output.read_text())
             self.assertLess(time.monotonic(), deadline, output.read_text())
@@ -379,7 +379,7 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
     def test_fails_when_the_run_there_fails(self):
         process, output, _, lane = self.wait_for_both(**ENDS_SOON)
         lane.close()
-        self.assertEqual(process.wait(timeout=60), 1, output.read_text())
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
         self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", output.read_text())
         # The report is the second Mac's own.
         self.assertIn(str(self.lanes), self.report()["error"])
