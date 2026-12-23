@@ -74,7 +74,10 @@ existed. Each choice, and what it changes for each app:
   PodHaven's tag, which its Sentry tooling reads.
 - **No default personal data.** `sendDefaultPii` is off, as in Screenr, so
   Sentry records no IP address. PodHaven had it on and loses only the
-  location Sentry derived from the address.
+  location Sentry derived from the address. Sentry also derives the sender's
+  city, region, and country from the connection an event arrives over, which no
+  SDK setting stops, so the app's project removes them with the rule that the
+  [Sentry setup](../../.agents/scripts/sentry-cli/README.md#setup) adds.
 - **User.** Events carry only the opaque ID the app sets: PodHaven's device
   identifier or Screenr's user ID. Until one is set, and after `setUser(id:
   nil)`, they carry no user, not even Sentry's installation ID, as in

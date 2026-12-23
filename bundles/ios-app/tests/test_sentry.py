@@ -148,6 +148,16 @@ class InstallTests(AdopterTests):
         for command in ("bin/sentry-intake", "bin/snissue", "bin/snfeedback", *helpers):
             self.assertIn("sage", self.run_command(command, "--help").stdout)
 
+    def test_the_location_rule_reaches_events_and_spans(self):
+        # Sentry takes the rules as JSON inside a JSON string, which a slip in an edit would break.
+        body = json.loads((self.adopter / ".agents/scripts/sentry-cli/sender_location_rule.json").read_text())
+        rules = json.loads(body["relayPiiConfig"])
+        self.assertIn("$user.geo.**", rules["applications"])
+        self.assertIn("$span.sentry_tags.'user.geo.city'", rules["applications"])
+        for names in rules["applications"].values():
+            self.assertEqual([rules["rules"][name] for name in names],
+                             [{"type": "anything", "redaction": {"method": "remove"}}])
+
     def test_commands_name_missing_settings_and_bad_values(self):
         manifest_path = self.adopter / ".project-starter.json"
         original = manifest_path.read_text()
