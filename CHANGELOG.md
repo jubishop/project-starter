@@ -28,8 +28,8 @@ An adopter that doesn't enable `ios-app` receives only the new version.
 
 ### Manual follow-up
 
-For an adopter that enables `ios-app`, Groceries, PodHaven, and Screenr: the sync
-changes `bin/check-ios` and `bin/check-swift-results`,
+For an adopter that enables `ios-app`, Groceries, Pantry Dates, PodHaven, and
+Screenr: the sync changes `bin/check-ios` and `bin/check-swift-results`,
 [checked files](docs/releases.md#checked-files-in-bundles), so commit it without
 `[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs
 the iOS checks again, push, and confirm CI. Nothing that passed before now fails,
