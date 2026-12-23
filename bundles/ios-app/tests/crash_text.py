@@ -5,6 +5,10 @@ server here, and looks for the text in everything it sent.
 AppTelemetryTests builds the events of its crashes by hand, so it passes even when a sentry-cocoa update sends a crash's
 text in a new field. Here the SDK's own crash handler and report converter make them. With .drop no text may arrive.
 With .keep all of it must, or a crash that lost its text on the way would pass for one that dropped it.
+
+Each crash also leaves what the package did before Project Starter 4.34.0: a hash of the device's ID in the crash, and
+an open session, which holds Sentry's ID for the install. The next launch may send neither, unless the app asks for
+sessions, as the program does with .keep, where the session must arrive.
 """
 import gzip
 from http.server import BaseHTTPRequestHandler
@@ -23,6 +27,10 @@ CRASHES = {
     "registers": {"the registers": "PlumJams", "memory near the crash": "FigsAreInTheFridge"},
     "address": {"the address of a bad access": "Quince"},
 }
+# The session that a run leaves open, in the form Sentry keeps it.
+SESSION = {"sid": "7D0B4B8C-3C0E-4E5B-9E0A-0C1D2E3F4A5B", "did": "1F2E3D4C-5B6A-4978-8695-A4B3C2D1E0F9", "init": True,
+           "started": "2026-12-23T18:00:00.000Z", "status": "ok", "seq": 1, "errors": 0,
+           "attrs": {"release": "com.example.crash-text@1.0+1"}}
 # Only a hang takes this long. A crash and its sending take under a second.
 HANG_SECONDS = 300
 # A build takes under a minute, but it may first wait in line for hours where a wrapper on PATH limits builds.
@@ -98,6 +106,8 @@ def crash_and_send(program, server, crash_text, crash, texts):
         if 0 <= crashed.returncode <= 128:
             raise RuntimeError("The " + crash + " crash didn't end the program, which exited with "
                                + str(crashed.returncode) + ". " + crashed.stderr.strip())
+        for project in Path(folder).glob("io.sentry/*/"):
+            (project / "session.current").write_text(json.dumps(SESSION))
         began = time.monotonic()
         with subprocess.Popen([*command, "send"], stdin=subprocess.PIPE) as sender:
             try:
@@ -133,7 +143,7 @@ def found(text, sent):
 
 def check(program):
     """Crash the program each way with each setting, and raise an error that names each text .drop let through and each
-    that .keep lost."""
+    that .keep lost, and each ID that arrived though the app never asked to send it."""
     wrong = []
     with Server() as server:
         for crash_text in ("keep", "drop"):
@@ -143,6 +153,14 @@ def check(program):
                 frames = event["exception"]["values"][0].get("stacktrace", {}).get("frames", [])
                 if not any(Path(frame.get("package") or "").name == program.name for frame in frames):
                     wrong.append("With ." + crash_text + ", the " + crash + " crash arrived without its stack.")
+                if b'"device_app_hash"' in sent:
+                    wrong.append("With ." + crash_text + ", the " + crash + " crash arrived with the device's hash.")
+                session = SESSION["did"].encode() in sent
+                if crash_text == "keep" and not session:
+                    wrong.append("With sessions on, the " + crash + " crash arrived without its run's, so nothing "
+                                 "shows that they are off otherwise.")
+                elif crash_text == "drop" and b'"did"' in sent:
+                    wrong.append("With sessions off, the " + crash + " crash arrived with a session.")
                 for place, text in texts.items():
                     part = found(text, sent)
                     if crash_text == "keep" and part is None:
@@ -152,7 +170,8 @@ def check(program):
                         wrong.append("With .drop, the text in " + place + " arrived: " + part)
     if wrong:
         raise RuntimeError("\n".join(wrong))
-    print("Real crashes sent their text with .keep and none of it with .drop: " + ", ".join(CRASHES) + ".")
+    print("Real crashes sent their text with .keep and none of it with .drop, and no ID the app didn't ask to send: "
+          + ", ".join(CRASHES) + ".")
 
 
 def run(package, cache):

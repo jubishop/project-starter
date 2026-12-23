@@ -10,7 +10,7 @@ import Sentry
 /// Usage: CrashText <drop|keep> <DSN> <folder for Sentry's files> <crash> [text ...]
 /// A crash is exception <reason> <user info>, fatal-error <message>, registers <8 bytes> <text in
 /// memory>, or address <6 bytes>. In a crash's place, send sends what the last run left until
-/// standard input closes.
+/// standard input closes. With keep, the app also asks Sentry for sessions.
 @main
 struct CrashText {
   static func main() async throws {
@@ -36,9 +36,17 @@ struct CrashText {
           options.cacheDirectoryPath = folder
           // Off by default, but an app can turn it on, and .drop holds then too.
           options.enableMemoryIntrospection = arguments[4] == "registers"
+          if arguments[1] == "keep" { options.enableAutoSessionTracking = true }
         }
       )
     )
+    if arguments[4] != "send" {
+      // A crash carries its run's scope, where the package before Project Starter 4.34.0 left
+      // Sentry's hash of the device's ID.
+      SentrySDK.configureScope { scope in
+        scope.setContext(value: ["device_app_hash": "0123abc"], key: "app")
+      }
+    }
     let text = Array(arguments.dropFirst(5))
     switch arguments[4] {
     case "exception":

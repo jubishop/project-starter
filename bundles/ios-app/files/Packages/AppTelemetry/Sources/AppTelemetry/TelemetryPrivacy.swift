@@ -1,19 +1,24 @@
 import Foundation
 import Sentry
 
-// Sentry's last look at what it sends, through its beforeSend, beforeBreadcrumb, beforeSendSpan, and
-// beforeSendLog callbacks. Sentry is set to collect no personal data, and this removes any that
-// slips through: the user keeps only its opaque ID, a URL loses its credentials, query, and
-// fragment, and the device keeps no name. Beyond its URLs, what the app itself writes, such as
-// messages, error details, and breadcrumb data, is the app's to scrub through its processEvent and
-// processBreadcrumb hooks.
+// Sentry's last look at what it sends, through its beforeSend, beforeBreadcrumb, beforeSendSpan,
+// beforeSendLog, and beforeSendMetric callbacks. Sentry is set to collect no personal data, and this
+// removes any that slips through: the user keeps only the opaque ID the app set, a URL loses its
+// credentials, query, and fragment, and the device keeps no name or ID. Beyond its URLs, what the
+// app itself writes, such as messages, error details, and breadcrumb data, is the app's to scrub
+// through its processEvent and processBreadcrumb hooks.
 enum TelemetryPrivacy {
   // Breadcrumb and span data that holds a URL, and data that holds a URL's query or fragment.
   private static let urlKeys: Set<String> = ["url", "to", "from", "http.url", "url.full"]
   private static let droppedKeys: Set<String> = ["http.query", "http.fragment"]
-  private static let droppedLogAttributes: Set<String> = [
+  // What a log or metric can say of the user beyond the ID.
+  private static let droppedUserAttributes: Set<String> = [
     "user.name", "user.email", "user.username", "user.ip_address",
   ]
+  private static let userIDAttribute = "user.id"
+  // In the app's context, a hash of the ID iOS gives the app's maker for the device, the device's
+  // model, and the bundle ID, so it is the same in every report from one device.
+  static let deviceHash = "device_app_hash"
 
   // The mechanisms of exceptions that aren't crashes: errors and failed requests as the app met
   // them, and hangs, terminations, and diagnostics, which Sentry words from measurements alone.
@@ -65,8 +70,8 @@ enum TelemetryPrivacy {
     hint.attachments = []
   }
 
-  static func scrub(_ event: Event) -> Event {
-    event.user = event.user?.userId.map { User(userId: $0) }
+  static func scrub(_ event: Event, _ installation: Installation) -> Event {
+    event.user = event.user?.userId.flatMap { installation.isID($0) ? nil : User(userId: $0) }
     if let request = event.request {
       let scrubbed = SentryRequest()
       scrubbed.url = request.url.map(reduce)
@@ -78,6 +83,7 @@ enum TelemetryPrivacy {
     // Contexts include a captured error's user info, which holds a failed request's URL.
     if var context = event.context?.mapValues({ $0.mapValues(reducingURLs(inValue:)) }) {
       context["device"]?["name"] = nil
+      context["app"]?[deviceHash] = nil
       event.context = context
     }
     for exception in event.exceptions ?? [] {
@@ -117,11 +123,25 @@ enum TelemetryPrivacy {
     return span
   }
 
-  static func scrub(_ log: SentryLog) -> SentryLog? {
-    for key in droppedLogAttributes {
+  static func scrub(_ log: SentryLog, _ installation: Installation) -> SentryLog? {
+    for key in droppedUserAttributes {
       log.setAttribute(nil, forKey: key)
     }
+    if let id = log.attributes[userIDAttribute]?.value as? String, installation.isID(id) {
+      log.setAttribute(nil, forKey: userIDAttribute)
+    }
     return log
+  }
+
+  static func scrub(_ metric: SentryMetric, _ installation: Installation) -> SentryMetric {
+    var metric = metric
+    for key in droppedUserAttributes {
+      metric.attributes[key] = nil
+    }
+    if case .string(let id) = metric.attributes[userIDAttribute], installation.isID(id) {
+      metric.attributes[userIDAttribute] = nil
+    }
+    return metric
   }
 
   // A URL without its credentials, query, and fragment. A path keeps only what comes before them.

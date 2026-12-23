@@ -1,7 +1,18 @@
 import AppTelemetry
 import Foundation
-import Sentry
+// Sentry declares SentrySDK.metrics as a plain static variable, which Swift 6 otherwise refuses.
+@unsafe @preconcurrency import Sentry
 import Testing
+
+#if canImport(UIKit)
+import UIKit
+
+private typealias Application = UIApplication
+#else
+import AppKit
+
+private typealias Application = NSApplication
+#endif
 
 // Telemetry starts the global Sentry SDK, so these run one at a time, each closing it as it ends.
 @MainActor @Suite(.serialized)
@@ -141,6 +152,35 @@ struct TelemetryTests {
   private static func exception(_ item: SentryEnvelopeCapture.Item) throws -> [String: Any] {
     let values = (try item.json["exception"] as? [String: Any])?["values"] as? [[String: Any]]
     return try #require(values?.only)
+  }
+
+  // One of MetricKit's events of a run before this one, such as a hang iOS reports a day later. Sentry
+  // marks it so, with no public way to, and sends it without the scope.
+  private static func earlierRunsEvent() -> Event {
+    let event = Event(level: .warning)
+    event.setValue(true, forKey: "isFromPreviousProcess")
+    event.context = ["app": ["device_app_hash": "0123abc", "app_version": "1.1"]]
+    return event
+  }
+
+  // Tells Sentry that a person opened the app and then that iOS ended it, which is one session. It
+  // sends that session before the second call returns.
+  private static func openAndEndTheApp() {
+    NotificationCenter.default.post(name: Application.didBecomeActiveNotification, object: nil)
+    NotificationCenter.default.post(name: Application.willTerminateNotification, object: nil)
+  }
+
+  // The user.id attribute of each log or metric sent, by the log's text or the metric's name.
+  private static func userIDs(_ items: [SentryEnvelopeCapture.Item], by name: String) throws
+    -> [String: String?]
+  {
+    let entries = try items.flatMap { try $0.json["items"] as? [[String: Any]] ?? [] }
+    return Dictionary(
+      uniqueKeysWithValues: entries.map { entry in
+        let attributes = entry["attributes"] as? [String: [String: Any]]
+        return (entry[name] as? String ?? "", attributes?["user.id"]?["value"] as? String)
+      }
+    )
   }
 
   private static func tags(_ json: [String: Any]) -> [String: String] {
@@ -289,6 +329,93 @@ struct TelemetryTests {
     #expect(try failed.json["user"] == nil)
     #expect(details?[NSURLErrorFailingURLErrorKey] as? String == "https://api.example.com/feeds/7")
     #expect(!failed.text.contains("s3cret"), "The error's details keep its URL's query.")
+  }
+
+  // Sentry keeps a random ID for the install, and hashes the ID iOS gives the app's maker for the
+  // device. Neither may leave an app that sets no user.
+  @Test func anAppWithoutAUserSendsNothingThatIdentifiesTheInstallOrDevice() async throws {
+    defer { capture.close() }
+    let telemetry = start(configureOptions: { $0.tracesSampleRate = 1 })
+    let installationID = try await capture.installationID()
+
+    Self.openAndEndTheApp()
+    SentrySDK.capture(error: Failure())
+    SentrySDK.capture(event: Self.earlierRunsEvent())
+    SentrySDK.startTransaction(name: "Load feed", operation: "ui.load").finish()
+    SentrySDK.logger.warn("Refresh failed")
+    SentrySDK.metrics.count("refresh")
+    telemetry.sendFeedback("The list froze")
+
+    let types = ["event", "transaction", "log", "trace_metric", "feedback"]
+    let items = try await capture.items { items in
+      types.allSatisfy { type in items.contains { $0.type == type } }
+        && items.count { $0.type == "event" } == 2
+    }
+    #expect(Set(items.map(\.type)) == Set(types))
+    for item in items {
+      for id in ["\"did\"", "device_app_hash", installationID] {
+        #expect(!item.text.contains(id), "The \(item.type) contains \(id).")
+      }
+    }
+    // The rest of the app's context stays.
+    for type in ["event", "feedback"] {
+      let item = try #require(items.first { $0.type == type })
+      let app = (try item.json["contexts"] as? [String: Any])?["app"] as? [String: Any]
+      #expect(app?["app_start_time"] != nil, "In \(type)")
+    }
+  }
+
+  // Who used the earlier run isn't known, and Sentry fills in its own ID for the install.
+  @Test func anEarlierRunsEventCarriesNoUserEvenOnceTheAppSetsOne() async throws {
+    defer { capture.close() }
+    _ = start(userID: "user-7f3a")
+
+    SentrySDK.capture(event: Self.earlierRunsEvent())
+    SentrySDK.capture(error: Failure())
+
+    let events = try await capture.items(ofType: "event", count: 2)
+    let users = try events.map { try $0.json["user"] as? [String: String] }
+    #expect(users == [nil, ["id": "user-7f3a"]])
+  }
+
+  @Test func logsAndMetricsCarryAUserIDOnlyWhileTheAppSetsOne() async throws {
+    defer { capture.close() }
+    let telemetry = start(
+      userID: "user-7f3a",
+      configureOptions: { options in
+        options.beforeSendMetric = { $0.name == "dropped" ? nil : $0 }
+      }
+    )
+    _ = try await capture.installationID()
+
+    SentrySDK.logger.warn("Signed in")
+    SentrySDK.metrics.count("signed-in")
+    SentrySDK.metrics.count("dropped")
+    telemetry.setUser(id: nil)
+    SentrySDK.logger.warn("Signed out")
+    SentrySDK.metrics.count("signed-out")
+
+    let items = try await capture.items { items in
+      ["Signed out", "signed-out"].allSatisfy { sent in items.contains { $0.text.contains(sent) } }
+    }
+    let logs = try Self.userIDs(items.filter { $0.type == "log" }, by: "body")
+    #expect(logs == ["Signed in": "user-7f3a", "Signed out": nil])
+    let metrics = try Self.userIDs(items.filter { $0.type == "trace_metric" }, by: "name")
+    #expect(metrics == ["signed-in": "user-7f3a", "signed-out": nil])
+  }
+
+  // An app that asks for Sentry's release health gets sessions, which name the install and never
+  // the user.
+  @Test func anAppCanAskForSessionsWhichCarryTheInstallationID() async throws {
+    defer { capture.close() }
+    _ = start(userID: "user-7f3a", configureOptions: { $0.enableAutoSessionTracking = true })
+    let installationID = try await capture.installationID()
+
+    Self.openAndEndTheApp()
+
+    let sessions = try await capture.items(ofType: "session", count: 2)
+    #expect(try sessions.map { try $0.json["did"] as? String } == [installationID, installationID])
+    #expect(!sessions.contains { $0.text.contains("user-7f3a") })
   }
 
   @Test func environmentChangesReachEventsAndLogs() async throws {

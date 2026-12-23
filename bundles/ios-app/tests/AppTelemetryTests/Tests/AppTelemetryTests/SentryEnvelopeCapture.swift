@@ -40,7 +40,6 @@ final class SentryEnvelopeCapture: Sendable {
     options.urlSession = URLSession(configuration: session)
     options.cacheDirectoryPath = cache.path()
     options.sendClientReports = false
-    options.enableAutoSessionTracking = false
     options.enableCrashHandler = false
     // A busy Mac can stall the main thread past the tracker's threshold, so the tests send the
     // tracker's events themselves.
@@ -67,6 +66,18 @@ final class SentryEnvelopeCapture: Sendable {
 
   func items(ofType type: String, count: Int = 1) async throws -> [Item] {
     try await items { $0.count { $0.type == type } >= count }.filter { $0.type == type }
+  }
+
+  // The random ID Sentry makes for the install and keeps among its files, in the background as it
+  // starts. It stands in for a user wherever the SDK finds none.
+  func installationID() async throws -> String {
+    let file = cache.appending(path: "INSTALLATION")
+    let deadline = ContinuousClock.now + .seconds(300)
+    while ContinuousClock.now < deadline {
+      if let id = try? String(contentsOf: file, encoding: .utf8), !id.isEmpty { return id }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    throw Timeout()
   }
 
   func close() {
