@@ -9,8 +9,8 @@ download_event_attachments.py does.
 
 The summary gives the submission time, release, environment, commit, device, and OS; whether the event has a user ID,
 without it, which says only that the app set one, not that the person was signed in; whether they left contact details,
-without them; the event ID; the attachments; the activity and note counts; and the person's
-message, quoted line by line. The message
+without them; the event ID; the attachments; the activity and note counts; the event's last 15 breadcrumbs, after up to
+5 earlier requests that failed, each cut to one short line; and the person's message, quoted line by line. The message
 is the issue's metadata.message, or else the event's feedback context, or else unavailable, never Sentry's title,
 summary, or AI categories, which only paraphrase it. Activities and notes are optional evidence: one it can't fetch
 prints a warning, leaves its file out, and shows as unavailable.
@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "bin"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _sentry  # noqa: E402
 from _sentry import EVENT_ID, Failure, oneline  # noqa: E402
+from _sentry_events import breadcrumbs, tags  # noqa: E402
 from download_event_attachments import attachments, download  # noqa: E402
 
 
@@ -86,10 +87,10 @@ def main():
     form = contexts.get("feedback") if isinstance(contexts.get("feedback"), dict) else {}
     message = metadata.get("message") or form.get("message")
     contact = "left" if metadata.get("contact_email") or form.get("contact_email") else "none"
-    tags = {tag.get("key"): tag.get("value") for tag in event.get("tags") or [] if isinstance(tag, dict)}
+    found = tags(event)
 
     def tag(*keys):
-        return next((oneline(tags[key]) for key in keys if tags.get(key)), "unknown")
+        return next((oneline(found[key]) for key in keys if found.get(key)), "unknown")
 
     print(f"Feedback {project}:{issue_id} — {oneline(issue.get('shortId'))}")
     print(f"  Submitted: {event.get('dateCreated') or issue.get('firstSeen')}")
@@ -101,6 +102,7 @@ def main():
     print(f"  Activities: {len(optional['activities']['activity']) if 'activities' in optional else 'unavailable'}")
     print(f"  Notes: {len(optional['notes']) if 'notes' in optional else 'unavailable'}")
     print(f"  Output: {out}")
+    print("\n".join("  " + line for line in breadcrumbs(event)))
     print()
     if not message:
         print("Message: unavailable")

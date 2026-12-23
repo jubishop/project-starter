@@ -218,7 +218,8 @@ keep out anything that could identify a person or show what they did:
 
 - Usernames, and the titles, people, or pages they acted on, including route
   values such as a username or ID.
-- Error messages and breadcrumbs as recorded, which can quote failing values.
+- Error messages and breadcrumbs as recorded, which can quote failing values or
+  what people typed.
 - Device models and anything else that singles out one of a few people's
   devices, such as an unusual model or OS build.
 - Host addresses.

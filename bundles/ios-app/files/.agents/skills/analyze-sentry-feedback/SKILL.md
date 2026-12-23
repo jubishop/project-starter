@@ -89,9 +89,10 @@ earlier issues with
 
 Fetch it and its attachments into the triage's working directory, `<dir>`,
 with `fetch_feedback_bundle.py <slug> --out <dir>/bundle`, and show the user
-its summary as a short private header. From the event, also read the device
-and OS contexts and the user ID, which shows only that the app set one, not
-that the person was signed in. Read the owner's notes in `notes.json` and
+its summary as a short private header. Its breadcrumbs show the screens, taps,
+and requests just before the report. From the event's JSON, also read the
+device and OS contexts and the user ID, which shows only that the app set one,
+not that the person was signed in. Read the owner's notes in `notes.json` and
 Sentry's activity, such as a spam flag, in `activities.json`, in time order.
 
 ### Attachments
@@ -226,7 +227,8 @@ or did:
   as names, photos, and what people wrote.
 - Usernames and session IDs, and the titles, people, or pages they acted on,
   including route values such as a username or ID.
-- Error messages, which can quote failing values.
+- Error messages and breadcrumbs as recorded, which can quote failing values or
+  what people typed.
 - Location, which Sentry may add from the connection, device models, and
   anything else that singles out one of a few people's devices, such as an
   unusual OS build.

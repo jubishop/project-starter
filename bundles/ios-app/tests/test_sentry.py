@@ -527,6 +527,7 @@ class HelperTests(AdopterTests):
                          {"screenshot-1.jpg": files["a1"], "a2-evil_log.ndjson": files["a2"],
                           "a3-screenshot-1.jpg": files["a3"]})
         self.assertIn("  User ID: present  Contact details: left", summary)
+        self.assertIn("  Breadcrumbs: none recorded", summary)
         self.assertIn("  Release: com.example.App@1.0+7  Environment: production  Commit: unknown", summary)
         self.assertIn("  Activities: 1", summary)
         self.assertIn("  Notes: unavailable", summary)
@@ -657,6 +658,31 @@ class HelperTests(AdopterTests):
         self.assertLess(len(shown), 15_000)
         self.assertIn("... 188 more in the app", shown)
         self.assertIn("    Exceptions: 17 more", shown)
+
+    def test_fetch_feedback_bundle_digests_the_breadcrumbs_before_the_report(self):
+        endpoint = f"organizations/{ORG}/issues/2002/"
+        crumbs = [breadcrumb(0, "http", method="POST", url="https://example.com/early", status_code=503, reason="down"),
+                  breadcrumb(1, "http", level="error", method="GET", url="https://example.com/no-answer"),
+                  breadcrumb(2, "http", method="GET", url="https://example.com/fine", status_code=200),
+                  *(breadcrumb(number, "ui.lifecycle", screen=f"Screen{number}") for number in range(3, 17)),
+                  breadcrumb(17, "http", "sent\r\x1b[31mred", method="PUT", url="https://example.com/late",
+                             status_code="404")]
+        self.write_sentry({"issues": {"2002": self.FEEDBACK}, "api": {
+            endpoint + "events/?full=true&limit=1": [event("f1", [("breadcrumbs", crumbs)])],
+            endpoint + "activities/": {"activity": []}, endpoint + "notes/": [],
+            f"projects/{ORG}/app-ios/events/f1/attachments/": []}})
+        summary = self.helper("fetch_feedback_bundle.py", "2002", "--out", str(self.work / "bundle")).stdout
+        self.assertIn("  User ID: none  Contact details: left\n", summary)
+        digest = summary.partition("  Breadcrumbs: ")[2].partition("\n\nMessage:")[0].splitlines()
+        self.assertEqual(digest[0], "18, 3 failed requests; the last 15, after 2 earlier failed requests")
+        self.assertEqual(digest[1:4], [
+            "    2026-12-14T00:00:00  http  failed request  method=POST status_code=503 reason=down "
+            "url=https://example.com/early",
+            "    2026-12-14T00:00:01  http  failed request  method=GET url=https://example.com/no-answer",
+            "    2026-12-14T00:00:03  ui.lifecycle  screen=Screen3"])
+        self.assertEqual(digest[17], "    2026-12-14T00:00:17  http  failed request  sent [31mred  method=PUT "
+                                     "status_code=404 url=https://example.com/late")
+        self.assertEqual(len(digest), 18)
 
     def test_a_related_errors_numeric_id_finds_its_tracking_issue(self):
         self.write_sentry({"explore": [{"query": "project:[app-ios,app-server] is:unhandled", "rows": [
