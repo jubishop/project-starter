@@ -11,9 +11,9 @@ event's release and environment, release-wide, when they were signed out, from 1
 1 minute after, widening the start to 30 minutes before when that finds nothing. It prints the matches nearest the
 submission first.
 
-Each match shows its time, project, issue, title, user ID, and release, and the value of each --tag KEY, such as a
-request ID that the app and its server share. FILE must not exist yet; it receives the query, the windows searched,
-and the matches.
+Each match shows its time, project, issue by short ID and, in parentheses, the numeric ID that the other helpers take,
+title, user ID, and release, and the value of each --tag KEY, such as a request ID that the app and its server share.
+FILE must not exist yet; it receives the query, the windows searched, and the matches.
 """
 
 import argparse
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "bin"))
 import _sentry  # noqa: E402
 from _sentry import Failure, oneline  # noqa: E402
 
-FIELDS = ("project", "issue", "title", "timestamp", "user.id", "release", "environment")
+FIELDS = ("project", "issue", "issue.id", "title", "timestamp", "user.id", "release", "environment")
 TAG_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # A value that a search term holds as one token, such as a UUID or com.example.App@1.0+5.
 SAFE = re.compile(r"[A-Za-z0-9._@+:-]{1,200}", re.ASCII)
@@ -127,8 +127,8 @@ def main():
         shown = "" if submitted is None else "?  " if seconds is None else "{}{}m{:02d}s  ".format(
             "-" if seconds < 0 else "+", *divmod(abs(seconds), 60))
         extra = "".join(f"  {key}={oneline(row.get(key) or 'none')}" for key in ("user.id", "release", *args.tag))
-        print(f"  {shown}{oneline(row.get('timestamp'))}  {oneline(row.get('project'))}  {oneline(row.get('issue'))}"
-              f"  {oneline(row.get('title') or '', 80)}{extra}")
+        print(f"  {shown}{oneline(row.get('timestamp'))}  {oneline(row.get('project'))}  {oneline(row.get('issue'))} "
+              f"({oneline(row.get('issue.id') or 'no numeric ID')})  {oneline(row.get('title') or '', 80)}{extra}")
     print(f"Output: {args.out}")
     return 0
 

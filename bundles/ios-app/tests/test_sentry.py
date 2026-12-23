@@ -8,6 +8,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -534,23 +535,35 @@ class HelperTests(AdopterTests):
             {"query": query, "period": "2026-12-16T03:20:00Z..2026-12-16T03:31:00Z", "rows": []},
             {"query": query, "period": "2026-12-16T03:00:00Z..2026-12-16T03:31:00Z",
              "rows": [{"timestamp": "2026-12-16T03:10:00Z", "project": "app-server", "issue": "APP-SERVER-3",
-                       "title": "Timeout", "user.id": "u-1", "release": "abc"},
+                       "issue.id": 1003, "title": "Timeout", "user.id": "u-1", "release": "abc"},
                       {"timestamp": "2026-12-16T03:29:00+00:00", "project": "app-ios", "issue": "APP-IOS-1",
-                       "title": "Crash", "user.id": "u-1", "release": "1.0"}]}]})
+                       "issue.id": 1001, "title": "Crash", "user.id": "u-1", "release": "1.0"}]}]})
         related = self.helper("search_related_errors.py", "--bundle", str(out), "--out",
                               str(self.work / "related.json")).stdout.splitlines()
         self.assertEqual(related[1:4], ["Query: user.id:u-1 (the same person)",
                                         "Window: 2026-12-16T03:20:00Z..2026-12-16T03:31:00Z, then "
                                         "2026-12-16T03:00:00Z..2026-12-16T03:31:00Z",
                                         "Matched 2 event(s), nearest the submission first:"])
-        self.assertTrue(related[4].startswith("  -1m00s  2026-12-16T03:29:00+00:00  app-ios  APP-IOS-1"))
+        self.assertTrue(related[4].startswith("  -1m00s  2026-12-16T03:29:00+00:00  app-ios  APP-IOS-1 (1001)  Crash"))
         self.assertTrue(related[5].startswith("  -20m00s"))
         saved = json.loads((self.work / "related.json").read_text())
         self.assertEqual((saved["query"], len(saved["data"])), ("user.id:u-1", 2))
         explore = [call for call in self.calls(self.sentry_state) if call[0] == "explore"][-1]
         self.assertEqual(explore[1], f"{ORG}/")
+        self.assertIn("issue.id", explore)
         self.assertIn("must not exist yet", self.helper("search_related_errors.py", "--period", "1d", "--query", "x",
                                                    "--out", str(self.work / "related.json"), code=1).stderr)
+
+    def test_a_related_errors_numeric_id_finds_its_tracking_issue(self):
+        self.write_sentry({"explore": [{"query": "project:[app-ios,app-server] is:unhandled", "rows": [
+            {"timestamp": "2026-12-16T03:10:00Z", "project": "app-ios", "issue": "APP-IOS-1", "issue.id": 1001,
+             "title": "Crash"}]}]})
+        printed = self.helper("search_related_errors.py", "--period", "7d", "--query", "is:unhandled", "--out",
+                              str(self.work / "matches.json")).stdout
+        found = re.search(r"  APP-IOS-1 \((\d+)\)  Crash  user.id=none", printed)
+        self.assertIsNotNone(found, printed)
+        self.assertIn("  #1  open  marker, not analyzed  Tracking",
+                      self.helper("find_tracking_issues.py", "--issue", found[1]).stdout)
 
     def close(self, state, *args, code=0):
         """Run close_sentry_issue.py on an issue in the given state, whose "fake" configures the fake CLI instead."""
