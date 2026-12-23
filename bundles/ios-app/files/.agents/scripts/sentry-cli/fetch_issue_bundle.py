@@ -13,6 +13,14 @@ sentry explore over the issue's lifetime, so they cover only the events Sentry s
 gives Sentry's lifetime totals, which include probes. Distributions cover environment, release, device, os, and
 user, and each --tag KEY. Evidence it can't fetch, beyond the issue and its events, prints a warning, leaves its
 file out, and shows as unavailable: a missing file never means zero.
+
+The summary digests each representative event, in capped lines, so its JSON seldom needs opening: its dist and commit
+tag; each exception's type, value, and mechanism; the exception's stack and the crashed or else the current thread's;
+the names of the contexts the app added; and its last 15 breadcrumbs, after up to 5 earlier requests that failed. A
+stack is numbered from the innermost frame, and shows the first 4 frames and then the app's own, up to 12. For what
+MetricKit reported, it names summarize_metrickit_diagnostic.py in the stack's place, since Sentry cuts those stacks
+short and marks frames without a name as the app's; when the event attaches no raw diagnostic, read the stack in its
+JSON.
 """
 
 import argparse
@@ -25,6 +33,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "bin"))
 import _sentry  # noqa: E402
 from _sentry import EVENT_ID, PROBE_TAG, Failure, oneline  # noqa: E402
+from _sentry_events import digest, entries, tags  # noqa: E402
 
 DEFAULT_TAGS = ("environment", "release", "device", "os", "user")
 TAG_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -120,7 +129,7 @@ def main():
                          " --include-probes keeps" if left_out else ""))
 
     keys = list(dict.fromkeys([*DEFAULT_TAGS, *args.tag]))
-    tags = {key: evidence(f"tags_{key}", scope, (key, "count()"), sort="-count()", limit=100) for key in keys}
+    distributions = {key: evidence(f"tags_{key}", scope, (key, "count()"), sort="-count()", limit=100) for key in keys}
 
     label = "Events Sentry retains, probes included" if args.include_probes else "Field events Sentry retains"
     lifetime = "Sentry's lifetime events" + ("" if args.include_probes or (probes and not probes["events"])
@@ -140,16 +149,16 @@ def main():
     print()
     print("Representative events:")
     for event in events:
-        exceptions = [((entry.get("data") or {}).get("values") or [{}]) for entry in event.get("entries") or []
-                      if isinstance(entry, dict) and entry.get("type") == "exception"]
-        top = exceptions[0][0] if exceptions and isinstance(exceptions[0][0], dict) else {}
-        event_tags = {tag.get("key"): tag.get("value") for tag in event.get("tags") or [] if isinstance(tag, dict)}
-        release = f"  release={oneline(event_tags['release'])}" if event_tags.get("release") else ""
-        print(f"  - {event['id']}  {event.get('dateCreated')}  {oneline(top.get('type') or event.get('title') or '')}"
-              f": {oneline(top.get('value') or '', 80)}{release}")
+        top = next(iter(entries(event, "exception")), {})
+        release = tags(event).get("release")
+        print(f"  - {event['id']}  {event.get('dateCreated')}  "
+              f"{oneline(top.get('type') or event.get('title') or '', 160)}"
+              + (f": {oneline(top['value'], 80)}" if top.get("value") else "")
+              + (f"  release={oneline(release, 100)}" if release else ""))
+        print("\n".join("    " + line for line in digest(event)))
     print()
     print("Tag distribution (" + ("events, probes included" if args.include_probes else "field events") + "):")
-    for key, values in tags.items():
+    for key, values in distributions.items():
         shown = "unavailable" if values is None else ", ".join(
             f"{'(not set)' if row['value'] is None else oneline(row['value'])} ({row['count']})"
             for row in values[:5]) or "none"

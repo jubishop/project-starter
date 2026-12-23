@@ -1557,6 +1557,14 @@ gives the setup; these choices shaped it:
   testers each report matters more than the rare spam that triage closes.
   Reporting archived feedback instead was rejected, since archived feedback
   seems to leave Sentry's issue search after about 30 days.
+- The fetch helpers digest each event's stack and breadcrumbs, since agents
+  spent three to five turns a triage writing Python to find them in events of
+  67 KB to 1 MB
+  ([issue #206](https://github.com/jubishop/project-starter/issues/206)).
+  `bin/_sentry_events.py` caps every value and list, and leaves a MetricKit
+  stack to its summarizer, since Sentry marks frames without a binary or name
+  there as the app's. A failed request counts by its level too, because
+  sentry-cocoa records one that got no response without a status.
 - A user ID never counts as a sign-in, since an app without accounts can send
   its device's identifier as one, as PodHaven does
   ([issue #209](https://github.com/jubishop/project-starter/issues/209)).

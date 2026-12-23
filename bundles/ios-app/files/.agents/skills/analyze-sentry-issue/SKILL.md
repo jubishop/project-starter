@@ -96,12 +96,12 @@ events, counts, and distributions, not from Sentry's own totals and pages,
 which include probes, and distribute any other tag the diagnosis depends on
 with `--tag`.
 
-Inspect enough events to explain meaningful variation across time, build,
-device, OS, or other dominant clusters. Prefer in-app stack frames, then the
-breadcrumbs just before the error. Record the relevant exception details,
-tags, release and dist, trace context, and attachment metadata, and judge
-from the distributions and events whether the issue is isolated, recurring,
-or regressing. When a linked trace could change the diagnosis, fetch its span
+The summary digests each event's build, exceptions, stacks, app-specific
+contexts, and breadcrumbs, so open an event's JSON only for what that leaves
+out. Fetch enough events, with `--events`, to explain meaningful variation
+across time, build, device, OS, or other dominant clusters, and judge from the
+distributions and events whether the issue is isolated, recurring, or
+regressing. When a linked trace could change the diagnosis, fetch its span
 context with `--spans` and analyze only the relevant path; otherwise don't
 imply that the full trace was analyzed. List an event's attachments with
 `download_event_attachments.py` before downloading any, and download only
@@ -118,7 +118,8 @@ heaviest path starts in `dyld`, whichever thread MetricKit attributes; for a
 crash or memory exception, read the attributed thread first, whose heaviest
 path ends at the frame that was running. When the summary shows offsets
 alone, record the reason it gives, and never guess a function from an offset;
-when the event has no raw diagnostic, record that. One from an earlier run
+when the event has no raw diagnostic, record that and read the stack in its
+JSON. One from an earlier run
 carries no user, so its issue's user count, often 0, says nothing of how many
 people it reached.
 

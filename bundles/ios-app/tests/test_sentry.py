@@ -55,11 +55,22 @@ COMMENTS = {"6": [{"body": "<!-- snissue:1005 -->\nanalyze first", "author": BOT
 LABELS = ["sentry-issue", "sentry-feedback", "area: ios", "area: server", "investigation", "p2"]
 
 
+def frame(function, binary, in_app=False, line=None):
+    """Return a stack frame as Sentry's API gives it, whose package is the binary's path on the device."""
+    return {"function": function, "package": f"/private/var/{binary}.app/{binary}", "inApp": in_app,
+            "filename": f"{binary}.swift" if line else None, "lineNo": line, "instructionAddr": "0x1"}
+
+
 def event(event_id, entries=(), tags=None, **fields):
     """Return an event as Sentry's API gives it, with entries of (type, values)."""
     return {"id": event_id, "dateCreated": "2026-12-14T00:00:00Z",
             "entries": [{"type": kind, "data": {"values": values}} for kind, values in entries],
             "tags": [{"key": key, "value": value} for key, value in (tags or {}).items()], **fields}
+
+
+def breadcrumb(second, category, message=None, level="info", **data):
+    return {"timestamp": f"2026-12-14T00:{second // 60:02d}:{second % 60:02d}.500000Z", "type": "default",
+            "category": category, "level": level, "message": message, "data": data or None}
 
 
 def make_fake(directory, name, source):
@@ -560,6 +571,92 @@ class HelperTests(AdopterTests):
         self.assertIn("issue.id", explore)
         self.assertIn("must not exist yet", self.helper("search_related_errors.py", "--period", "1d", "--query", "x",
                                                    "--out", str(self.work / "related.json"), code=1).stderr)
+
+    def test_fetch_issue_bundle_digests_each_events_stack_breadcrumbs_and_build(self):
+        # Sentry lists a stack's frames outermost first.
+        crash = [frame("main", "App", True, 9), frame("UIApplicationMain", "UIKitCore"),
+                 frame("Store.save()", "App", True, 42),
+                 *(frame(f"system{number}", "libdispatch") for number in range(5)), frame(None, "libswiftCore")]
+        captured = [frame("start", "dyld"), frame("Uploader.send()", "App", True, 7), frame("capture", "App", True)]
+        self.write_sentry({"issues": {"1001": self.ISSUE}, "events": {"1001": [
+            event("crash", [
+                ("exception", [{"type": "EXC_BREAKPOINT", "value": "Index out of range",
+                                "mechanism": {"type": "mach", "handled": False,
+                                              "meta": {"signal": {"number": 5, "name": "SIGTRAP"}}},
+                                "stacktrace": {"frames": crash}}]),
+                ("threads", [{"id": 0, "stacktrace": {"frames": captured}},
+                             {"id": 3, "crashed": True, "stacktrace": {"frames": crash}}]),
+                ("breadcrumbs", [breadcrumb(1, "app.lifecycle", state="foreground"),
+                                 breadcrumb(2, "touch", "tapped\x1b[2J\nFORGED: a line", level="warning")])],
+                {"release": "com.example.App@1.0+7", "git-commit-hash": SHA}, dist="7",
+                contexts={"app": {}, "os": {}, "sync_state": {"queue": 4}, "\x1b]0;evil": {}}),
+            event("captured", [("exception", [{"type": "SyncError", "value": None, "mechanism": None,
+                                               "stacktrace": None}]),
+                               ("threads", [{"id": 0, "name": "main", "current": True,
+                                             "stacktrace": {"frames": captured}}])]),
+            event("hang", [("exception", [{"type": "MXHangDiagnostic", "value": "hung",
+                                           "mechanism": {"type": "mx_hang_diagnostic", "handled": True},
+                                           "stacktrace": {"frames": [frame("misleading", "App", True)]}}]),
+                           ("threads", [{"id": 0, "current": True,
+                                         "stacktrace": {"frames": [frame("misleading", "App", True)]}}])]),
+            event("message", [("breadcrumbs", None)], title="A message without an exception")]}})
+        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "digest"), "--events",
+                              "4").stdout
+        shown = summary.partition("Representative events:\n")[2].partition("\nTag distribution")[0]
+        self.assertEqual(shown, f"""\
+  - crash  2026-12-14T00:00:00Z  EXC_BREAKPOINT: Index out of range  release=com.example.App@1.0+7
+    Dist: 7  Commit: {SHA}
+    Exception: EXC_BREAKPOINT: Index out of range  (mechanism mach, unhandled, signal SIGTRAP)
+    Exception's stack, innermost first, 9 frames, 2 in the app (*):
+      #0  libswiftCore  (no function name)
+      #1  libdispatch  system4
+      #2  libdispatch  system3
+      #3  libdispatch  system2
+      #6*  App  Store.save()  App.swift:42
+      #8*  App  main  App.swift:9
+    Crashed thread 3's stack: the exception's
+    App contexts: sync_state, ]0;evil
+    Breadcrumbs: 2, 0 failed requests
+      2026-12-14T00:00:01  app.lifecycle  state=foreground
+      2026-12-14T00:00:02  touch  warning  tapped [2J FORGED: a line
+  - captured  2026-12-14T00:00:00Z  SyncError
+    Dist: unknown  Commit: unknown
+    Exception: SyncError  (mechanism unknown)
+    Current thread 0's stack (main), innermost first, 3 frames, 2 in the app (*):
+      #0*  App  capture
+      #1*  App  Uploader.send()  App.swift:7
+      #2  dyld  start
+    Breadcrumbs: none recorded
+  - hang  2026-12-14T00:00:00Z  MXHangDiagnostic: hung
+    Dist: unknown  Commit: unknown
+    Exception: MXHangDiagnostic: hung  (mechanism mx_hang_diagnostic, handled)
+    Stack: summarize the raw MetricKit diagnostic the event attaches with summarize_metrickit_diagnostic.py
+    Breadcrumbs: none recorded
+  - message  2026-12-14T00:00:00Z  A message without an exception
+    Dist: unknown  Commit: unknown
+    Stack: none recorded
+    Breadcrumbs: none recorded
+""")
+
+    def test_an_events_digest_stays_short_whatever_the_event_holds(self):
+        long = "x" * 5000
+        meta = {f"{number}{long}": {"name": long} for number in range(50)}
+        stacks = [{"frames": [frame(f"{side}{number}{long}", long, True, 1) for number in range(200)]}
+                  for side in ("exception", "thread")]
+        self.write_sentry({"issues": {"1001": self.ISSUE}, "events": {"1001": [
+            event("e1", [("exception", [{"type": long, "value": long, "mechanism": {"type": long, "meta": meta},
+                                         "stacktrace": stacks[0]}] * 20),
+                         ("threads", [{"id": long, "name": long, "crashed": True, "stacktrace": stacks[1]}]),
+                         ("breadcrumbs", [breadcrumb(number, long, long, "error", **{
+                             f"{key}{long}": long for key in range(20)}) for number in range(100)]
+                          + [breadcrumb(100, "http", status_code="5" * 5000)])],
+                  {"release": long, "git-commit-hash": long}, title=long, dist=long,
+                  contexts={f"{number}{long}": {} for number in range(50)})]}})
+        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "long")).stdout
+        shown = summary.partition("Representative events:\n")[2].partition("\nTag distribution")[0]
+        self.assertLess(len(shown), 15_000)
+        self.assertIn("... 188 more in the app", shown)
+        self.assertIn("    Exceptions: 17 more", shown)
 
     def test_a_related_errors_numeric_id_finds_its_tracking_issue(self):
         self.write_sentry({"explore": [{"query": "project:[app-ios,app-server] is:unhandled", "rows": [
