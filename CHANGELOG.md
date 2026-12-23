@@ -34,7 +34,7 @@ changes `bin/check-ios` and `bin/check-swift-results`,
 the iOS checks again, push, and confirm CI. Nothing that passed before now fails,
 so the sync can wait for the next change that needs those checks anyway. An
 adopter still on an earlier release takes the follow-up of each release between,
-with one check for them all, as Groceries does from 4.28.0.
+with one check for them all.
 
 Every other adopter takes the
 [sync-only](docs/releases.md#sync-only-releases) path. Groceries', PodHaven's,
