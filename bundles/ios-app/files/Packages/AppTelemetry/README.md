@@ -102,20 +102,24 @@ existed. Each choice, and what it changes for each app:
   keeps no name and no `device_app_hash`, Sentry's hash of the ID iOS gives the
   app's maker for the device. A path loses the ID that iOS makes up at each
   install for the folder of the app, its data, or its app group. Every stack and
-  loaded image has the app's, and a file error or a file's span can have any. URLs
-  lose their credentials, query, and fragment. The scrub finds both in requests,
-  breadcrumbs, spans, exception values, and a captured error's details, but not in
-  an event's message or a log's text. Beyond those URLs and paths, it doesn't
-  judge what the app writes, such as messages, log text, error descriptions, and
-  breadcrumb data, since PodHaven reports its own messages and error details while
-  Screenr removes member content. An app scrubs its content, URLs and paths in its
-  messages and logs included, in `processEvent` and `processBreadcrumb`, which run
-  before the scrub, and in what its logging stack forwards, as Screenr's route
-  patterns and content rules would. Breadcrumbs take their own hook, run as each
-  is added, because feedback carries them without `processEvent`. No callback sees
-  the stack in a file's span or a profile's images, so Telemetry leaves
-  `enableFileIOTracing` off, and an app that turns on it or profiling sends its
-  folder's ID there.
+  loaded image has the app's, and a file error or a file's span can have any. On
+  a Mac, where the App Store offers an iPhone app unless its owner turns that
+  off, a path also loses the name of the Mac's user and of the folder macOS
+  keeps for them, which every app they run shares. URLs lose their credentials,
+  query, and fragment. The scrub finds both in requests, breadcrumbs, spans,
+  exception values, and a captured error's details, but not in an event's
+  message or a log's text, nor in breadcrumb data other than a URL. Beyond those
+  URLs and paths, it doesn't judge what the app writes, such as messages, log
+  text, error descriptions, and breadcrumb data, since PodHaven reports its own
+  messages and error details while Screenr removes member content. An app scrubs
+  its content, URLs and paths in its messages and logs included, in
+  `processEvent` and `processBreadcrumb`, which run before the scrub, and in
+  what its logging stack forwards, as Screenr's route patterns and content rules
+  would. Breadcrumbs take their own hook, run as each is added, because feedback
+  carries them without `processEvent`. No callback sees the stack in the span of
+  a file or a Core Data store, or a profile's images, so Telemetry leaves
+  `enableFileIOTracing` and `enableCoreDataTracing` off, and an app that turns
+  on either, or profiling, sends its folder's ID there.
 - **Crash text.** A crash's text can hold what people typed: an exception's
   reason and user info can describe a view and what it shows, and a register can
   hold a string itself. So `crashText` has no default, and each app chooses:

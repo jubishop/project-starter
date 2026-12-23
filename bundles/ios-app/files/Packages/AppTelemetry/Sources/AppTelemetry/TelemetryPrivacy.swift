@@ -158,33 +158,52 @@ enum TelemetryPrivacy {
     return metric
   }
 
-  // A URL without its credentials, query, and fragment. A path keeps only what comes before them.
+  // A URL without its credentials, query, and fragment, and a file's without its folder's ID. A path
+  // keeps only what comes before them.
   static func reduce(_ url: String) -> String {
     if var components = URLComponents(string: url), components.scheme != nil {
       components.user = nil
       components.password = nil
       components.query = nil
       components.fragment = nil
-      if let reduced = components.string { return reduced }
+      if let reduced = components.string { return droppingFolderIDs(in: reduced) }
     }
-    return String(url.prefix { $0 != "?" && $0 != "#" })
+    return droppingFolderIDs(in: String(url.prefix { $0 != "?" && $0 != "#" }))
   }
 
   private static var webURL: Regex<Substring> { /https?:\/\/[^\s"'<>]+/.ignoresCase() }
 
   // The ID of a folder iOS gives an app or its app group. iOS makes it up for each install, and an app
-  // group's outlives updates, so it is the same in every report from one install.
+  // group's outlives updates, so it is the same in every report from one install. An iPhone app's
+  // data on a Mac has one too, right in the user's Containers folder.
   private static var folderID: Regex<(Substring, Substring)> {
-    /(\/Containers\/(?:Bundle|Data|Shared)\/[a-z]+\/)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/?/
+    /(\/Containers\/(?:(?:Bundle|Data|Shared)\/[a-z]+\/)?)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/?/
       .ignoresCase()
   }
 
-  // Text with the ID of each app's folder out of its paths, which keep the rest: Sentry knows an app's
-  // own code by /private/var/containers/Bundle/Application.
+  // The names of the folder that macOS keeps for each of a Mac's users, the same in every app, and of
+  // the one inside it, in X, that an iPhone app runs from.
+  private static var macUserFolder: Regex<(Substring, Substring, Substring?)> {
+    /(\/var\/folders\/)[^\/\s]{2}\/[^\/\s]{20,}\/(?:(X\/)[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}\/)?/
+  }
+
+  // The home folder of a Mac's user, which is named for them, but not a website's path of that form,
+  // which follows its host.
+  private static var macHomeFolder: Regex<(Substring, Substring)> {
+    /(^|[^A-Za-z0-9.-])\/Users\/[^\/\s]+\//
+  }
+
+  // Text with the ID of each app's folder, and the name of a Mac's user, out of its paths, which keep
+  // the rest: Sentry knows an app's own code by /private/var/containers/Bundle/Application.
   static func droppingFolderIDs(in text: String) -> String {
     // Most text has no such path, and an event can have hundreds of images.
-    guard text.localizedCaseInsensitiveContains("/Containers/") else { return text }
-    return text.replacing(folderID) { $0.output.1 }
+    var text = text
+    if text.contains("ontainers/") { text.replace(folderID) { $0.output.1 } }
+    if text.contains("/var/folders/") {
+      text.replace(macUserFolder) { $0.output.1 + ($0.output.2 ?? "") }
+    }
+    if text.contains("/Users/") { text.replace(macHomeFolder) { $0.output.1 + "~/" } }
+    return text
   }
 
   // Text, such as a crash reason or a span's "GET <url>", with each web URL in it reduced and each

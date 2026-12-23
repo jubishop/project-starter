@@ -1,4 +1,5 @@
 import AppTelemetry
+import CoreData
 import Foundation
 // Sentry declares SentrySDK.metrics as a plain static variable, which Swift 6 otherwise refuses.
 @unsafe @preconcurrency import Sentry
@@ -438,6 +439,125 @@ struct TelemetryTests {
     let spans = try transaction.json["spans"] as? [[String: Any]]
     let path = (spans?.first?["data"] as? [String: Any])?["file.path"] as? String
     #expect(path == "\(data)Documents/feed.json")
+  }
+
+  // An iPhone app on a Mac runs from a folder named for the Mac's user, in one named for the install,
+  // and keeps its files in the user's home folder.
+  @Test func reportsFromAMacNameNeitherItsUserNorTheInstall() async throws {
+    defer { capture.close() }
+    _ = start()
+    let id = "7F3A0C52-1B7E-5D0A-9C55-2E8D4B6A9F10"
+    let user = "q7/w1x2y3z45bcdfghjkmnpqrst0000gn"
+
+    let frame = Frame()
+    frame.package = "/private/var/folders/\(user)/X/\(id)/d/Wrapper/App.app/App"
+    let image = DebugMeta()
+    image.codeFile = frame.package
+    let event = Event(level: .error)
+    let exception = Exception(
+      value: "No room in /Users/alice/Library/Containers/\(id)/Data/Documents/list.sqlite.",
+      type: "StoreError"
+    )
+    exception.stacktrace = SentryStacktrace(frames: [frame], registers: [:])
+    event.exceptions = [exception]
+    event.debugMeta = [image]
+    event.context = [
+      "user info": [
+        "group": "file:///Users/alice/Library/Group%20Containers/group.example/list.sqlite",
+        "picked": "/Users/alice/Downloads/list.csv",
+        "site": "https://example.com/Users/42/lists",
+        "temporary": "/var/folders/\(user)/T/list.sqlite",
+      ]
+    ]
+    SentrySDK.capture(event: event)
+
+    let sent = try #require(try await capture.items(ofType: "event").only)
+    for name in [id, "w1x2y3z45bcdfghjkmnpqrst0000gn", "alice"] {
+      #expect(!sent.text.contains(name), "The event contains \(name).")
+    }
+    let json = try sent.json
+    let app = "/private/var/folders/X/d/Wrapper/App.app/App"
+    let value = try Self.exception(sent)
+    let frames = (value["stacktrace"] as? [String: Any])?["frames"] as? [[String: Any]]
+    #expect(frames?.map { $0["package"] as? String } == [app])
+    let images = (json["debug_meta"] as? [String: Any])?["images"] as? [[String: Any]]
+    #expect(images?.map { $0["code_file"] as? String } == [app])
+    #expect(
+      value["value"] as? String == "No room in ~/Library/Containers/Data/Documents/list.sqlite."
+    )
+    let details = (json["contexts"] as? [String: Any])?["user info"] as? [String: String]
+    #expect(
+      details == [
+        "group": "file://~/Library/Group%20Containers/group.example/list.sqlite",
+        "picked": "~/Downloads/list.csv",
+        "site": "https://example.com/Users/42/lists",
+        "temporary": "/var/folders/T/list.sqlite",
+      ]
+    )
+  }
+
+  // Sentry records each URL a session loads, a file's included, in a breadcrumb and a span.
+  @Test func aFileLoadedByItsURLIsNamedWithoutTheFoldersID() async throws {
+    defer { capture.close() }
+    let telemetry = start(configureOptions: { $0.tracesSampleRate = 1 })
+    let id = UUID().uuidString
+    let root = FileManager.default.temporaryDirectory.appending(path: "file-url-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = root.appending(path: "Containers/Data/Application/\(id)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "feed.json")
+    try Data("{}".utf8).write(to: file)
+
+    let trace = SentrySDK.startTransaction(
+      name: "Load feed",
+      operation: "ui.load",
+      bindToScope: true
+    )
+    _ = try await URLSession.shared.data(from: file)
+    // Sentry adds the breadcrumb as the task's state changes, which can follow its data.
+    var crumbs = ""
+    let deadline = ContinuousClock.now + .seconds(300)
+    while !crumbs.contains("feed.json"), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+      SentrySDK.configureScope { crumbs = "\($0.serialize()["breadcrumbs"] ?? "")" }
+    }
+    trace.finish()
+    SentrySDK.capture(error: Failure())
+    telemetry.sendFeedback("The feed is empty")
+
+    for type in ["transaction", "event", "feedback"] {
+      let sent = try #require(try await capture.items(ofType: type).only)
+      #expect(sent.text.contains("feed.json"), "In \(type)")
+      #expect(!sent.text.contains(id), "In \(type)")
+    }
+  }
+
+  // A stack names the app's folder, and no callback sees the one Sentry puts in the span of a file or
+  // a Core Data store used on the main thread.
+  @Test func tracesCarryNoStacks() async throws {
+    defer { capture.close() }
+    _ = start(configureOptions: { $0.tracesSampleRate = 1 })
+    let feed = NSEntityDescription()
+    feed.name = "Feed"
+    let model = NSManagedObjectModel()
+    model.entities = [feed]
+    let store = NSPersistentStoreCoordinator(managedObjectModel: model)
+    _ = try store.addPersistentStore(type: .inMemory, at: URL(filePath: "/dev/null"))
+    let context = NSManagedObjectContext(.mainQueue)
+    context.persistentStoreCoordinator = store
+
+    let trace = SentrySDK.startTransaction(
+      name: "Save feed",
+      operation: "ui.action",
+      bindToScope: true
+    )
+    _ = NSManagedObject(entity: feed, insertInto: context)
+    try context.save()
+    #expect(NSData(contentsOfFile: #filePath) != nil)
+    trace.finish()
+
+    let transaction = try #require(try await capture.items(ofType: "transaction").only)
+    #expect(!transaction.text.contains("call_stack"))
   }
 
   // Who used the earlier run isn't known, and Sentry fills in its own ID for the install.

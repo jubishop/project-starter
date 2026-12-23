@@ -23,11 +23,14 @@ README said that an app without a user sends none, but Sentry added its own:
 - **No device hash.** Events, crashes, and feedback lose `device_app_hash`,
   which was the same in every report from one device.
 - **No folder ID.** iOS names the folders of an app, its data, and its app group
-  with IDs it makes up for each install. The app's was in the path of every stack
-  frame and loaded image of its own code, so in nearly every event and crash, and
-  an error about a file could name any of them. Paths now go without the ID.
-  Sentry's tracing of file reads and writes, whose stacks no callback can scrub,
-  is off unless an app turns it on; the one app that traces, Screenr, had it off.
+  with IDs it makes up for each install. The app's was in the path of every
+  stack frame and loaded image of its own code, so in nearly every event and
+  crash, and an error about a file could name any of them. Paths now go without
+  the ID, and so do the URLs of files. An iPhone app on a Mac runs from a folder
+  named for the Mac's user, the same in every app they run, and keeps its data
+  in their home folder, so its paths now go without either name too. Sentry's
+  tracing of files and Core Data, whose stacks no callback can scrub, is off
+  unless an app turns it on; the one app that traces, Screenr, had both off.
 - **No installation ID in a user's place.** Sentry put it in the logs and
   metrics of an app without a user and, in every app, in the hang, CPU, and disk
   write reports that MetricKit delivers to a later run. Those reports now go
@@ -69,14 +72,16 @@ package's tests in the iOS 27.0 Simulator with Xcode 27.3, and `bin/check-linux`
 passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On
 4.33.1's package, the new tests found an ID in everything an app without a user
 sends: sessions, events, traces, logs, metrics, and feedback. Without the change
-for each, the tests of the folder ID and of the report Sentry held back failed
-too.
+for each, the tests of the folder ID, a Mac's paths, a file loaded by its URL,
+Core Data's stack in a trace, and the report Sentry held back failed too.
 
 The folder ID came to light in reports that Sentry already had from real
-iPhones: each install's differed, and stayed the same across its reports. No
-iPhone has sent a report with this release yet. The Simulator tests use paths
-shaped like an iPhone's, and mark an event as an earlier run's rather than wait
-for MetricKit to deliver one.
+iPhones: each install's differed, and stayed the same across its reports. The
+form of a Mac's paths is that of PodHaven's development build, run on one. iOS's
+raw diagnostic of a real iPhone's hang, which Sentry also had, held no path or
+ID but those of the code. No iPhone or Mac has sent a report with this release
+yet. The Simulator tests use paths shaped like theirs, and mark an event as an
+earlier run's rather than wait for MetricKit to deliver one.
 
 A Release program on macOS crashed for real while its scope held the device hash
 and it had a session open. With sessions off, its next launch sent neither; with
@@ -84,7 +89,8 @@ sessions on, it sent the session without the hash. On 4.33.1's package, the
 launch sent the hash each time, and the session with sessions off too.
 
 Disposable clones of Groceries, Pantry Dates, and Screenr passed their kits'
-telemetry tests with this package. Clones of Groceries, Health, PodHaven, and
+telemetry tests with this package before its last changes, to a Mac's paths,
+files' URLs, and Core Data's tracing. Clones of Groceries, Health, PodHaven, and
 Screenr, synced to this release before its last changes to the package and the
 skill, passed the tests that run managed scripts. PodHaven and Health were not
 compiled with the package, whose public API is unchanged.
