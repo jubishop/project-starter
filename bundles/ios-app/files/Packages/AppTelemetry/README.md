@@ -118,7 +118,9 @@ existed. Each choice, and what it changes for each app:
   The text goes before `processEvent` runs, so that hook never sees it. An
   exception whose mechanism the package doesn't know counts as a crash. What the
   app captures itself, such as an `NSError` with its details, stays the app's to
-  scrub.
+  scrub, and so do breadcrumbs: Sentry records each screen's title and each
+  tapped button's label, which can show what people typed. The three apps that
+  drop crash text strip both in `processBreadcrumb`.
 - **No captured screens.** Screenshots, view hierarchies, and session replay
   stay off, whatever `configureOptions` sets: they show what a person sees.
 - **Failed requests.** Sentry's failed-request events stay off, as in both
