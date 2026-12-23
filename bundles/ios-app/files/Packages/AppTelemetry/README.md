@@ -96,22 +96,24 @@ existed. Each choice, and what it changes for each app:
   rules would. Breadcrumbs take their own hook, run as each is added, because
   feedback carries them without `processEvent`.
 - **Crash text.** A crash's text can hold what people typed: an exception's
-  reason and user info can describe a view and what it shows, and Sentry's crash
-  handler puts strings it finds in memory near a crash in the reason's place.
-  So `crashText` has no default, and each app chooses:
-  - `.keep` sends the reason or those strings, the Swift runtime's message, such
-    as `Index out of range`, the exception's user info, every register, and the
-    address of a bad memory access. It also sends iOS's raw diagnostic of a
-    crash, which holds the reason, when `configureOptions` turns on MetricKit's
-    crash reports. PodHaven, which reports its own messages and error details on
-    purpose, and Health keep crash text.
+  reason and user info can describe a view and what it shows, and a register can
+  hold a string itself. So `crashText` has no default, and each app chooses:
+  - `.keep` sends the reason, the Swift runtime's message, such as
+    `Index out of range`, the exception's user info, every register, and the
+    address of a bad memory access. When `configureOptions` turns them on, it
+    also sends strings that Sentry finds in memory near a crash, in the reason's
+    place (`enableMemoryIntrospection`), and iOS's raw diagnostic of a crash,
+    which holds the reason (MetricKit's crash reports). PodHaven, which reports
+    its own messages and error details on purpose, and Health keep crash text.
   - `.drop` sends none of that. A crash keeps its type, signal, exception code,
-    and stacks, which show where it happened, and the `pc`, `fp`, and `sp`
-    registers, which hold only addresses. Any other can hold text, since a Swift
-    string of up to 15 bytes sits in two of them, and so can the address of a
-    bad access, when the crash followed text as a pointer. MetricKit's report of
-    a crash keeps its numbers and iOS's termination reason. Groceries, Screenr,
-    and Pantry Dates drop crash text.
+    and stacks, which show where it happened, and the `fp` and `sp` registers,
+    which hold only addresses of the stack. Any other can hold text, since a
+    Swift string of up to 15 bytes sits in two of them, and so can the address
+    of a bad access, when the crash followed text as a pointer. Sentry also puts
+    the link register's value in each stack it walks, a hang's included, so a
+    stack address outside the code that was loaded goes as zero. MetricKit's
+    report of a crash keeps its numbers and iOS's termination reason. Groceries,
+    Screenr, and Pantry Dates drop crash text.
 
   The text goes before `processEvent` runs, so that hook never sees it. An
   exception whose mechanism the package doesn't know counts as a crash. What the

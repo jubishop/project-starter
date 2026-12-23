@@ -228,10 +228,10 @@ read the envelopes it would send from a local `URLSession`. They cover a
 development build that starts nothing, the release, dist, environment, and
 commit tag, an event that names another build, MetricKit, the user and URL
 scrub, environment changes in events and logs, both hang policies, crashes that
-keep or drop their text, registers, and raw diagnostics, the hooks, feedback,
-the breadcrumb hook's changes in both events and feedback, which an app's own
-breadcrumb callback can't skip, and an initial scope and tracing set through the
-options hook.
+keep or drop their text, registers, and raw diagnostics, stack addresses outside
+loaded code, the hooks, feedback, the breadcrumb hook's changes in both events
+and feedback, which an app's own breadcrumb callback can't skip, and an initial
+scope and tracing set through the options hook.
 In the sync suite, the real bundle syncs the package into a fixture adopter,
 its manifest and sources as production code, and removing the bundle
 removes it.
