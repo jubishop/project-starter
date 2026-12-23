@@ -66,6 +66,18 @@ class RerunTests(Reruns):
         self.assertIn(ran_again, self.check("--reuse", check=0).stdout)
         self.assertEqual(self.left(), [])
 
+    def test_a_test_that_fails_as_expected_counts_as_run(self):
+        stopped, expected = {"failures": [STOPPED, KILLED]}, [STOPPED["testIdentifierURL"]]
+        for case, first, again in (("one of the tests", stopped, {"expected": expected}),
+                                   ("the only test", {"failures": [STOPPED]}, {"expected": expected, "passed": 0})):
+            with self.subTest(case):
+                self.check_with(0, Tests=first, Rerun=again)
+                self.assertEqual(len(self.ran_tests()), 2)
+        result = self.check_with(1, Tests=stopped, Rerun={"expected": expected,
+                                                          "unrun": [KILLED["testIdentifierURL"]]})
+        self.assertEqual(result.stderr.splitlines()[0], f"{KILLED_NAME} did not pass")
+        self.assertIn("Rerun-iPhone.xcresult has 1 problem(s)", result.stderr)
+
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
         # The clone that was shut down first failed to launch the app again, and then ran its other tests.
         launch = "Simulator device failed to launch com.example.App."

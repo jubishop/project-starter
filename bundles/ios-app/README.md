@@ -254,7 +254,10 @@ gives. So does any other failure of a rerun, or a rerun that doesn't run each
 test it was given, so an app that can't install still fails. So does an
 `xcodebuild` that something interrupted, which only its exit status tells: one
 interrupted on 2026-12-22 exited with 73, not the 65 of failed tests, and its
-result bundle said nothing of the tests that never ran.
+result bundle said nothing of the tests that never ran. In a rerun, a test
+counts as run when it passed or failed as expected, as Swift Testing's
+`withKnownIssue` has one do
+([issue #190](https://github.com/jubishop/project-starter/issues/190)).
 
 `run.json` and the recorded pass list what ran again, and the check's last line
 and `--reuse` name it. On My Mac, which has no Simulator of the check's own, a

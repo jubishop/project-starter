@@ -131,15 +131,16 @@ def simulators():
 
 def results(name, only):
     # The summary, test tree, and build results of a test run, whose name its result bundle begins with, such as Tests:
-    # clean, unless FAKE_FAILURES gives the run failures, as testFailures lists them, how many tests passed, or errors
-    # or warnings of the build's own. A bundle that didn't launch also leaves two build errors, its failure and the
-    # error under it.
+    # clean, unless FAKE_FAILURES gives the run failures, as testFailures lists them, the URLs of tests that failed as
+    # expected or didn't run, how many passed, or errors or warnings of the build's own. A bundle that didn't launch
+    # also leaves two build errors, its failure and the error under it.
     run = json.loads(setting("FAILURES", "{}")).get(name, {})
-    failures, passed = run.get("failures", []), run.get("passed", 5)
+    failures, passed, expected = run.get("failures", []), run.get("passed", 5), run.get("expected", [])
     failed = {failure.get("testIdentifierURL") or failure["targetName"] for failure in failures}
     cases = [test if "/" in test else test + "/ListTests/testList" for test in only]
     urls = ["test://com.apple.xcode/App/" + test for test in cases if test.split("/")[0] not in failed]
-    tests = [{"nodeType": "Test Case", "nodeIdentifierURL": url, "result": "Passed"}
+    tests = [{"nodeType": "Test Case", "nodeIdentifierURL": url,
+              "result": "Expected Failure" if url in expected else "Passed"}
              for url in urls if url not in failed and url not in run.get("unrun", [])]
     tests += [{"nodeType": "Test Case", "nodeIdentifier": failure.get("testIdentifierString", failure.get("testName")),
                "nodeIdentifierURL": failure.get("testIdentifierURL", ""), "result": "Failed",
@@ -147,8 +148,10 @@ def results(name, only):
     warnings = run.get("warnings", [])
     errors = run.get("errors", []) + [text for failure in failures if "testIdentifierURL" not in failure for text in (
         "Simulator device failed to launch", failure["testName"] + " (" + failure["failureText"] + ")")]
-    return ({"result": "Failed" if failures else "Passed", "passedTests": passed, "skippedTests": 0,
-             "failedTests": run.get("failed", len(failed)), "testFailures": failures},
+    result = "Failed" if failures else "Passed" if passed or not expected else "Expected Failure"
+    return ({"result": result, "passedTests": passed, "skippedTests": 0,
+             "expectedFailures": len(expected), "failedTests": run.get("failed", len(failed)),
+             "testFailures": failures},
             {"testNodes": tests + run.get("nodes", [])},
             {"errorCount": len(errors), "warningCount": len(warnings), "analyzerWarningCount": 0,
              "errors": [{"issueType": "Uncategorized", "message": error} for error in errors],
@@ -176,7 +179,8 @@ if tool == "xcodebuild":
             (bundle / "summary.json").write_text(json.dumps(summary))
             (bundle / "tests.json").write_text(json.dumps(tests))
             # A run whose every bundle failed to launch leaves no output.
-            (bundle / "output.txt").write_text("The test host started\n" if summary["passedTests"] else "")
+            ran = summary["passedTests"] or summary["expectedFailures"]
+            (bundle / "output.txt").write_text("The test host started\n" if ran else "")
         failed = summary["failedTests"] > 0
         finish(action, "Command line invocation:\n** " + action.upper() + (" FAILED **" if failed else " SUCCEEDED **"),
                65 if failed else 0)

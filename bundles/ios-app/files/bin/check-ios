@@ -298,8 +298,9 @@ def test_destination(found, name, output, minutes, report, limit):
                 start_simulator(f"{name} Simulator boot")
 
         def run_tests(kind, options, names=()):
-            """Run the test plan, or of the last build, only these tests and bundles, each of which must then pass a
-            test. Return the failures from outside the tests when it has no others, or None for a clean run."""
+            """Run the test plan, or of the last build, only these tests and bundles, each of which must then have a
+            test that passed or failed as expected. Return the failures from outside the tests when it has no others,
+            or None for a clean run."""
             label, stem = f"{kind} on {name}", slug(kind)
             bundle = output / f"{stem}-{slug(name)}.xcresult"
             log = output / f"{stem.lower()}-{slug(name)}.log"

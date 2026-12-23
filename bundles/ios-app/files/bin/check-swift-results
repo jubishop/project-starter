@@ -11,7 +11,7 @@ With --outside FILE, a run whose every problem is a failure from outside its tes
 FILE holds each such failure's text, as JSON, by the name that xcodebuild's -only-testing takes: under "tests", a test
 whose runner something stopped, and under "bundles", a test bundle whose runner a Simulator didn't install or launch,
 so that not all of its tests ran. With --ran NAME, the run also fails unless that test, or a test of that bundle,
-passed or is one of those failures.
+passed, failed as expected, or is one of those failures, and a run whose tests all failed as expected needs no pass.
 """
 
 import argparse
@@ -34,6 +34,8 @@ RUNTIME_DIAGNOSTIC = re.compile(
     r"Accessing State(?:Object)?'s (?:object|value) (?:without|outside of) being installed|"
     r"Accessing Environment<.*outside of being installed|"
     r"Potential Structural Swift Concurrency Issue|BUG IN CLIENT OF LIBDISPATCH")
+# The results of a test that did what it should. A run of only tests that failed as expected has the second one too.
+SUCCEEDED = ("Passed", "Expected Failure")
 # xcresulttool's whole failure text for a test whose runner ended from SIGTERM or SIGKILL. A test's own crash ends with
 # another signal, such as SIGABRT. Something outside sent these: when Device Hub, Xcode's Simulator app, quits, it shuts
 # down every booted Simulator, and launchd stops each one's processes with SIGTERM (jubishop/screenr#714).
@@ -108,12 +110,15 @@ def build_problems(build, log, outside=None):
 
 def test_problems(summary, tests, outputs, outside=None, ran=()):
     """Return the problems of a test run, other than the failures in outside. Those run again, so a run with them may
-    have passed no test, and then has no output to scan."""
-    problems, passed = [], set()
-    if not outside and (summary.get("result") != "Passed" or summary.get("failedTests") != 0):
+    have passed no test, and then has no output to scan. The tests in ran may instead have failed as expected, all of
+    them too."""
+    problems, succeeded = [], set()
+    results = SUCCEEDED if ran else ("Passed",)
+    if not outside and (summary.get("result") not in results or summary.get("failedTests") != 0):
         problems.append(f"the test result is {summary.get('result')} with {summary.get('failedTests')} failed test(s)")
-    some_passed = isinstance(summary.get("passedTests"), int) and summary["passedTests"] > 0
-    if not some_passed and not outside:
+    counts = [summary.get("passedTests"), summary.get("expectedFailures") if ran else 0]
+    some_succeeded = any(isinstance(count, int) and count > 0 for count in counts)
+    if not some_succeeded and not outside:
         problems.append("no test passed")
     if summary.get("skippedTests") != 0:
         problems.append(f"{summary.get('skippedTests')} test(s) were skipped")
@@ -122,9 +127,9 @@ def test_problems(summary, tests, outputs, outside=None, ran=()):
         if isinstance(node, dict):
             if node.get("nodeType") == "Test Case":
                 test = node.get("nodeIdentifier", test)
-                if node.get("result") == "Passed":
-                    passed.add(test_name(node.get("nodeIdentifierURL", "")))
-                elif outside and node.get("result") not in ("Failed", "Skipped", "Expected Failure"):
+                if node.get("result") in SUCCEEDED:
+                    succeeded.add(test_name(node.get("nodeIdentifierURL", "")))
+                elif outside and node.get("result") not in ("Failed", "Skipped"):
                     # The summary counts those, but not a test that never ended, which wouldn't run again.
                     problems.append(f"{test} ended as {node.get('result')}")
             if outside and node.get("nodeType") == "Failure Message":
@@ -143,9 +148,9 @@ def test_problems(summary, tests, outputs, outside=None, ran=()):
     visit(tests, "the test run")
     failed = {**outside["tests"], **outside["bundles"]} if outside else {}
     problems += [f"{name} did not pass" for name in ran
-                 if not any(test == name or test.startswith(name + "/") for test in passed)
+                 if not any(test == name or test.startswith(name + "/") for test in succeeded)
                  and name not in failed and name.partition("/")[0] not in failed]
-    if not any(text.strip() for text in outputs.values()) and (some_passed or not outside):
+    if not any(text.strip() for text in outputs.values()) and (some_succeeded or not outside):
         problems.append("the tests' exported standard output and error are missing or empty, so nothing was scanned "
                         "for runtime diagnostics")
     for path, text in outputs.items():
@@ -170,7 +175,8 @@ def main():
                         help=f"exit with status {app.OUTSIDE} when every problem is a failure from outside the tests, "
                              "naming them in this file")
     parser.add_argument("--ran", action="append", default=[], metavar="NAME",
-                        help="also fail unless this test, or a test in this test bundle, passed; may repeat")
+                        help="also fail unless this test, or a test in this test bundle, passed or failed as expected; "
+                             "may repeat")
     args = parser.parse_args()
     if not args.bundle.is_dir():
         print(f"check-swift-results: {args.bundle} is missing; see {args.build_log} for the launch or build failure",
