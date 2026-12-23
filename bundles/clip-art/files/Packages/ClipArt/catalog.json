@@ -526,7 +526,7 @@
       "name": "Potatoes",
       "category": "produce",
       "expires": true,
-      "synonyms": ["potato", "russet potatoes", "yukon gold", "red potatoes", "baking potatoes", "mashed potatoes"]
+      "synonyms": ["potato", "russet potatoes", "yukon gold", "red potatoes", "baking potatoes", "mashed potatoes", "potato wedges", "potato salad"]
     },
     {
       "key": "pumpkins",
@@ -582,7 +582,7 @@
       "name": "Salad mix",
       "category": "produce",
       "expires": true,
-      "synonyms": ["bagged salad", "spring mix", "mixed greens", "salad greens", "salad kit"]
+      "synonyms": ["bagged salad", "spring mix", "mixed greens", "salad greens", "salad kit", "caesar salad", "garden salad"]
     },
     {
       "key": "shallots",
@@ -750,7 +750,7 @@
       "name": "Cream cheese",
       "category": "dairy-and-eggs",
       "expires": true,
-      "synonyms": ["cream cheese spread", "neufchatel"]
+      "synonyms": ["cream cheese spread", "neufchatel", "cheese spread"]
     },
     {
       "key": "eggs",
@@ -939,7 +939,7 @@
       "name": "Cake",
       "category": "bakery",
       "expires": true,
-      "synonyms": ["cakes", "birthday cake", "layer cake", "sheet cake", "swiss rolls"]
+      "synonyms": ["cakes", "birthday cake", "layer cake", "sheet cake", "swiss rolls", "shortcake", "strawberry shortcake"]
     },
     {
       "key": "cinnamon-rolls",
@@ -1261,7 +1261,7 @@
       "name": "Shrimp",
       "category": "meat-and-seafood",
       "expires": true,
-      "synonyms": ["prawns", "jumbo shrimp", "cooked shrimp"]
+      "synonyms": ["prawns", "jumbo shrimp", "cooked shrimp", "shrimp cocktail"]
     },
     {
       "key": "smoked-salmon",
@@ -1919,7 +1919,7 @@
       "name": "Candy",
       "category": "snacks-and-sweets",
       "expires": true,
-      "synonyms": ["candies", "sweets", "hard candy", "toffee", "jelly beans", "peanut butter cups", "candy cups"]
+      "synonyms": ["candies", "sweets", "hard candy", "toffee", "jelly beans", "peanut butter cups", "candy cups", "candy canes"]
     },
     {
       "key": "cashews",
@@ -2220,7 +2220,7 @@
       "name": "Frozen berries",
       "category": "frozen",
       "expires": true,
-      "synonyms": ["frozen fruit", "frozen strawberries", "frozen blueberries", "smoothie fruit", "frozen cherries"]
+      "synonyms": ["frozen fruit", "frozen strawberries", "frozen blueberries", "smoothie fruit", "frozen cherries", "mixed berries"]
     },
     {
       "key": "frozen-burritos",
@@ -2913,7 +2913,7 @@
       "name": "Vitamins",
       "category": "personal-care",
       "expires": true,
-      "synonyms": ["multivitamin", "supplements", "vitamin c", "vitamin d", "fish oil"]
+      "synonyms": ["multivitamin", "supplements", "vitamin c", "vitamin d", "fish oil", "vitamin gummies"]
     },
     {
       "key": "baby-bottles",
@@ -2969,7 +2969,7 @@
       "name": "Cat food",
       "category": "pets",
       "expires": true,
-      "synonyms": ["cat kibble", "wet cat food", "cat food cans"]
+      "synonyms": ["cat kibble", "wet cat food", "cat food cans", "cat treats"]
     },
     {
       "key": "cat-litter",

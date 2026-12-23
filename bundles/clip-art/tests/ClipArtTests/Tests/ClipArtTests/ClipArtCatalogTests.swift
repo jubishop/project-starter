@@ -55,9 +55,20 @@ struct ClipArtCatalogTests {
   @Test(arguments: [
     ("Lemon juice", "lemons"), ("Pumpkin puree", "pumpkins"), ("Ginger beer", "soda"),
     ("Sunflower butter", "almond-butter"), ("Fruit cups", "canned-fruit"),
-    ("Hamburger rolls", "hamburger-buns"), ("Swiss rolls", "cake"),
+    ("Hamburger rolls", "hamburger-buns"), ("Swiss rolls", "cake"), ("Vitamin gummies", "vitamins"),
   ])
   func foodsWithAMisleadingLastWordAreListedWhole(text: String, key: String) throws {
+    #expect(try clipArt().named(text)?.key == key)
+  }
+
+  // Asked to choose, the on-device model finds none of these, or another food, such as dried berries.
+  @Test(arguments: [
+    ("Caesar salad", "salad-mix"), ("Garden salad", "salad-mix"), ("Candy canes", "candy"),
+    ("Cat treats", "cat-food"), ("Mixed berries", "frozen-berries"),
+    ("Cheese spread", "cream-cheese"), ("Potato salad", "potatoes"), ("Shrimp cocktail", "shrimp"),
+    ("Strawberry shortcake", "cake"),
+  ])
+  func everydayNamesTheModelMissesAreListedWhole(text: String, key: String) throws {
     #expect(try clipArt().named(text)?.key == key)
   }
 

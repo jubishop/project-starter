@@ -104,11 +104,11 @@ app's other production code does.
    can be none.
 
 Item names never leave the phone. Listed as the model sees drawings, the
-catalog with its synonyms is about 6,700 tokens of the on-device model's 8,192,
+catalog with its synonyms is about 6,800 tokens of the on-device model's 8,192,
 and given even its names alone the model chose poorly, so it never sees the
 whole set. On 2026-12-23, on macOS 27.0.1, 310 made-up entries, chosen to be
 hard, were brands, foods named with a flavor, and names whose last word
-misleads: 247 got a fitting drawing or, where none fits, the fallback; 29 got
+misleads: 249 got a fitting drawing or, where none fits, the fallback; 27 got
 the fallback instead of a drawing; and 34 got a wrong one. A Simulator uses the
 Mac's model, which under iOS 27.0 was ready only some minutes after a new one
 first booted.

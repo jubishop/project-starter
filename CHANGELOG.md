@@ -16,8 +16,9 @@ Both changes are in the `clip-art` bundle.
   sticks, fish jerky, pastrami, and tinned fish; dried and freeze-dried fruit;
   supplement, fruit, and peanut butter powders; and flavored milk, fava beans,
   and smoothie packs. Almond butter, meat sticks, and dried fruit, once
-  synonyms of peanut butter, beef jerky, and raisins, now have their own. An
-  item keeps the drawing an app saved for it, since no key changed.
+  synonyms of peanut butter, beef jerky, and raisins, now have their own. No
+  key changed, so Groceries' items keep their saved drawings. Pantry Dates picks
+  each food's drawing again from a new set, unless a person chose it.
 - `ArtPicker` matches an item by the food its name ends in, once the model
   confirms it: garlic naan gets naan, which it often missed before, while
   measuring cups still don't get plastic cups. When a flavor comes last instead,
@@ -31,14 +32,14 @@ An adopter that doesn't enable `clip-art` receives only the new version.
 
 ### Manual follow-up
 
-For Groceries, the one adopter that enables `clip-art`: deliver the sync as
-[production code](docs/releases.md#production-files-in-bundles). Its code and
-tests need no change.
+For Groceries and Pantry Dates, which enable `clip-art`: deliver the sync as
+[production code](docs/releases.md#production-files-in-bundles). Their code and
+tests need no change, but correct the comment on each one's `SampleArtModel` in
+the same pull request: that model now also finds the drawing for what a name
+ends in, not only for what the set lists.
 
 Every other adopter takes the
-[sync-only](docs/releases.md#sync-only-releases) path. Pantry Dates gets the
-new drawings when it enables the bundle
-([jubishop/pantrydates#9](https://github.com/jubishop/pantrydates/issues/9)).
+[sync-only](docs/releases.md#sync-only-releases) path.
 
 ### Verified
 
@@ -54,8 +55,9 @@ the owner's Pantry Dates history got 108 right drawings, 4 wrong ones, and 3
 fallbacks, against 51, 20, and 44 before. The 7 that still miss are names, such
 as brands, that don't say what the food is.
 
-A disposable clone of Groceries synced to this release passed GroceriesKit's
-tests and its own test that runs managed scripts.
+Disposable clones of Groceries and Pantry Dates synced to this release passed
+GroceriesKit's and PantryDatesKit's tests, and Groceries' own test that runs
+managed scripts.
 
 ## 4.32.0 — 2026-12-23
 
