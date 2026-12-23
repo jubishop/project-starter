@@ -44,14 +44,17 @@ An adopter that doesn't enable `ios-app` receives only the new version.
 For an adopter that enables `ios-app`, Groceries, Health, Pantry Dates,
 PodHaven, and Screenr: the sync changes `AppTelemetry`'s sources,
 [production files](docs/releases.md#production-files-in-bundles), so it goes
-through the adopter's pull request with `bin/check --full`. No app's code or
-tests need a change. In the same pull request, correct what these docs say:
+through the adopter's pull request with `bin/check --full`. No app's code needs
+a change. In the same pull request, correct these:
 
 - **Screenr:** `ios/README.md` says that Sentry's session counts use its
   installation ID. The app now sends no sessions.
 - **Pantry Dates:** `docs/ios-app.md` says that a report has no user ID or IP
   address. It now has no ID of the install or device either, and Sentry no
-  longer learns when a person opens the app.
+  longer learns when a person opens the app. Its `SentryReporterTests` turn
+  session tracking off themselves, so they can't show that the app sends none;
+  [jubishop/pantrydates#29](https://github.com/jubishop/pantrydates/issues/29)
+  has them leave it as the app sets it.
 
 Reports change with each app's next release.
 
@@ -65,16 +68,26 @@ suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, with the AppTelemetry
 package's tests in the iOS 27.0 Simulator with Xcode 27.3, and `bin/check-linux`
 passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On
 4.33.1's package, the new tests found an ID in everything an app without a user
-sends: sessions, events, traces, logs, metrics, and feedback.
+sends: sessions, events, traces, logs, metrics, and feedback. Without the change
+for each, the tests of the folder ID and of the report Sentry held back failed
+too.
+
+The folder ID came to light in reports that Sentry already had from real
+iPhones: each install's differed, and stayed the same across its reports. No
+iPhone has sent a report with this release yet. The Simulator tests use paths
+shaped like an iPhone's, and mark an event as an earlier run's rather than wait
+for MetricKit to deliver one.
 
 A Release program on macOS crashed for real while its scope held the device hash
 and it had a session open. With sessions off, its next launch sent neither; with
 sessions on, it sent the session without the hash. On 4.33.1's package, the
 launch sent the hash each time, and the session with sessions off too.
 
-Disposable clones of the five adopters, synced to this release, passed the
-telemetry tests of the Groceries, Pantry Dates, and Screenr kits, and the tests
-of Groceries, Health, PodHaven, and Screenr that run managed scripts.
+Disposable clones of Groceries, Pantry Dates, and Screenr passed their kits'
+telemetry tests with this package. Clones of Groceries, Health, PodHaven, and
+Screenr, synced to this release before its last changes to the package and the
+skill, passed the tests that run managed scripts. PodHaven and Health were not
+compiled with the package, whose public API is unchanged.
 
 ## 4.33.1 — 2026-12-23
 
