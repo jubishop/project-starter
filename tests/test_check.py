@@ -11,9 +11,11 @@ import tempfile
 import time
 import unittest
 
+from _hang_guard import HANG_GUARD
+
 ROOT = Path(__file__).resolve().parents[1]
-# A suite whose one test marks that it started, waits for SUITE_COUNT suites to start, and fails in the suite FAIL_SUITE
-# names.
+# A suite whose one test marks that it started, waits up to SUITE_WAIT seconds for SUITE_COUNT suites to start, and
+# fails in the suite FAIL_SUITE names.
 SUITE = '''import os, time, unittest
 from pathlib import Path
 
@@ -21,7 +23,7 @@ class SuiteTests(unittest.TestCase):
     def test_every_suite_runs_at_once(self):
         markers = Path(os.environ["SUITE_MARKERS"])
         (markers / "{name}").touch()
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + float(os.environ["SUITE_WAIT"])
         while len(list(markers.iterdir())) < int(os.environ["SUITE_COUNT"]):
             self.assertLess(time.monotonic(), deadline, "{name} waited alone")
             time.sleep(0.05)
@@ -40,7 +42,7 @@ class CheckCommandLineTests(unittest.TestCase):
             shutil.copytree(ROOT / "starter/bin", repo / "starter/bin", ignore=shutil.ignore_patterns("__pycache__"))
             env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
             return subprocess.run([str(repo / "bin/check"), *args], cwd=repo, env=env, text=True,
-                                  capture_output=True, timeout=60)
+                                  capture_output=True, timeout=HANG_GUARD)
 
     def test_help_prints_usage_without_checking(self):
         for args in (("--help",), ("-h",)):
@@ -85,7 +87,7 @@ class CheckCommandLineTests(unittest.TestCase):
                     skill.write_text("---\nname: sync-fleet\ndescription: Sync the fleet.\n" + flag
                                      + "disable-model-invocation: false\n---\n\n# Sync the Fleet\n")
                     result = subprocess.run([str(repo / "bin/check")], cwd=repo, env=env, text=True,
-                                            capture_output=True, timeout=60)
+                                            capture_output=True, timeout=HANG_GUARD)
                     self.assertEqual(result.returncode, 1)
                     self.assertEqual(result.stderr, expected)
 
@@ -115,12 +117,14 @@ class CheckSuiteTests(unittest.TestCase):
         # As on a hosted runner, so a check that wrongly went on past the failed suite would skip the real-QMD smoke
         # check, which this copy's untracked knowledge tools would start.
         self.env.update(GITHUB_ACTIONS="true", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-                        SUITE_MARKERS=str(self.markers), SUITE_COUNT="3", FAIL_SUITE="one")
+                        SUITE_MARKERS=str(self.markers), SUITE_COUNT="3", SUITE_WAIT=str(HANG_GUARD),
+                        FAIL_SUITE="one")
         subprocess.run(["git", "init", "-q"], cwd=repo, env=self.env, check=True)
 
     def test_suites_run_at_once_end_with_their_total_and_each_failure_fails_the_check(self):
+        # Run one after another, the first two suites would each wait in vain, and the check would then say so.
         result = subprocess.run([str(self.repo / "bin/check")], cwd=self.repo, env=self.env, text=True,
-                                capture_output=True, timeout=120)
+                                capture_output=True, timeout=3 * HANG_GUARD)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertTrue(result.stdout.startswith("Running tests, bundles/one/tests, bundles/two/tests at once.\n"),
                         result.stdout)
@@ -135,8 +139,8 @@ class CheckSuiteTests(unittest.TestCase):
         self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
 
     def test_a_stop_that_only_the_check_gets_ends_its_suites(self):
-        # The suites wait for a fourth, which never starts.
-        self.env["SUITE_COUNT"] = "4"
+        # The suites wait for a fourth, which never starts, for twice as long as a stopped check gets to end.
+        self.env.update(SUITE_COUNT="4", SUITE_WAIT=str(2 * HANG_GUARD))
         check = self.repo / "bin/check"
         check.write_text(check.read_text().replace("SUITE_STOP_SECONDS = 10\n", "SUITE_STOP_SECONDS = 1\n"))
         # The check would inherit a signal this suite ignores, SIGHUP under nohup or SIGINT in a shell's background job;
@@ -150,7 +154,7 @@ class CheckSuiteTests(unittest.TestCase):
                 process = subprocess.Popen([str(check)], cwd=self.repo, env=self.env, stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, start_new_session=True)
                 try:
-                    deadline = time.monotonic() + 60
+                    deadline = time.monotonic() + HANG_GUARD
                     while len(list(self.markers.iterdir())) < 3:
                         self.assertIsNone(process.poll())
                         self.assertLess(time.monotonic(), deadline)
@@ -158,10 +162,7 @@ class CheckSuiteTests(unittest.TestCase):
                     # Paused, the check gets every signal at once, and on Linux may take one on any of its threads.
                     for number in (signal.SIGSTOP, *stops, signal.SIGCONT):
                         process.send_signal(number)
-                    stopped = time.monotonic()
-                    self.assertEqual(process.wait(timeout=60), status)
-                    # Unstopped, each suite waits 20 seconds and then fails.
-                    self.assertLess(time.monotonic() - stopped, 15)
+                    self.assertEqual(process.wait(timeout=HANG_GUARD), status)
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
                 finally:

@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+from _hang_guard import HANG_GUARD
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -63,7 +65,8 @@ class SyncTests(unittest.TestCase):
         self.env["PATH"] = str(fake) + os.pathsep + self.env["PATH"]
 
     def run_command(self, *args, cwd, check=True, input=None):
-        result = subprocess.run(args, cwd=cwd, env=self.env, text=True, capture_output=True, timeout=60, input=input)
+        result = subprocess.run(args, cwd=cwd, env=self.env, text=True, capture_output=True, timeout=HANG_GUARD,
+                                input=input)
         if check:
             self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
         return result

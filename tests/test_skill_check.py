@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+from _hang_guard import HANG_GUARD
+
 SOURCE = Path(__file__).resolve().parents[1] / "starter"
 # A description of exactly 1,024 characters, the Agent Skills limit, once YAML folds its lines together.
 LONGEST = " ".join(["abcdefg"] * 128) + "."
@@ -44,7 +46,7 @@ class SkillCheckTests(unittest.TestCase):
 
     def check(self, *args):
         return subprocess.run(["bin/check", *args], cwd=self.repo, env=self.env, text=True, capture_output=True,
-                              timeout=30)
+                              timeout=HANG_GUARD)
 
     def skill(self, name, frontmatter, codex=None):
         """Write a skill whose SKILL.md has this frontmatter, and its agents/openai.yaml when given."""

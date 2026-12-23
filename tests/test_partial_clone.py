@@ -18,6 +18,8 @@ import tempfile
 import threading
 import unittest
 
+from _hang_guard import HANG_GUARD
+
 SOURCE = Path(__file__).resolve().parents[1] / "starter"
 GIT = shutil.which("git")
 TOKEN = "job-token"
@@ -126,7 +128,7 @@ class PartialCloneTests(unittest.TestCase):
 
     def run_command(self, *args, root=None, extra=None, check=True):
         result = subprocess.run(args, cwd=root or self.repo, env=self.env | (extra or {}), text=True,
-                                capture_output=True, timeout=30)
+                                capture_output=True, timeout=HANG_GUARD)
         if check:
             self.assertEqual(result.returncode, 0, (args, result.stdout, result.stderr))
         return result

@@ -14,11 +14,9 @@ import tempfile
 import time
 import unittest
 
+from _hang_guard import HANG_GUARD
+
 SOURCE = Path(__file__).resolve().parents[1] / "starter"
-# Seconds to wait for a step that takes a few seconds even on a heavily loaded Mac, so that only a hang fails the wait.
-# It exceeds bin/knowledge's own 60-second refresh limit, which a lookup reaches before this guard does. A process that
-# waits for its test has a limit too, since a stopped suite leaves it running with nothing to release it.
-HANG_GUARD = 120
 
 
 class KnowledgeTests(unittest.TestCase):
@@ -75,7 +73,7 @@ with open(os.environ["EVENTS"], "a") as stream:
     stream.write(json.dumps(record) + "\\n")
 if sys.argv[1] in ("update", "embed", "cleanup"):
     time.sleep(float(os.environ.get("QMD_TEST_DELAY", "0.02")))
-    end = time.monotonic() + 120
+    end = time.monotonic() + HANG_GUARD
     while (sys.argv[1] == "cleanup" and Path(os.environ.get("CLEANUP_GATE", "/nonexistent")).exists()
            and time.monotonic() < end):
         time.sleep(0.01)
@@ -152,8 +150,9 @@ else:
         self.run_command("git", "config", "user.email", "test@example.invalid")
 
     def tool(self, name, body):
+        """Write a fake Python tool whose code, body, can use HANG_GUARD."""
         path = self.tools / name
-        path.write_text("#!" + sys.executable + "\n" + body)
+        path.write_text(f"#!{sys.executable}\nHANG_GUARD = {HANG_GUARD}\n{body}")
         path.chmod(0o755)
 
     def run_command(self, *args, root=None, extra=None, check=True, input=None):
@@ -1097,14 +1096,14 @@ sys.exit(int(os.environ.get("OLD_HOOK_EXIT", "0")))
         shim = self.base / "os boundary"
         shim.mkdir()
         # Hold the OS unlock boundary after the worker records completion.
-        (shim / "sitecustomize.py").write_text('''
+        (shim / "sitecustomize.py").write_text(f'''
 import fcntl, os, sys, time
 from pathlib import Path
 original = fcntl.flock
 def flock(file, operation):
     if "--worker" in sys.argv and operation == fcntl.LOCK_UN:
         Path(os.environ["RELEASE_READY"]).touch()
-        end = time.monotonic() + 120
+        end = time.monotonic() + {HANG_GUARD}
         while Path(os.environ["RELEASE_GATE"]).exists() and time.monotonic() < end:
             time.sleep(0.01)
     return original(file, operation)
@@ -1522,7 +1521,7 @@ fcntl.flock = flock
                                "with open(os.environ['APP_PID'] + '.new', 'w') as stream:\n"
                                "    stream.write(str(os.getpid()))\n"
                                "os.rename(stream.name, os.environ['APP_PID'])\n"
-                               "end = time.monotonic() + 30\n"
+                               "end = time.monotonic() + " + str(HANG_GUARD) + "\n"
                                "while time.monotonic() < end:\n"
                                "    time.sleep(1)\n")
         application.chmod(0o755)
@@ -1582,7 +1581,8 @@ fcntl.flock = flock
         started, release = self.base / "started", self.base / "release"
         application = self.repo / "bin/check-application"
         application.write_text('#!/bin/sh\n: >"$STARTED"\nn=0\n'
-                               'until [ -e "$RELEASE" ] || [ $((n += 1)) -gt 1200 ]; do /bin/sleep 0.05; done\n')
+                               f'until [ -e "$RELEASE" ] || [ $((n += 1)) -gt {HANG_GUARD * 20} ]; '
+                               'do /bin/sleep 0.05; done\n')
         application.chmod(0o755)
         self.commit()
         self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_IGN))

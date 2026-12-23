@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+from _hang_guard import HANG_GUARD
+
 ROOT = Path(__file__).resolve().parents[1]
 # A Docker that keeps its images and the commands it gets in FAKE_DOCKER_STATE, and runs a check container's command
 # in a home folder of its own with only the variables the command gives it, as a container would.
@@ -133,8 +135,8 @@ class CheckLinuxTests(unittest.TestCase):
                          build_status=0, home=str(self.base / "container home"))
         self.env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
         self.env |= {"PATH": str(tools) + os.pathsep + self.env["PATH"], "FAKE_DOCKER_STATE": str(self.state),
-                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "CHECK_LINUX_DOCKER_WAIT": "30",
-                     "CHECK_LINUX_DOCKER_POLL": "0.01"}
+                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                     "CHECK_LINUX_DOCKER_WAIT": str(HANG_GUARD), "CHECK_LINUX_DOCKER_POLL": "0.01"}
         self.git("init", "-q", "-b", "main")
         self.git("add", ".")
         self.git("commit", "-qm", "Publish")
@@ -160,7 +162,7 @@ class CheckLinuxTests(unittest.TestCase):
     def check_linux(self, *args, cwd=None, env=None):
         cwd = cwd or self.repo
         return subprocess.run([str(cwd / "bin/check-linux"), *args], cwd=cwd, env=env or self.env, text=True,
-                              capture_output=True, timeout=60)
+                              capture_output=True, timeout=HANG_GUARD)
 
     def test_runs_bin_check_on_a_worktrees_committed_head_as_the_hosted_runner_and_exits_with_its_status(self):
         worktree = self.base / "feature worktree"
@@ -270,7 +272,7 @@ class CheckLinuxTests(unittest.TestCase):
         result = self.check_linux()
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
         self.assertIn("hosted=true", result.stdout)
-        self.assertTrue(result.stderr.startswith(WAITING.format(30)), result.stderr)
+        self.assertTrue(result.stderr.startswith(WAITING.format(HANG_GUARD)), result.stderr)
         self.assertEqual(result.stderr.count("waiting"), 1, result.stderr)
         calls = self.read_state()["calls"]
         self.assertEqual(calls[:4], [VERSION] * 4)

@@ -10,6 +10,8 @@ import tempfile
 import time
 import unittest
 
+from _hang_guard import HANG_GUARD
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -43,7 +45,7 @@ class SmokeTests(unittest.TestCase):
 
             def check(**extra):
                 return subprocess.run([str(repo / "bin/check")], cwd=repo, env=env | extra, text=True,
-                                      capture_output=True, timeout=60)
+                                      capture_output=True, timeout=HANG_GUARD)
 
             git("init", "-b", "main")
             git("add", ".")
@@ -75,15 +77,18 @@ class SmokeTests(unittest.TestCase):
             repo = base / "timeout-adopter"
             shutil.copytree(ROOT / "starter", repo)
             subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
-            (repo / "bin/setup").write_text("#!/bin/sh\nmkdir -p .cache/qmd\nprintf 'model download stalled\\n' > .cache/qmd/index.log\nexec sleep 10\n")
+            (repo / "bin/setup").write_text("#!/bin/sh\nmkdir -p .cache/qmd\nprintf 'model download stalled\\n' > "
+                                            f".cache/qmd/index.log\nexec sleep {2 * HANG_GUARD}\n")
             qmd = base / "qmd"
             qmd.write_text("#!/bin/sh\necho 'qmd 2.8.3'\n")
             qmd.chmod(0o755)
+            # The limit holds for the Git commands before setup too, so it leaves them room on a busy Mac.
             result = subprocess.run([str(ROOT / "bin/smoke-qmd"), "--project", str(repo),
-                                     "--qmd", str(qmd), "--download-models", "--command-timeout", "0.5"],
+                                     "--qmd", str(qmd), "--download-models", "--command-timeout", "5"],
                                     env=os.environ | {"HOME": str(base / "home")},
-                                    text=True, capture_output=True, timeout=15)
+                                    text=True, capture_output=True, timeout=HANG_GUARD)
             self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Command '('bin/setup',)' timed out after 5.0 seconds", result.stderr)
             self.assertIn("model download stalled", result.stderr)
             report = json.loads((ROOT / ".cache/validation/smoke-qmd-timeout-adopter.json").read_text())
             self.assertEqual(report["status"], "failed")
@@ -100,14 +105,15 @@ class SmokeTests(unittest.TestCase):
             subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
             # A killed command leaves two processes: a lookup's QMD, in its group, and the index worker, in a session of
             # its own, whose arguments name the checkout. Each would download the models again without the folder.
+            # Unstopped, each outlasts the test's waits for the smoke check and then for these processes to end.
             (repo / "bin/setup").write_text(
                 "#!/usr/bin/env python3\nimport os, subprocess, sys, time\n"
-                "command = [sys.executable, '-c', 'import time; time.sleep(30)']\n"
+                f"command = [sys.executable, '-c', 'import time; time.sleep({3 * HANG_GUARD})']\n"
                 "left = [subprocess.Popen(command), subprocess.Popen([*command, os.getcwd()], start_new_session=True)]\n"
                 "with open(os.environ['STARTED'] + '.new', 'w') as stream:\n"
                 "    stream.write(' '.join(str(process.pid) for process in left))\n"
                 "os.rename(stream.name, os.environ['STARTED'])\n"
-                "time.sleep(30)\n")
+                f"time.sleep({3 * HANG_GUARD})\n")
             qmd = base / "qmd"
             qmd.write_text("#!/bin/sh\necho 'qmd 2.8.3'\n")
             qmd.chmod(0o755)
@@ -118,19 +124,19 @@ class SmokeTests(unittest.TestCase):
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   start_new_session=True) as process:
                 try:
-                    deadline = time.monotonic() + 60
+                    deadline = time.monotonic() + HANG_GUARD
                     while not started.exists():
                         self.assertIsNone(process.poll())
                         self.assertLess(time.monotonic(), deadline)
                         time.sleep(0.05)
                     process.send_signal(signal.SIGHUP)
                     process.send_signal(signal.SIGTERM)
-                    self.assertIn(process.wait(timeout=60), (128 + signal.SIGHUP, 128 + signal.SIGTERM))
+                    self.assertIn(process.wait(timeout=HANG_GUARD), (128 + signal.SIGHUP, 128 + signal.SIGTERM))
                     self.assertEqual(list(folder.iterdir()), [])
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
-                    # Ended, each stays until init collects it. Unstopped, each runs for 30 seconds.
-                    deadline = time.monotonic() + 10
+                    # Ended, each stays until init collects it.
+                    deadline = time.monotonic() + HANG_GUARD
                     for pid in map(int, started.read_text().split()):
                         with self.assertRaises(ProcessLookupError):
                             while time.monotonic() < deadline:
@@ -160,7 +166,7 @@ class SmokeTests(unittest.TestCase):
             result = subprocess.run([str(ROOT / "bin/smoke-qmd"), "--project", str(repo),
                                      "--qmd", str(qmd), "--strict-diagnostics"],
                                     env=os.environ | {"HOME": str(base / "home")},
-                                    text=True, capture_output=True, timeout=30)
+                                    text=True, capture_output=True, timeout=HANG_GUARD)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Unexpected diagnostics", result.stderr)
             self.assertIn("GPU fallback", result.stderr)
@@ -182,7 +188,7 @@ class SmokeTests(unittest.TestCase):
             before = {str(p.relative_to(repo)): p.read_bytes() for p in repo.rglob("*") if p.is_file()}
             result = subprocess.run([str(ROOT / "bin/smoke-qmd"), "--project", str(repo), "--qmd", str(qmd)],
                                     env=os.environ | {"HOME": str(base / "home")}, text=True,
-                                    capture_output=True, timeout=30)
+                                    capture_output=True, timeout=HANG_GUARD)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("adopter-specific-setup-failure", result.stderr)
             after = {str(p.relative_to(repo)): p.read_bytes() for p in repo.rglob("*") if p.is_file()}

@@ -23,6 +23,9 @@ import threading
 import unittest
 
 PROJECT = Path(__file__).resolve().parents[3]
+# How many seconds the bundle's tests give a command that only a hang would keep from ending. A passing test never waits
+# this long, so it leaves room for a Mac busy with other sessions' tests.
+HANG_GUARD = 300
 SERVICE = 'groceries'
 # The other apps on the fake host, as jubishop/vps-infra's hosted-apps list names them.
 HOSTED_APPS = {
@@ -584,7 +587,8 @@ class App:
 
     def run_tool(self, *args, check=True, **environment):
         result = subprocess.run([str(self.adopter / 'bin' / args[0]), *args[1:]], cwd=self.adopter,
-                                env={**self.env, **environment}, capture_output=True, text=True, timeout=120)
+                                env={**self.env, **environment}, capture_output=True, text=True,
+                                timeout=HANG_GUARD)
         if check:
             self.fixture.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
