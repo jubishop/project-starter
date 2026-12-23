@@ -132,8 +132,9 @@ def simulators():
 def results(name, only):
     # The summary, test tree, and build results of a test run, whose name its result bundle begins with, such as Tests:
     # clean, unless FAKE_FAILURES gives the run failures, as testFailures lists them, the URLs of tests that failed as
-    # expected or didn't run, how many passed, or errors or warnings of the build's own. A bundle that didn't launch
-    # also leaves two build errors, its failure and the error under it.
+    # expected or didn't run, how many passed, errors or warnings of the build's own, or logs, the text of each file
+    # that a UI test runner exports. A bundle that didn't launch also leaves two build errors, its failure and the error
+    # under it.
     run = json.loads(setting("FAILURES", "{}")).get(name, {})
     failures, passed, expected = run.get("failures", []), run.get("passed", 5), run.get("expected", [])
     failed = {failure.get("testIdentifierURL") or failure["targetName"] for failure in failures}
@@ -181,6 +182,8 @@ if tool == "xcodebuild":
             # A run whose every bundle failed to launch leaves no output.
             ran = summary["passedTests"] or summary["expectedFailures"]
             (bundle / "output.txt").write_text("The test host started\n" if ran else "")
+            logs = json.loads(setting("FAILURES", "{}")).get(name, {}).get("logs", {})
+            (bundle / "logs.json").write_text(json.dumps(logs))
         failed = summary["failedTests"] > 0
         finish(action, "Command line invocation:\n** " + action.upper() + (" FAILED **" if failed else " SUCCEEDED **"),
                65 if failed else 0)
@@ -194,6 +197,10 @@ elif tool == "xcrun" and args[0] == "xcresulttool":
         output.parent.mkdir(parents=True)
         if (bundle / "output.txt").exists():
             output.write_text((bundle / "output.txt").read_text())
+        if (bundle / "logs.json").exists():
+            (output.parent / "AppUITests").mkdir()
+            for name, text in json.loads((bundle / "logs.json").read_text()).items():
+                (output.parent / "AppUITests" / name).write_text(text)
     else:
         name = "build" if args[2] == "build-results" else args[3]
         print((bundle / (name + ".json")).read_text())

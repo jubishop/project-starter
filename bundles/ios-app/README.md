@@ -227,17 +227,26 @@ names them and runs only what failed so once more, on the build it has
   device failed to launch" and an app's bundle ID may come with them, since
   `xcodebuild` restarts the runner where it was stopped, and its first launch
   there can fail.
+- **A late answer** fails a UI test with "Timed out while evaluating UI query."
+  when the app takes over XCTest's fixed 30 seconds to answer a query, as one on
+  a starved Mac did
+  ([issue #188](https://github.com/jubishop/project-starter/issues/188)). A
+  deadlocked app can leave the same text, and a rerun could hide it, so the
+  test runs again, as a stopped one does, only when the app's log
+  [shows it at work](#late-answers-and-hangs) until it answered.
 - **An unlaunched bundle** fails with "Failed to install or launch the test
   runner", as one did seconds after its clone had booted. It runs whole, with
   any stopped tests of other bundles, on as many Simulators as before. If it
   fails to launch again, what failed so runs a last time, as stopped tests do.
-- **Missing code coverage** is the one build warning that may come with either.
-  A test plan collects coverage unless it says not to, and when no test runner
-  ended by itself, as when none launched, `xcodebuild` warns that "No profile
-  data files were written". On 2026-12-22, a small app's only test bundle
-  failed to launch on a clone that had just booted, and left it.
+- **Missing code coverage** is the one build warning that may come with a
+  stopped test or an unlaunched bundle. A test plan collects coverage unless it
+  says not to, and when no test runner ended by itself, as when none launched,
+  `xcodebuild` warns that "No profile data files were written". On 2026-12-22, a
+  small app's only test bundle failed to launch on a clone that had just booted,
+  and left it.
 
-Screenr's own check settled these kinds and where each runs again
+Screenr's own check settled the stopped and unlaunched kinds, and where each
+runs again
 ([#714](https://github.com/jubishop/screenr/issues/714),
 [#769](https://github.com/jubishop/screenr/issues/769),
 [#872](https://github.com/jubishop/screenr/issues/872)). On 2026-12-22, a small
@@ -262,6 +271,34 @@ counts as run when it passed or failed as expected, as Swift Testing's
 `run.json` and the recorded pass list what ran again, and the check's last line
 and `--reuse` name it. On My Mac, which has no Simulator of the check's own, a
 rerun is like the first run and there is no last one.
+
+#### Late answers and hangs
+
+XCTest logs its work inside the app under test, and the result bundle's exported
+diagnostics keep that log beside the UI test runner's own output, in
+`StandardOutputAndStandardError-<bundle ID>.txt`. `bin/check-swift-results` finds
+the failed test's time in the runner's output, then each query that the app
+began to evaluate in that time and didn't answer within 30 seconds. The app was
+only late when it answered each of them without an error, and neither the thread
+that evaluated it nor the main thread, which reads the app's elements, was silent
+for over 15 seconds before that.
+
+Anything else fails the check, which prints why and the last 20 lines of the
+app's log in that test: an app that never answered, or answered with an error, a
+longer silence, or a log that is missing or shows no such query. So does the text
+"Unable to perform work on main run loop, process main thread busy for 30.0s",
+which a main thread that was already stuck when the query came leaves more often.
+
+On 2026-12-22, the failed run of
+[jubishop/screenr#981](https://github.com/jubishop/screenr/issues/981) and a small
+app on Xcode 27.3 settled these rules. Screenr's app answered 8,826 queries in
+that run, all without an error, and only the one that failed its test took over
+30 seconds, 31.5. Its longest silence in any of them was 12 seconds, so a 10-second
+limit would have been too short. The small app's main thread, stuck forever before
+or during a query, made XCTest's code there answer with an error after 30 or 60
+seconds, which other threads' logging didn't hide. One case fails though its app
+was only slow: XCTest logs nothing while it takes one snapshot of a whole screen,
+so a snapshot of over 15 seconds amid a late answer looks like a hang.
 
 ### Evidence
 

@@ -2,9 +2,11 @@
 gives each run.
 
 The failures are as Xcode 27.3 reported them on December 22, 2026, from a small app whose parallel tests ran on clones
-of a Simulator: one clone was shut down during a UI test, and a UI test runner lost its executable.
+of a Simulator: one clone was shut down during a UI test, and a UI test runner lost its executable. The logs of queries
+that timed out are cut down from Screenr's that day (jubishop/screenr#981), and those of a small app that deadlocked.
 """
 
+from datetime import datetime, timedelta
 import json
 import unittest
 
@@ -25,8 +27,39 @@ UNLAUNCHED_HOST = {**UNLAUNCHED, "testName": "App encountered an error", "target
 ASSERTION = {**STOPPED, "testName": "testAdd()", "failureText": "XCTAssertTrue failed",
              "testIdentifierString": "ListTests/testAdd()",
              "testIdentifierURL": "test://com.apple.xcode/App/AppUITests/ListTests/testAdd"}
+LATE = {**STOPPED, "failureText": "Failed to resolve query: Timed out while evaluating UI query."}
+BUSY = {**STOPPED, "failureText": "Failed to get matching snapshots: Unable to perform work on main run loop, process "
+                                  "main thread busy for 30.0s"}
+RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
 SERIAL = ["-parallel-testing-enabled", "NO"]
 CLONES = ["-parallel-testing-worker-count", "3"]
+
+
+def runner_log(*texts):
+    """Return a UI test runner's output for a test that began at 12:03:02 and failed with these texts 153 seconds
+    later."""
+    test = "-[AppUITests.ListTests testList]"
+    errors = "".join(f"/app/ListTests.swift:21: error: {test} : {text}\n" for text in texts)
+    return (f"Test Case '{test}' started.\n    t =     0.00s Start Test at 2026-12-22 12:03:02.507\n"
+            f"    t =    70.79s Get all elements bound by index for: Descendants matching type Button\n{errors}"
+            f"    t =   150.98s Tear Down\nTest Case '{test}' failed (153.238 seconds).\n")
+
+
+def app_log(*steps, reply=None, error="(null)", process=56972, start="2026-12-22 12:04:13.295494"):
+    """Return an app's log of one query: what it began to evaluate at start; the main thread's work, at each of these
+    seconds after that; and its reply, with this error, unless there is none."""
+    def line(seconds, thread, text):
+        at = datetime.fromisoformat(start) + timedelta(seconds=seconds)
+        return f"{at.isoformat(' ', 'microseconds')}-0800 App[{process}:{thread}] [Default] {text}\n"
+
+    query = "↪︎ Descendants matching type CollectionView (First Match)\n    ↪︎ Descendants matching type Button"
+    log = line(0, 388932, f"Evaluating query:\n    {query}")
+    log += line(0.8, 295790, "XCTPerformOnMainRunLoop[MT]: inside CFRunLoopPerform")
+    log += "".join(line(step, 295790, "Got attributes, transferring to dictionary for return.") for step in steps)
+    if reply:
+        log += line(reply, 388932, f"Replying to query {query} with results: <XCTElementQueryResults: 0x11c923d20> "
+                                   f"(error: {error})")
+    return log
 
 
 class Reruns(Fixture):
@@ -77,6 +110,69 @@ class RerunTests(Reruns):
                                                           "unrun": [KILLED["testIdentifierURL"]]})
         self.assertEqual(result.stderr.splitlines()[0], f"{KILLED_NAME} did not pass")
         self.assertIn("Rerun-iPhone.xcresult has 1 problem(s)", result.stderr)
+
+    def test_reruns_a_ui_test_whose_app_was_at_work_on_a_query_until_it_answered_late(self):
+        # The app was silent for 12 seconds at most, and answered others in time, in this process and an earlier one.
+        # The export cut a line short, so the query begins amid it.
+        log = "".join([app_log(process=43709, reply=0.1, start="2026-12-22 12:02:50.280321"),
+                       app_log(1, 4, reply=5, start="2026-12-22 12:03:40.112233"), "    Button, 0x10a9",
+                       app_log(1.9, 8, 14.7, 26.7, reply=31.5)])
+        late = {"failures": [LATE], "logs": {RUNNER_LOG: runner_log(LATE["failureText"]), APP_LOG: log}}
+        result = self.check_with(0, Tests=late)
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
+        self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {LATE['failureText']}\n==>", result.stdout)
+        self.assertIn(f"after a rerun of what failed only from outside the tests: {STOPPED_NAME}. Evidence:",
+                      result.stdout)
+        with self.subTest("beside a stopped test"):
+            self.check_with(0, Tests={**late, "failures": [LATE, KILLED]})
+            self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME, KILLED_NAME])])
+        with self.subTest("late again"):
+            result = self.check_with(1, Tests=late, Rerun=late)
+            self.assertIn(f"Rerun on iPhone failed from outside the tests too: {STOPPED_NAME}: {LATE['failureText']}",
+                          result.stderr)
+            self.assertEqual(len(self.ran_tests()), 2)
+        launch = "Simulator device failed to launch com.example.App."
+        for case, extra, problem in (("an assertion", {"failures": [LATE, ASSERTION]}, "2 failed test(s)"),
+                                     ("a launch that failed", {"errors": [launch]}, "counts errorCount 1")):
+            with self.subTest(case):
+                self.assertIn(problem, self.check_with(1, Tests={**late, **extra}).stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
+
+    def test_a_ui_test_whose_app_may_have_hung_fails_the_check_with_the_end_of_its_log(self):
+        text, late = LATE["failureText"], app_log(8, 16, 24, reply=31.5)
+        # What another thread logs doesn't show the main thread at work.
+        polling = "".join(f"2026-12-22 12:04:{second}.000000-0800 App[56972:417] Polling\n" for second in range(16, 44))
+        begun, *rest = app_log(1, reply=31.5).splitlines(keepends=True)
+        timed_out = "Error Domain=com.apple.dt.xctest.automation-support.error Code=7"
+        cases = {
+            "a deadlock": ("Its app answered a query with an error.", [LATE], runner_log(text),
+                           app_log(1, reply=60, error=timed_out)),
+            "no answer": ("Its app never answered a query.", [LATE], runner_log(text), app_log(1, 8)),
+            "a silence": ("Its app logged nothing for 16 seconds before it answered a query.", [LATE], runner_log(text),
+                          app_log(8, 24, reply=31.5)),
+            "a silent main thread": ("Its app logged nothing for 30 seconds before it answered a query.", [LATE],
+                                     runner_log(text), begun + "".join(rest[:-2]) + polling + "".join(rest[-2:])),
+            "a busy main thread": ("No log shows its app at work until it answered late.", [BUSY],
+                                   runner_log(BUSY["failureText"]), late),
+            "an answer in time": ("No log shows its app at work until it answered late.", [LATE], runner_log(text),
+                                  app_log(8, 16, 24, reply=29.9)),
+            "a second query": ("No log shows its app at work until it answered late.", [LATE], runner_log(text, text),
+                               late),
+            "no output of the runner": ("No log shows its app at work until it answered late.", [LATE], None, late),
+            "no log of the app": ("No log shows its app at work until it answered late.", [LATE], runner_log(text),
+                                  None)}
+        for case, (problem, failures, runner, log) in cases.items():
+            with self.subTest(case):
+                logs = {name: text for name, text in ((RUNNER_LOG, runner), (APP_LOG, log)) if text is not None}
+                result = self.check_with(1, Tests={"failures": failures, "logs": logs})
+                self.assertIn(f"{STOPPED_NAME} failed: {failures[0]['failureText'].rstrip('.')}. {problem}\n",
+                              result.stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
+                if runner and log:
+                    self.assertRegex(result.stderr, rf"The end of its log in that test, from .+/{APP_LOG}:\n")
+                    last = [line for line in log.splitlines() if line.startswith("2026-")][-1]
+                    self.assertIn(f"\n{last}\ncheck-swift-results:", result.stderr)
+        self.assertEqual(self.records(), [])
 
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
         # The clone that was shut down first failed to launch the app again, and then ran its other tests.
