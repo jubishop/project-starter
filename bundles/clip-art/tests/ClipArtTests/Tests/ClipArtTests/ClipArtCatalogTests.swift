@@ -51,10 +51,11 @@ struct ClipArtCatalogTests {
     #expect(try clipArt().named(text)?.key == key)
   }
 
-  // Their last words alone name another drawing: orange juice, baby food, beer, butter, or cups.
+  // Their last words alone name another drawing, such as orange juice, baby food, or dinner rolls.
   @Test(arguments: [
     ("Lemon juice", "lemons"), ("Pumpkin puree", "pumpkins"), ("Ginger beer", "soda"),
     ("Sunflower butter", "almond-butter"), ("Fruit cups", "canned-fruit"),
+    ("Hamburger rolls", "hamburger-buns"), ("Swiss rolls", "cake"),
   ])
   func foodsWithAMisleadingLastWordAreListedWhole(text: String, key: String) throws {
     #expect(try clipArt().named(text)?.key == key)
@@ -76,6 +77,28 @@ struct ClipArtCatalogTests {
     let ending = try #require(try clipArt().ending(text))
     #expect(ending.drawing.key == key)
     #expect(ending.term == term)
+  }
+
+  // So does the longest that begins it.
+  @Test(arguments: [
+    ("Popsicles cherry", "ice-pops", "popsicles"),
+    ("Dog treats, bacon", "dog-treats", "dog treats"),
+    ("Peanut butter powder jar", "peanut-butter-powder", "peanut butter powder"),
+  ])
+  func beginningFindsWhatANameBeginsWith(text: String, key: String, term: String) throws {
+    let beginning = try #require(try clipArt().beginning(text))
+    #expect(beginning.drawing.key == key)
+    #expect(beginning.term == term)
+  }
+
+  @Test(arguments: ["", "milk", "farm milk", "screwdriver"])
+  func aNameThatBeginsWithNothingListedHasNoBeginning(text: String) throws {
+    #expect(try clipArt().beginning(text) == nil)
+  }
+
+  // Corn kernels are the vegetable, not the roasted snack.
+  @Test func cornKernelsAreNotTheSnack() throws {
+    #expect(try clipArt().named("Corn kernels") == nil)
   }
 
   @Test(arguments: ["", "milk", "milk frother", "screwdriver"])

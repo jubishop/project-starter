@@ -48,8 +48,11 @@ against that history, the picker still failed most names that put a flavor
 before a food the catalog lists. Among made-up ones, blueberry scones got
 blueberries, and garlic naan nothing. The agent decided to match an item's last
 words, which the model only confirms, rather than list each flavor as a synonym.
-Of 187 made-up names, many of them brands and flavored foods, that got 154 right
-instead of 103, where only rewording the model's instructions got 106.
+Of 187 made-up names, many of them brands and flavored foods, that got 153 right
+instead of 103, where only rewording the model's instructions got 106. Asked
+about popsicles cherry, the model agreed that they are cherries, so it is asked
+about popsicles first. Telling it in its instructions that a flavor can come
+last made it refuse a sixth of the endings it had rightly confirmed.
 
 ## Files
 
@@ -90,10 +93,10 @@ An app's picker and the on-device model both read the catalog. The model
 matches items to drawings by these names and synonyms, so a synonym also
 teaches it what a drawing shows.
 [Matching](files/docs/clip-art/README.md#how-matching-works) also reads an
-item's last words, so a synonym such as `soup` covers every kind of soup. Give
-a food whose last word means something else its whole name as a synonym, such as
-`peanut butter cups`, which aren't cups, or `lemon juice`, since `juice` alone is
-orange juice.
+item's first and last words, so a synonym such as `soup` covers every kind of
+soup. Give a food whose last word means something else its whole name as a
+synonym, such as `peanut butter cups`, which aren't cups, or `lemon juice`, since
+`juice` alone is orange juice.
 
 ## In an app
 

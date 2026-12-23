@@ -24,7 +24,7 @@ struct ArtPickerTests {
 
   // Flavors and varieties come first in a name, and what the item is comes last.
   @Test(arguments: [
-    ("Honey nut cereal", "cereal", "cereal"), ("Blueberry scones", "scones", "scones"),
+    ("Maple nut cereal", "cereal", "cereal"), ("Blueberry scones", "scones", "scones"),
     ("Chipotle mayo", "mayonnaise", "mayo"), ("Peach iced tea", "iced-tea", "iced tea"),
   ])
   func aNameEndingInAListedOneIsThatOnceTheModelAgrees(
@@ -39,19 +39,40 @@ struct ArtPickerTests {
     #expect(model.asked == [name, "\(name): \(term)?"])
   }
 
+  // A flavor can come last instead, so the model first says whether the item is what its name begins
+  // with, unless that is produce, or what its product ends in, when the name ends in produce.
+  @Test(arguments: [
+    ("Popsicles cherry", "popsicles cherry", ["popsicles", "cherry"], "ice-pops"),
+    ("Acme lime", "lime soda", ["soda", "lime"], "soda"),
+    ("Coconut yogurt", "yogurt, coconut", ["coconut", "yogurt"], "yogurt"),
+    ("Oatmeal cookies", "cookies, oatmeal", ["cookies"], "cookies"),
+    ("Chive cream cheese", "herb cheese", ["cheese", "cream cheese"], "cream-cheese"),
+  ])
+  func aFlavorIsNotTheItemWhereverItComes(
+    name: String,
+    product: String,
+    kinds: [String],
+    key: String
+  ) async throws {
+    let model = FakeArtModel(products: [name: product], kinds: [name: Set(kinds)])
+    let picks = try await ArtPicker(catalog: try clipArt(), model: model).picks(for: name)
+    #expect(picks.match?.key == key)
+    #expect(picks.closest.first?.key == key)
+  }
+
   @Test func aNameWhoseEndingMisleadsIsNoMatch() async throws {
-    let model = FakeArtModel(misleading: ["Measuring cups"])
+    let model = FakeArtModel(kinds: ["Measuring cups": []])
     let picks = try await ArtPicker(catalog: try clipArt(), model: model)
       .picks(for: "Measuring cups")
     #expect(picks.match == nil)
     #expect(model.asked == ["Measuring cups", "Measuring cups: cups?", "Measuring cups"])
   }
 
-  // An app's own model needn't judge endings.
-  @Test func aModelTrustsEndingsUnlessItSaysOtherwise() async throws {
-    let picks = try await ArtPicker(catalog: try clipArt(), model: PlainArtModel())
-      .picks(for: "Garlic naan")
-    #expect(picks.match?.key == "naan")
+  // An app's own model needn't judge endings, and then nothing else in a name counts.
+  @Test(arguments: [("Garlic naan", "naan"), ("Oatmeal Cookies!", "cookies")])
+  func aModelTrustsEndingsUnlessItSaysOtherwise(name: String, key: String) async throws {
+    let picks = try await ArtPicker(catalog: try clipArt(), model: PlainArtModel()).picks(for: name)
+    #expect(picks.match?.key == key)
   }
 
   // Otherwise it chooses among the few drawings that come closest.
@@ -79,7 +100,7 @@ struct ArtPickerTests {
     let model = FakeArtModel(
       products: ["Acme Rolls": "paper towels", "Acme Pops": "ice pops"],
       choices: ["Acme Rolls": "paper-towels"],
-      misleading: ["Acme Rolls"]
+      kinds: ["Acme Rolls": []]
     )
     let picker = ArtPicker(catalog: expiring, model: model)
     let rolls = try await picker.picks(for: "Acme Rolls")

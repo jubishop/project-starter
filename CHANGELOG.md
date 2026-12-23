@@ -20,7 +20,8 @@ Both changes are in the `clip-art` bundle.
   item keeps the drawing an app saved for it, since no key changed.
 - `ArtPicker` matches an item by the food its name ends in, once the model
   confirms it: garlic naan gets naan, which it often missed before, while
-  measuring cups still don't get plastic cups. The bundle's
+  measuring cups still don't get plastic cups. When a flavor comes last instead,
+  as in popsicles cherry, it matches the product. The bundle's
   [page](bundles/clip-art/files/docs/clip-art/README.md#how-matching-works)
   says how matching works now. The confirmation is a new `ArtModel` method,
   `isKind`, whose default agrees to every such ending, so an app's own model

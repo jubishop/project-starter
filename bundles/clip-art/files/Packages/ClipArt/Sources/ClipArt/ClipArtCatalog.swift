@@ -96,6 +96,11 @@ public struct ClipArtCatalog: Equatable, Sendable {
   // The drawing with the key an item stores.
   public func drawing(_ key: String) -> Drawing { drawings[key] ?? fallback }
 
+  // Whether the drawing shows a fruit, vegetable, or herb.
+  func isProduce(_ drawing: Drawing) -> Bool {
+    categories.first { $0.key == "produce" }?.drawings.contains(drawing) ?? false
+  }
+
   // The categories with the drawings a search finds: those with each typed word at the start of a
   // word in their name, a synonym, or their category's name. An empty search finds them all.
   public func search(_ query: String) -> [Category] {
@@ -119,17 +124,30 @@ public struct ClipArtCatalog: Equatable, Sendable {
     return listed[words.joined()]
   }
 
+  // A drawing, and the words of a text that are its name or a synonym, as the text has them.
+  typealias Listed = (drawing: Drawing, term: String)
+
   // The drawing with the longest name or synonym that ends this longer text, regardless of case and
-  // the like, and that ending as the text has it: "tortilla chip" for "Lime tortilla chip".
-  func ending(_ text: String) -> (drawing: Drawing, term: String)? {
+  // the like: that of "tortilla chip" for "Lime tortilla chip".
+  func ending(_ text: String) -> Listed? {
     let words = Self.words(text)
-    for start in words.indices.dropFirst() {
-      let ending = words[start...]
-      if let drawing = listed[ending.map(Self.singular).joined()] {
-        return (drawing, ending.joined(separator: " "))
-      }
-    }
-    return nil
+    return words.indices.dropFirst().lazy.compactMap { match(words[$0...]) }.first
+  }
+
+  // The same for the longest that begins it: that of "popsicles" for "Popsicles cherry".
+  func beginning(_ text: String) -> Listed? {
+    let words = Self.words(text)
+    return words.indices.dropFirst().reversed().lazy.compactMap { match(words[..<$0]) }.first
+  }
+
+  private func match(_ words: ArraySlice<String>) -> Listed? {
+    listed[words.map(Self.singular).joined()].map { ($0, words.joined(separator: " ")) }
+  }
+
+  // Whether the text ends in this term, regardless of case, accents, and punctuation.
+  static func ends(_ text: String, in term: String) -> Bool {
+    let term = words(term)
+    return words(text).suffix(term.count).elementsEqual(term)
   }
 
   // The drawings whose names or synonyms share the most words with any of these texts, best first.

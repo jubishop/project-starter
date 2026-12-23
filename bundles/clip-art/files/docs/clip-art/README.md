@@ -82,7 +82,7 @@ app's other production code does.
   synonyms the catalog lists.
 - **Test with a model of the app's own:** `ArtModel` is a protocol, and the
   on-device model's answers aren't fixed. A model without its own `isKind`
-  trusts every [ending](#how-matching-works).
+  trusts every [ending](#how-matching-works), and nothing else in a name.
 
 ## How matching works
 
@@ -92,9 +92,14 @@ app's other production code does.
    accents, spacing, and plurals. This asks the model nothing.
 2. The drawing whose name or a synonym is the model's plain name for the
    product, such as diapers for a brand of them.
-3. The drawing with the longest name or synonym that ends the item's name, such
-   as cereal for honey nut cereal, if the model agrees that the item is a kind
-   of it, as measuring cups aren't of plastic cups.
+3. When the item's name ends in a name or synonym, the first of these that the
+   model agrees the item is a kind of, going by the longest name or synonym:
+   - What its name begins with, such as popsicles for popsicles cherry, unless
+     that is produce, mostly a flavor there, as in coconut yogurt.
+   - What the model's plain name ends in, such as soda for a brand's lime
+     soda, when the item's name ends in produce.
+   - What its name ends in, such as cereal for honey nut cereal, but not
+     plastic cups for measuring cups.
 4. The model's choice among the 10 drawings whose words come closest, which
    can be none.
 
@@ -103,8 +108,8 @@ catalog with its synonyms is about 6,700 tokens of the on-device model's 8,192,
 and given even its names alone the model chose poorly, so it never sees the
 whole set. On 2026-12-23, on macOS 27.0.1, 310 made-up entries, chosen to be
 hard, were brands, foods named with a flavor, and names whose last word
-misleads: 247 got a fitting drawing or, where none fits, the fallback; 28 got
-the fallback instead of a drawing; and 35 got a wrong one. A Simulator uses the
+misleads: 247 got a fitting drawing or, where none fits, the fallback; 29 got
+the fallback instead of a drawing; and 34 got a wrong one. A Simulator uses the
 Mac's model, which under iOS 27.0 was ready only some minutes after a new one
 first booted.
 
