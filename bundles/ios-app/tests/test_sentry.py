@@ -741,7 +741,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
             """Return the digest's line after the build's, for an event at 00:01:00."""
             lines = self.digest(event("e1", [("exception", [{"type": "Failure", "mechanism": {"type": mechanism}}]),
                                              ("breadcrumbs", crumbs)], dateCreated="2026-12-14T00:01:00Z",
-                                      contexts={"app": app, "device": device})).splitlines()
+                                      platform="cocoa", contexts={"app": app, "device": device})).splitlines()
             return lines[2].strip()
 
         app = {"app_start_time": "2026-12-14T00:00:21Z", "in_foreground": True, "is_active": False, "app_memory": 5}
@@ -757,12 +757,16 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         self.assertEqual(shown({"app_start_time": None}, {"low_power_mode": True}), "Device: Low Power Mode on")
         self.assertEqual(shown({"is_active": True}, None), "App: active")
         self.assertTrue(shown({}, {}).startswith("Exception: "))
+        # The next launch sends a crash, with the free memory from when Sentry started and no thermal state.
+        self.assertEqual(shown({}, {"low_power_mode": False, "free_memory": 143851520}, "mach"),
+                         "Device: Low Power Mode off, 143 MB free when Sentry started")
 
         # The SDK's hang tracker always calls the app active in the foreground, so only its breadcrumbs can tell.
         started = breadcrumb(22, "started", "Breadcrumb Tracking")
         launch = "App: launched 39 s before the event"
         for crumbs, lifecycle in (
-                ([started], ", no app.lifecycle breadcrumb, so likely never in the foreground"),
+                ([started], ", no app.lifecycle breadcrumb since Sentry started, so launched in the background, hung "
+                            "before becoming active, or restarted Sentry while open"),
                 ([started, breadcrumb(23, "app.lifecycle", state="active"),
                   breadcrumb(24, "app.lifecycle", state="background")], ", last app.lifecycle breadcrumb background"),
                 ([breadcrumb(40, "touch")], "")):  # The oldest breadcrumbs are gone.

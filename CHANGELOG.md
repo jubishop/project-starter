@@ -14,9 +14,11 @@ for, and says when its evidence is weaker than it looks:
 - **State.** A line gives how long before the event the app launched, whether it
   was in the foreground and active, and the device's thermal state, Low Power
   Mode, and free memory. When MetricKit reported the event, the line says that
-  the state is from when the report was made, or from a later launch. For an app
-  hang from the SDK's own tracker, which marks every app as active in the
-  foreground, it gives what the `app.lifecycle` breadcrumbs tell instead
+  the state is from when the report was made, or from a later launch. For a
+  crash or a fatal hang, it says that the free memory is from when Sentry
+  started. For an app hang from the SDK's own tracker, which marks every app as
+  active in the foreground, it gives what the `app.lifecycle` breadcrumbs tell
+  instead
   ([issue #228](https://github.com/jubishop/project-starter/issues/228)).
 - **Stack.** When the app sent the event itself, its stack starts after the
   Sentry SDK's own frames

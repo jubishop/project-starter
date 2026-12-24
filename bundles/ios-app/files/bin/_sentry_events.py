@@ -118,14 +118,16 @@ def lifecycle(event):
     """Return what an app hang's breadcrumbs say of whether the app was in the foreground, in a list, or an empty one.
 
     The SDK's hang tracker marks every app as active in the foreground. Its breadcrumbs start with one of the category
-    started, so while that is there, none is lost, and the app's first move to the foreground would show.
+    started, so while that is there, none is lost, and any move to the foreground since would show. With none, the app
+    may still have been open: the SDK also reports a hang during launch, and an app can restart it at any time.
     """
     crumbs = entries(event, "breadcrumbs")
     states = [mapping(crumb.get("data")).get("state") for crumb in crumbs if crumb.get("category") == "app.lifecycle"]
     if states:
         return [f"last app.lifecycle breadcrumb {oneline(states[-1], 20)}"]
     if any(crumb.get("category") == "started" for crumb in crumbs):
-        return ["no app.lifecycle breadcrumb, so likely never in the foreground"]
+        return ["no app.lifecycle breadcrumb since Sentry started, so launched in the background, hung before becoming "
+                "active, or restarted Sentry while open"]
     return []
 
 
@@ -149,7 +151,11 @@ def state_line(event):
     if isinstance(device.get("low_power_mode"), bool):
         of_device.append(f"Low Power Mode {'on' if device['low_power_mode'] else 'off'}")
     if type(device.get("free_memory")) is int:
-        of_device.append(f"{oneline(device['free_memory'] // 10**6, 20)} MB free")
+        # The SDK measures both as it captures an event, but not for the crashes and fatal hangs that the next launch
+        # sends, which keep the free memory from when it started.
+        stale = event.get("platform") == "cocoa" and not device.get("thermal_state")
+        of_device.append(f"{oneline(device['free_memory'] // 10**6, 20)} MB free"
+                         + (" when Sentry started" if stale else ""))
     parts = [f"{name}: {', '.join(values)}" for name, values in (("App", of_app), ("Device", of_device)) if values]
     if parts and after(event, launch_time(event)):
         parts.insert(0, "From a later launch:")
