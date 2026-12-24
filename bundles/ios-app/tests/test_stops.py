@@ -136,7 +136,8 @@ PS = """
 import os, signal, subprocess, sys, time
 from pathlib import Path
 base = Path(os.environ["FAKE_STEP"])
-listing = subprocess.run(["/bin/ps", *sys.argv[1:]], capture_output=True, text=True, check=True).stdout
+listing = subprocess.run(["/bin/ps", *sys.argv[1:]], capture_output=True, text=True, errors="replace",
+                         check=True).stdout
 number = len(list(base.glob("listing-*"))) + 1
 (base / f"listing-{number}").write_text(listing)
 states = {row.split()[0]: row.split()[3] for row in listing.splitlines()}
@@ -421,6 +422,13 @@ if paused:
     sys.exit(1)
 """)
         self.assertTrue((self.base / "failed").exists())
+        self.assertTrue((self.base / "cleaned-up").exists())
+        self.assertEqual(self.running(), {})
+
+    def test_a_stop_ends_a_step_while_some_process_has_a_name_that_is_not_utf_8(self):
+        self.stop_step(self.PAUSED_STEP, r"""
+sys.stdout.buffer.write(b"1 0 1 Ss caf\xe9\n")
+""")
         self.assertTrue((self.base / "cleaned-up").exists())
         self.assertEqual(self.running(), {})
 

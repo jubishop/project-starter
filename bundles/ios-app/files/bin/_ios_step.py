@@ -46,8 +46,9 @@ def process_table():
     if not ps:
         return None
     try:
+        # Any process on the Mac can have a name that isn't UTF-8, and failing to read it would leave the step running.
         result = subprocess.run([ps, "-A", "-o", "pid=,ppid=,pgid=,stat=,comm="], stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=PS_TIMEOUT_SECONDS)
+                                capture_output=True, text=True, errors="replace", timeout=PS_TIMEOUT_SECONDS)
     except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode:
