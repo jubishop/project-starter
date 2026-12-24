@@ -98,9 +98,11 @@ class SwiftBundleTests(unittest.TestCase):
     BUNDLES = ("import json, sys; check = {'__name__': 'check', '__file__': sys.argv[1]}; "
                "exec(open(sys.argv[1]).read(), check); print(json.dumps(check['changed_swift_bundles']()))")
 
-    def test_an_sdk_update_or_a_changed_crash_test_runs_the_swift_tests(self):
+    def test_an_sdk_update_or_a_changed_privacy_manifest_or_crash_test_runs_the_swift_tests(self):
         ios = "bundles/ios-app/tests/"
-        changes = {"bundles/ios-app/files/Packages/AppTelemetry/Package.swift": ["ios-app"],
+        package = "bundles/ios-app/files/Packages/AppTelemetry/"
+        changes = {package + "Package.swift": ["ios-app"],
+                   package + "Sources/AppTelemetry/PrivacyInfo.xcprivacy": ["ios-app"], package + "README.md": [],
                    ios + "CrashText/Sources/Crashes/crashes.c": ["ios-app"], ios + "crash_text.py": ["ios-app"],
                    ios + "test-swift": ["clip-art", "ios-app"], ios + "test_sentry.py": []}
         env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}

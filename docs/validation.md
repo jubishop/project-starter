@@ -226,9 +226,9 @@ deletes its own, and `bin/check`, stopped so, waits for that.
 Simulator tools. The command keeps its build and last results in `.cache/swift`
 and removes the resolved packages after each run, since sentry-cocoa's binary
 artifacts take over 3 GB. Outside GitHub Actions, `bin/check` runs it for each
-bundle whose Swift files, crash test, or the JSON its package reads a change
-touches, and for all of them when that command changes; hosted runners skip it,
-since their Xcode and iOS runtime can lag the Mac's.
+bundle whose Swift files, privacy manifest, crash test, or the JSON its package
+reads a change touches, and for all of them when that command changes; hosted
+runners skip it, since their Xcode and iOS runtime can lag the Mac's.
 
 The AppTelemetry tests start the global Sentry SDK through the package and read
 the envelopes it would send from a local `URLSession`. They cover a development
