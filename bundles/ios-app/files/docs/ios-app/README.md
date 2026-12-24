@@ -122,6 +122,11 @@ Xcode's Simulator app does, or because a Simulator didn't launch it, the check
 runs those once more, says so, and passes if they pass. Any other failure
 fails the check.
 
+When the check stops a test run, as at its time limit or on Ctrl-C, that
+takes over half a minute, since Xcode first finishes the result bundle beside
+the run's log. The bundle names the test that hung, and has why others failed
+and their attachments.
+
 ### Releases
 
 Besides `project`, `scheme`, `checkedPaths`, `sentryOrg`, and the first of

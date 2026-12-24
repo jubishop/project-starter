@@ -109,7 +109,8 @@ pass and the gate's approval.
   [clones from a template](#simulator-templates) and deletes, or My Mac with
   the display awake. It fails on any
   warning, [every time](#warnings-in-incremental-builds), or skipped test,
-  and stops a step past its time limit or silent for 15 minutes. However it
+  and stops a step past its time limit or silent for 15 minutes, in the way
+  that [keeps its result bundle](#result-bundles-of-stopped-steps). However it
   is stopped, short of SIGKILL, it deletes its
   Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
   only the first counts (`bin/_ios_stops.py`). No other thread it starts can
@@ -126,6 +127,32 @@ pass and the gate's approval.
 - `bin/pre-push-ios` refuses a push that changes the
   [covered files](#evidence) without a recorded pass for them, at once,
   without running the check.
+
+### Result bundles of stopped steps
+
+`xcodebuild` writes its result bundle when a SIGINT stops it, but not at
+SIGTERM, so a stop sends any `xcodebuild` in the step a SIGINT first
+([issue #216](https://github.com/jubishop/project-starter/issues/216)). On
+2026-12-23, a small app's test runs on Xcode 27.3, each on two Simulators with a
+hung test, left:
+
+| Stop | Log | Result bundle |
+| --- | --- | --- |
+| SIGTERM | No test's name: `xcodebuild` still held those lines | None that can be read |
+| SIGINT | The tests that finished, without why any failed, and at its end the hung one | Also names the hung test, with why others failed and their attachments |
+
+- **It takes up to 35 seconds.** `xcodebuild` waits 30 for the hung test's log,
+  and neither a second SIGINT nor killing the test's app shortened that. So
+  `bin/_ios_step.py` gives it 60 before the SIGTERM. A SIGTERM after 5
+  left no bundle.
+- **Only `xcodebuild` gets the SIGINT,** since a program that runs it, such as
+  one of PodHaven's Sentry smokes, may kill it soon after its own.
+- **Its log ends with about 70 KB of backtraces,** more than a pipe holds, so
+  whatever reads its output must keep reading during the stop. A failure shows
+  the log from before the stop.
+- **It warns that the bundle lacks contents,** which
+  `build_warning_lines()` in `bin/_ios_app.py` leaves out, or each such stop
+  would cost the next check a [full build](#warnings-in-incremental-builds).
 
 ### Warnings in incremental builds
 

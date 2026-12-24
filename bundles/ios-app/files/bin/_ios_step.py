@@ -24,6 +24,9 @@ import time
 
 # How long a stopped step's processes get to exit before SIGKILL.
 STOP_GRACE_SECONDS = 5
+# How long a stopped step's xcodebuild gets, before that, to finish its result bundle. Once interrupted during a test, it
+# waits 30 seconds for the test to end, then writes the bundle: Xcode 27.3 took 35 in all. Tests shorten this.
+BUNDLE_SECONDS = float(os.environ.get("IOS_APP_CHECK_BUNDLE_SECONDS", 60))
 # How long ps gets to list running processes when stopping a step, even on a heavily loaded Mac.
 PS_TIMEOUT_SECONDS = 30
 # How long a stop may keep a step's processes paused to find what they started, even on a heavily loaded Mac.
@@ -33,12 +36,12 @@ RESUME = 'trap "" HUP INT TERM; while read -r pid; do set -- "$@" "$pid"; done; 
 
 
 def process_table():
-    """Return (pid, ppid, pgid, state) for every process, or None when ps cannot be read."""
+    """Return (pid, ppid, pgid, state, command) for every process, or None when ps cannot be read."""
     ps = shutil.which("ps", path=os.environ.get("PATH", "")) or shutil.which("ps", path=os.defpath)
     if not ps:
         return None
     try:
-        result = subprocess.run([ps, "-A", "-o", "pid=,ppid=,pgid=,stat="], stdin=subprocess.DEVNULL,
+        result = subprocess.run([ps, "-A", "-o", "pid=,ppid=,pgid=,stat=,comm="], stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=PS_TIMEOUT_SECONDS)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -46,10 +49,10 @@ def process_table():
         return None
     rows = []
     for line in result.stdout.splitlines():
-        parts = line.split()
-        if len(parts) == 4:
+        parts = line.split(None, 4)
+        if len(parts) == 5:
             try:
-                rows.append((int(parts[0]), int(parts[1]), int(parts[2]), parts[3]))
+                rows.append((int(parts[0]), int(parts[1]), int(parts[2]), parts[3], parts[4]))
             except ValueError:
                 pass
     return rows
@@ -57,8 +60,8 @@ def process_table():
 
 def collect_processes(pids, groups):
     """Return these processes and groups with every descendant of the processes, every member of the groups, and
-    each group a descendant leads; the processes in order, each before those it started; and those that ps listed as
-    neither paused nor ended. The last two are None when ps cannot be read.
+    each group a descendant leads; the processes in order, each before those it started; those that ps listed as
+    neither paused nor ended; and those running xcodebuild. The last three are None when ps cannot be read.
 
     A group a descendant leads holds what a tool such as SwiftPM starts in a group of its own.
     """
@@ -67,19 +70,22 @@ def collect_processes(pids, groups):
     found_groups = {pgid for pgid in groups if pgid > 1 and pgid != own_pgid}
     rows = process_table()
     if rows is None:
-        return found_pids, found_groups, None, None
+        return found_pids, found_groups, None, None, None
     pgid_of = {}
     parent_of = {}
     children = {}
     members = {}
     running = set()
-    for pid, ppid, pgid, state in rows:
+    builds = set()
+    for pid, ppid, pgid, state, command in rows:
         if pid <= 1 or pid == own_pid:
             continue
         pgid_of[pid] = pgid
         parent_of[pid] = ppid
         if state[0] not in "TtZX":
             running.add(pid)
+        if state[0] not in "ZX" and os.path.basename(command) == "xcodebuild":
+            builds.add(pid)
         children.setdefault(ppid, []).append(pid)
         members.setdefault(pgid, []).append(pid)
     pending_pids = list(found_pids)
@@ -107,7 +113,7 @@ def collect_processes(pids, groups):
     while pending_pids:
         order.append(pending_pids.pop())
         pending_pids += children.get(order[-1], ())
-    return found_pids, found_groups, order, running & found_pids
+    return found_pids, found_groups, order, running & found_pids, builds & found_pids
 
 
 @contextmanager
@@ -145,44 +151,46 @@ def pausing():
 
 
 def collect_paused(pids, groups, pause):
-    """Pause these processes and every one they started, and return them, their groups, and their order, as
-    collect_processes does. The order is empty when ps cannot be read at all.
+    """Pause these processes and every one they started, and return them, their groups, their order, and those running
+    xcodebuild, as collect_processes does. The last two are empty when ps cannot be read at all.
 
     A running process can start another after ps listed it, and nothing ties that one to the step once its parent ends.
     A paused one starts nothing, and what it started still names it as its parent. So this lists and pauses until a
     listing made with everything found already paused adds nothing, leaving out a process that can't be paused. It
     pauses even one that something else paused, which pausing() then resumes too.
     """
-    order, seen, left, settled, deadline = [], set(), set(), False, time.monotonic() + PAUSE_SECONDS
+    order, builds, seen, left = [], set(), set(), set()
+    settled, deadline = False, time.monotonic() + PAUSE_SECONDS
     while True:
-        pids, groups, listed, running = collect_processes(pids, groups)
-        order = listed or order
+        pids, groups, listed, running, building = collect_processes(pids, groups)
+        order, builds = listed or order, building or builds
         if running is None or time.monotonic() > deadline:
-            return pids, groups, order
+            return pids, groups, order, builds
         found = [pid for pid in order if (pid in running or pid not in seen) and pid not in left]
         if settled and not found:
-            return pids, groups, order
+            return pids, groups, order, builds
         settled = running <= left
         seen.update(found)
         left.update(pid for pid in found if not pause(pid))
 
 
-def signal_processes(pids, groups, order, stop_signal):
-    """Send SIGTERM to each process in order, or to each group when ps listed none; or SIGKILL to each group, and to
-    each process, in case one left its group after ps listed it.
+def signal_processes(pids, groups, order, builds, stop_signal):
+    """Send SIGINT to each of builds; SIGTERM to each process in order, or to each group when ps listed none; or SIGKILL
+    to each group, and to each process, in case one left its group after ps listed it.
 
     One that ends while a group it started is still paused has the kernel send that group a SIGHUP, which would end it
-    before it cleans up. On macOS, SIGTERM ends even a paused process at once unless it handles it. So each gets its
-    SIGTERM and goes on only after every process it started has.
+    before it cleans up. On macOS, SIGINT and SIGTERM end even a paused process at once unless it handles them. So
+    each gets its signal, if any, and goes on only after every process it started has.
     """
     if stop_signal == signal.SIGKILL or not order:
         for pgid in groups:
             with suppress(OSError):
                 os.killpg(pgid, stop_signal)
     for pid in pids if stop_signal == signal.SIGKILL else reversed(order):
-        for number in (stop_signal, signal.SIGCONT):
-            with suppress(OSError):
-                os.kill(pid, number)
+        with suppress(OSError):
+            if stop_signal != signal.SIGINT or pid in builds:
+                os.kill(pid, stop_signal)
+            os.kill(pid, signal.SIGCONT)
 
 
 def prune_alive(process, pids, groups):
@@ -205,6 +213,10 @@ def stop(process):
     """End a process's group and every process it started: SIGTERM, then SIGKILL for whatever is left after the
     grace period.
 
+    xcodebuild writes its result bundle when a SIGINT ends it, but not at SIGTERM. So any the step runs get a SIGINT
+    first, and the SIGTERM waits until they have ended, for BUNDLE_SECONDS at most. Nothing else gets the SIGINT, since a
+    program that runs xcodebuild may kill it soon after its own, as subprocess.run does.
+
     Before each signal, the processes are listed and paused, so none starts another that the signal misses. A tool can
     start a child in a group of its own, as SwiftPM does swiftpm-testing-helper, and once the child's parent ends,
     nothing ties it to the step: one that outlived its step kept the check's locks. A paused process that handles
@@ -212,16 +224,20 @@ def stop(process):
     gets no SIGTERM. Only what one starts in a group of its own right before it ends can be missed.
     """
     pids, groups = {process.pid}, {process.pid}
-    for stop_signal in (signal.SIGTERM, signal.SIGKILL):
+    signals = [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
+    while signals and (pids or groups):
+        stop_signal = signals.pop(0)
         with pausing() as pause:
-            pids, groups, order = collect_paused(pids, groups, pause)
-            signal_processes(pids, groups, order, stop_signal)
-        deadline = time.monotonic() + STOP_GRACE_SECONDS
-        while prune_alive(process, pids, groups) and time.monotonic() < deadline:
-            pids, groups = collect_processes(pids, groups)[:2]
+            pids, groups, order, builds = collect_paused(pids, groups, pause)
+            if stop_signal == signal.SIGINT and not builds:
+                stop_signal = signals.pop(0)
+            signal_processes(pids, groups, order, builds, stop_signal)
+        interrupted = stop_signal == signal.SIGINT
+        deadline = time.monotonic() + (BUNDLE_SECONDS if interrupted else STOP_GRACE_SECONDS)
+        while prune_alive(process, pids, groups) and time.monotonic() < deadline and (builds or not interrupted):
+            pids, groups, _, _, building = collect_processes(pids, groups)
+            builds = (builds if building is None else building) & pids
             time.sleep(0.1)
-        if not (pids or groups):
-            return
 
 
 class Step:
@@ -258,6 +274,8 @@ class Step:
 
 def supervise(control, passed, command):
     """Run the step, stop it on a request on control or once control ends, and return its exit status."""
+    # A shell starts a background job with SIGINT ignored, and the step would inherit that and miss its own SIGINT.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         step = subprocess.Popen(command, start_new_session=True, pass_fds=passed)
     except OSError as error:
