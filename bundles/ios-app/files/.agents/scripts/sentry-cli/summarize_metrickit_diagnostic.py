@@ -7,6 +7,9 @@ callStackTree with every sampled frame; MXDiagnosticPayload.json, one diagnostic
 attaches on earlier iOS versions, whose callStackTree holds the same in Apple's MXCallStackTree format; or a whole
 MXDiagnosticPayload, whose lists of diagnostics each hold one.
 
+It names the thread to read first: for a hang, the main one, whose heaviest path starts in dyld, whichever one
+MetricKit attributes; for a crash or a memory exception, the attributed one. It says so when none qualifies.
+
 For each call stack, one per thread, numbered as in the event's threads, when callStackPerThread is true, it prints
 its samples, the samples in each binary, its heaviest path, and every frame in the app's binary, the one that
 .project-starter.json's bundles.ios-app.appBinary names, with its offset and samples. A frame's samples include its
@@ -419,11 +422,30 @@ def symbols(stacks, offline, app):
     return found, status + unnamed
 
 
+def read_first(kind, noun, stacks):
+    """Return a line naming the call stack to read first, or none for a kind without such a rule."""
+    if kind == "hang":
+        found = [index for index, _, roots in stacks if roots and heaviest_path(roots)[0].binary == "dyld"]
+        why = "the main one, whose heaviest path starts in dyld"
+        missing = "none has a heaviest path that starts in dyld, as the main one's does"
+    elif kind in INNERMOST_ROOTED:
+        found = [index for index, attributed, roots in stacks if attributed and roots]
+        why = f"which MetricKit attributes the {kind} to; its heaviest path ends at the frame that was running"
+        missing = f"MetricKit attributes the {kind} to none with frames"
+    else:
+        return []
+    return [f"  Read first: {noun} {found[0]}, {why}" if found else f"  Read first: no {noun}, since {missing}"]
+
+
+def without_frames(noun, stacks):
+    """Return a line listing the call stacks without a frame, or none when each has one."""
+    empty = [f"{index}{' (attributed)' if attributed else ''}" for index, attributed, roots in stacks if not roots]
+    return [f"  Without frames: {noun}{'' if len(empty) == 1 else 's'} {', '.join(empty)}"] if empty else []
+
+
 def summarize(label, roots, functions, binary_name):
     frames, own_by_binary, stack_by_binary, mine = tally(roots, binary_name)
     print(f"  {label}: {plural(sum(root.samples for root in roots), 'sample')}, {plural(frames, 'frame')}")
-    if not frames:
-        return
     print("    Samples by binary, in its own frames and anywhere on the stack:")
     for binary in sorted(stack_by_binary, key=lambda name: (-own_by_binary[name], -stack_by_binary[name], name)):
         print(f"      {binary}  {own_by_binary[binary]} own, {stack_by_binary[binary]} on the stack")
@@ -471,14 +493,17 @@ def main():
     for line in status:
         print(line)
     for number, (kind, notes, per_thread, size, stacks) in enumerate(parsed, start=1):
-        shape = "one per thread" if per_thread else "all threads together"
+        shape, noun = ("one per thread", "thread") if per_thread else ("all threads together", "call stack")
         print(f"Diagnostic {number} of {len(parsed)}, {kind}: {plural(size, 'call stack')}, {shape}")
+        for line in read_first(kind, noun, stacks) + without_frames(noun, stacks):
+            print(line)
         for note, times in sorted(notes.items()):
             print(f"  {note}: {times}")
         for index, attributed, roots in stacks:
-            # Sentry numbers a MetricKit event's threads the same way.
-            label = f"Thread {index}" if per_thread else f"Call stack {index}"
-            summarize(label + (", attributed" if attributed else ""), roots, functions, app.binary)
+            if roots:
+                # Sentry numbers a MetricKit event's threads the same way.
+                label = f"{noun.capitalize()} {index}" + (", attributed" if attributed else "")
+                summarize(label, roots, functions, app.binary)
     return 0
 
 

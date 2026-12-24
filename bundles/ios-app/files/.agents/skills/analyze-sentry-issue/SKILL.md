@@ -113,28 +113,20 @@ diagnosis, fetch its span context with `--spans <depth>` and analyze only the
 relevant path; otherwise don't imply that the full trace was analyzed.
 
 List an event's attachments before downloading any, and download only those
-that can affect the diagnosis:
+that can affect the diagnosis. When the event's digest calls for the raw
+MetricKit diagnostic it attaches, download that and summarize it:
 
 ```sh
 download_event_attachments.py --event <event-id> --issue-json <dir>/issue/issue.json
 download_event_attachments.py --event <event-id> --issue-json <dir>/issue/issue.json --name <attachment> --dir <dir>/attachments/<event-id>
+summarize_metrickit_diagnostic.py <dir>/attachments/<event-id>/<attachment>
 ```
 
-A MetricKit event, with the mechanism `mx_hang_diagnostic`,
-`mx_cpu_exception`, `mx_disk_write_exception`, `MXCrashDiagnostic`, or
-`mx_memory_exception`, attaches iOS's raw diagnostic, such as
-`DiagnosticReport.json` or `MXDiagnosticPayload.json`, which keeps the whole
-call tree that Sentry cuts to 250 frames. Download it and summarize it with
-`summarize_metrickit_diagnostic.py <dir>/attachments/<event-id>/<attachment>`,
-which symbolicates the app's frames from its dSYM in Sentry. For a hang, read the main thread first, the one whose
-heaviest path starts in `dyld`, whichever thread MetricKit attributes; for a
-crash or memory exception, read the attributed thread first, whose heaviest
-path ends at the frame that was running. When the summary shows offsets
-alone, record the reason it gives, and never guess a function from an offset;
-when the event has no raw diagnostic, record that and read the stack in its
-JSON. One from an earlier run carries no user unless the app sets one, as the
-project's Sentry docs then say. Without one, its issue's user count, often 0,
-says nothing of how many people it reached.
+When the summary shows offsets alone, record the reason it gives, and never
+guess a function from an offset; when the event has no raw diagnostic, record
+that and read the stack in its JSON. One from an earlier run carries no user
+unless the app sets one, as the project's Sentry docs then say. Without one,
+its issue's user count, often 0, says nothing of how many people it reached.
 
 In an app that sets AppTelemetry's `crashText: .drop`, a crash has no exception
 reason, user info, or bad address, and MetricKit's report of one no raw

@@ -8,6 +8,7 @@ diagnostic into these fixtures: it holds a person's device metadata.
 import base64
 import json
 from pathlib import Path
+import re
 import sys
 import unittest
 import uuid
@@ -141,6 +142,9 @@ WAITING_SUMMARY = (
     "        0  libsystem_pthread.dylib  0x100  40\n"
     "        1  libsystem_kernel.dylib  0x200  40\n"
     "    App frames: none\n")
+MAIN_FIRST = "  Read first: thread 0, the main one, whose heaviest path starts in dyld\n"
+ATTRIBUTED_FIRST = ("  Read first: thread {}, which MetricKit attributes the {} to; its heaviest path ends at the "
+                    "frame that was running\n")
 SYMBOLIZED = f"Symbols for App {APP_ID}: Sentry's debug file dsym-1, a dSYM; atos placed 2 of 3 offsets\n"
 
 # A crash's threads: the app's view body crashed under the app's main, and another thread waited in the kernel.
@@ -219,7 +223,8 @@ class MetricKitTests(AdopterTests):
                 self.reset()
                 self.lookup()
                 result = self.summarize(document, name=name)
-                body = "Diagnostic 1 of 1, hang: 2 call stacks, one per thread\n{}  Thread 1" + WAITING_SUMMARY
+                body = ("Diagnostic 1 of 1, hang: 2 call stacks, one per thread\n" + MAIN_FIRST + "{}  Thread 1"
+                        + WAITING_SUMMARY)
                 self.assertEqual(result.stdout, f"{name}: 1 diagnostic\n" + SYMBOLIZED
                                  + body.format(MAIN_SUMMARY.format(**SYMBOLS)))
                 self.assertEqual(self.calls(self.sentry_state), [["api", f"{ENDPOINT}?debug_id={APP_ID}", "--json"],
@@ -282,9 +287,9 @@ class MetricKitTests(AdopterTests):
         modern = report("hangDiagnostic", MAIN_THREAD)
         info = modern["hangDiagnostic"]["callStackTree"]["binaryInfo"]
         info[:] = [entry for entry in info if entry["name"] not in ("App", KERNEL)]
-        for name, document, kind in (
-                ("MXDiagnosticPayload.json", payload_diagnostic(unnamed(MAIN_THREAD, "App", KERNEL)), "unknown kind"),
-                ("DiagnosticReport.json", modern, "hang")):
+        for name, document, kind, first in (
+                ("MXDiagnosticPayload.json", payload_diagnostic(unnamed(MAIN_THREAD, "App", KERNEL)), "unknown kind", ""),
+                ("DiagnosticReport.json", modern, "hang", MAIN_FIRST)):
             with self.subTest(name):
                 self.reset()
                 self.lookup(api={f"{ENDPOINT}?debug_id={kernel}": []})
@@ -294,7 +299,7 @@ class MetricKitTests(AdopterTests):
                     f"Symbols for App {APP_ID}, named by Sentry's debug files since MetricKit named no binary: "
                     "Sentry's debug file dsym-1, a dSYM; atos placed 2 of 3 offsets\n"
                     "Frames that name only a binary UUID: 1, in binaries Sentry holds no App debug file for\n"
-                    f"Diagnostic 1 of 1, {kind}: 1 call stack, one per thread\n"
+                    f"Diagnostic 1 of 1, {kind}: 1 call stack, one per thread\n" + first
                     + MAIN_SUMMARY.format(**SYMBOLS).replace(KERNEL, "(no binary)")))
                 self.assertCountEqual(self.calls(self.sentry_state), [
                     ["api", f"{ENDPOINT}?debug_id={kernel}", "--json"],
@@ -336,7 +341,7 @@ class MetricKitTests(AdopterTests):
                     "hangDiagnostics": [payload_diagnostic(MAIN_THREAD, hangDuration="9.9 sec"),
                                         payload_diagnostic(unnamed(MAIN_THREAD, "App", KERNEL))]}
         result = self.summarize(document).stdout
-        main = MAIN_SUMMARY.format(**SYMBOLS)
+        main = MAIN_FIRST + MAIN_SUMMARY.format(**SYMBOLS)
         self.assertEqual(result, "MXDiagnosticPayload.json: 3 diagnostics\n" + SYMBOLIZED
                          + "Diagnostic 1 of 3, hang: 1 call stack, one per thread\n" + main
                          + "Diagnostic 2 of 3, hang: 1 call stack, one per thread\n" + main
@@ -362,7 +367,8 @@ class MetricKitTests(AdopterTests):
                 self.assertEqual(self.summarize(document, name=name).stdout, (
                     f"{name}: 1 diagnostic\n"
                     f"Symbols for App {APP_ID}: Sentry's debug file dsym-1, a dSYM; atos placed 2 of 2 offsets\n"
-                    f"Diagnostic 1 of 1, {kind}: 2 call stacks, one per thread\n" + CRASH_SUMMARY.format(**SYMBOLS)))
+                    f"Diagnostic 1 of 1, {kind}: 2 call stacks, one per thread\n"
+                    + ATTRIBUTED_FIRST.format(0, kind) + CRASH_SUMMARY.format(**SYMBOLS)))
 
     def test_only_crash_and_memory_exception_stacks_are_turned_around(self):
         stack = (True, [chain(("App", 0x4000), (KERNEL, 0x200), ("dyld", 0x1000))])
@@ -387,6 +393,29 @@ class MetricKitTests(AdopterTests):
                     self.assertIn(f"Diagnostic 1 of 1, {kind}: 1 call stack, one per thread\n", result)
                     self.assertIn("    Heaviest path, outermost first, 3 frames:\n" + path, result)
 
+    def test_the_summary_names_the_thread_to_read_first_and_lists_those_without_frames(self):
+        def head(kind, *stacks, **options):
+            """Return the lines between a diagnostic's title and its first thread with frames."""
+            result = self.summarize(report(kind + "Diagnostic", *stacks, **options), "--offline").stdout
+            return re.search(r"\nDiagnostic 1 of 1, .*\n((?:  (?!Thread|Call).*\n)*)", result)[1]
+
+        main, waiting, empty = MAIN_THREAD[1], WAITING_THREAD[1], (False, [])
+        first = MAIN_FIRST.replace("thread 0", "thread 2")
+        self.assertEqual(head("hang", (True, waiting), empty, (False, main)), first + "  Without frames: thread 1\n")
+        crashed, idle = CRASHED_THREAD[1], (False, [chain((KERNEL, 0x200), ("App", 0x2000), ("dyld", 0x1000))])
+        for kind, name in (("crash", "crash"), ("memoryException", "memory exception")):
+            self.assertEqual(head(kind, idle, empty, (True, crashed), empty),
+                             ATTRIBUTED_FIRST.format(2, name) + "  Without frames: threads 1, 3\n")
+            self.assertEqual(head(kind, idle, (True, [])),
+                             f"  Read first: no thread, since MetricKit attributes the {name} to none with frames\n"
+                             "  Without frames: thread 1 (attributed)\n")
+        self.assertEqual(head("hang", (True, waiting)),
+                         "  Read first: no thread, since none has a heaviest path that starts in dyld, as the main "
+                         "one's does\n")
+        # MetricKit samples a CPU exception over all threads, so none comes first.
+        self.assertEqual(head("cpuException", (True, main), per_thread=False), "")
+        self.assertEqual(head("hang", (True, main), per_thread=False), first.replace("thread 2", "call stack 0"))
+
     def test_a_crash_stack_that_branches_or_lacks_counts_still_turns_around(self):
         # The crashed frame's two callers, both under dyld, merge under that one outermost frame.
         branched = (True, [frame("App", 0x4000, 2, frame("SwiftUI", 0x5000, 1, frame("dyld", 0x1000, 1)),
@@ -398,7 +427,8 @@ class MetricKitTests(AdopterTests):
             "MXDiagnosticPayload.json: 1 diagnostic\n"
             f"Symbols for App {APP_ID}: unavailable, not looked up with --offline; showing offsets only\n"
             "Diagnostic 1 of 1, crash: 3 call stacks, one per thread\n"
-            "  Counted as 0 samples, frames without a sample count: 2\n"
+            + ATTRIBUTED_FIRST.format(0, "crash")
+            + "  Counted as 0 samples, frames without a sample count: 2\n"
             "  Skipped unreadable frames and their callers: 1\n"
             "  Thread 0, attributed: 2 samples, 5 frames\n"
             "    Samples by binary, in its own frames and anywhere on the stack:\n"
