@@ -3,6 +3,49 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.35.1 — 2026-12-23
+
+### Synced
+
+In the `ios-app` bundle:
+
+- **Sentry errors.** The `sentry` CLI ends its errors with a hint asking for
+  feedback, which the triage commands and helpers and the release commands
+  reported in place of the error. They now report the error, such as
+  `Error: Issue 1001 not found.` They ask for a login only when the CLI says
+  that there is none, and otherwise say why `sentry auth status` failed
+  ([issue #212](https://github.com/jubishop/project-starter/issues/212)).
+- **Stopped steps.** A command that a `bin/check-ios` step started in a session
+  of its own just as the step was stopped could run on, with the check's locks.
+  A stop now pauses the step's processes while it lists what they started, for
+  a fraction of a second, then resumes them so they can clean up. They go on
+  even when the stop fails partway. It also ends a command that a step's
+  cleanup leaves running
+  ([issue #211](https://github.com/jubishop/project-starter/issues/211)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. No file here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file, so every adopter
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Groceries',
+PodHaven's, and Screenr's own tests that run managed scripts passed with this
+release's files, as did Health's and Screenr's tests of the code that imports
+the release module.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux`
+passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.35.0's
+code, the new tests of the errors and of what a stop leaves running failed.
+Under `sentry` 4.9.0, a missing issue and a missing login gave the messages
+above. Of steps that started a command every 20 ms in a session of its own,
+4.35.0 left one running after 27 of 28 stops, and this release after none of
+228.
+
 ## 4.35.0 — 2026-12-23
 
 ### Synced
