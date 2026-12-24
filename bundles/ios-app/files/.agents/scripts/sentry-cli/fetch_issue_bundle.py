@@ -30,9 +30,10 @@ event. For what MetricKit reported, it names summarize_metrickit_diagnostic.py i
 those stacks short and marks frames without a name as the app's; when the event attaches no raw diagnostic, read the
 stack in its JSON.
 
-The breadcrumbs are the last 15, after up to 5 earlier requests that failed. MetricKit reports a failure after the
-fact, so they can run past the event. Then they are the last 10 up to it and the first 5 after it, with how many that
-leaves out, and when all came after it, the summary says so, and whether they are from a later launch.
+The breadcrumbs are the last 15, after up to 5 earlier requests that failed. "No requests recorded" means that none is
+a request, as in an app that keeps its requests out of them, not that its requests worked. MetricKit reports a failure
+after the fact, so they can run past the event. Then they are the last 10 up to it and the first 5 after it, with how
+many that leaves out, and when all came after it, the summary says so, and whether they are from a later launch.
 
 Sentry drops an issue's events before the issue, after 30 days on its Developer plan. When every event expired, the
 summary says so and gives the rest, with the first and last release, and leaves out the distributions. It exits 1 when

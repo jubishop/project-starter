@@ -629,7 +629,7 @@ class HelperTests(AdopterTests):
       #8*  App  main  App.swift:9
     Crashed thread 3's stack: the exception's
     App contexts: sync_state, ]0;evil
-    Breadcrumbs: 2, 0 failed requests
+    Breadcrumbs: 2, no requests recorded
       2026-12-14T00:00:01  app.lifecycle  state=foreground
       2026-12-14T00:00:02  touch  warning  tapped [2J FORGED: a line
   - captured  2026-12-14T00:00:00Z  SyncError
@@ -765,6 +765,16 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                   breadcrumb(24, "app.lifecycle", state="background")], ", last app.lifecycle breadcrumb background"),
                 ([breadcrumb(40, "touch")], "")):  # The oldest breadcrumbs are gone.
             self.assertEqual(shown(app, None, "AppHang", crumbs), launch + lifecycle)
+
+    def test_breadcrumbs_without_a_request_dont_say_that_none_failed(self):
+        def title(*crumbs):
+            return self.digest(event("e1", [("breadcrumbs", crumbs)], dateCreated="2026-12-14T00:00:09Z")
+                               ).partition("    Breadcrumbs: ")[2].splitlines()[0]
+
+        fine = breadcrumb(2, "http", url="https://example.com", status_code=200)
+        self.assertEqual(title(breadcrumb(1, "touch", level="error")), "1, no requests recorded")
+        self.assertEqual(title(breadcrumb(1, "touch"), fine), "2, 0 failed requests")
+        self.assertEqual(title({**fine, "category": "sync", "type": "http"}), "1, 0 failed requests")
 
     def test_an_events_digest_stays_short_whatever_the_event_holds(self):
         long = "x" * 5000

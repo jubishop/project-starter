@@ -208,9 +208,13 @@ def stacks(event):
     return lines or ["Stack: none recorded"]
 
 
+def is_request(crumb):
+    return "http" in (crumb.get("category"), crumb.get("type"))
+
+
 def failed_request(crumb):
     """Whether a breadcrumb records an HTTP request that failed: by its status or, without a response, its level."""
-    if crumb.get("category") != "http" and crumb.get("type") != "http":
+    if not is_request(crumb):
         return False
     status = str(mapping(crumb.get("data")).get("status_code"))
     return bool(FAILED_STATUS.fullmatch(status)) or crumb.get("level") in ("error", "fatal")
@@ -245,7 +249,9 @@ def breadcrumbs(event):
     failures = f", after {counted(len(earlier), 'earlier failed request')}" if earlier else ""
     left_out = len(before) - len(earlier) - len(last), len(later) - len(first)
 
-    title = f"Breadcrumbs: {len(crumbs)}, {counted(sum(map(failed_request, crumbs)), 'failed request')}"
+    # An app can keep its requests out of the breadcrumbs, so a count of 0 would read as if they had worked.
+    title = f"Breadcrumbs: {len(crumbs)}, " + (counted(sum(map(failed_request, crumbs)), "failed request")
+                                               if any(map(is_request, crumbs)) else "no requests recorded")
     if later and before:
         title += f"; the last {len(last)} up to the event{failures}, then the first {len(first)} after it"
         title += f", leaving out {left_out[0]} before and {left_out[1]} after" if any(left_out) else ""
