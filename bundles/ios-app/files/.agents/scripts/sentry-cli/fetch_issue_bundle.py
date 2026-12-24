@@ -17,12 +17,17 @@ leaves its file out, and shows as unavailable: a missing file never means zero.
 
 The summary digests each representative event, in capped lines, so its JSON seldom needs opening: its dist and commit
 tag; each exception's type, value, and mechanism; the exception's stack and the crashed or else the current thread's;
-the names of the contexts the app added; and its last 15 breadcrumbs, after up to 5 earlier requests that failed. A
-stack is numbered from the innermost frame, and shows up to 12: the first 4, then the app's own, then the next
+the names of the contexts the app added; and its breadcrumbs.
+
+A stack is numbered from the innermost frame, and shows up to 12: the first 4, then the app's own, then the next
 innermost. When the app sent the event itself, it starts after the Sentry SDK's own frames, which only captured the
 event. For what MetricKit reported, it names summarize_metrickit_diagnostic.py in the stack's place, since Sentry cuts
 those stacks short and marks frames without a name as the app's; when the event attaches no raw diagnostic, read the
 stack in its JSON.
+
+The breadcrumbs are the last 15, after up to 5 earlier requests that failed. MetricKit reports a failure after the
+fact, so they can run past the event. Then they are the last 10 up to it and the first 5 after it, with how many that
+leaves out, and when all came after it, the summary says so, and whether they are from a later launch.
 
 Sentry drops an issue's events before the issue, after 30 days on its Developer plan. When every event expired, the
 summary says so and gives the rest, with the first and last release, and leaves out the distributions. It exits 1 when

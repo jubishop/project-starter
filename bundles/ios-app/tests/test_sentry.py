@@ -601,6 +601,7 @@ class HelperTests(AdopterTests):
                 ("breadcrumbs", [breadcrumb(1, "app.lifecycle", state="foreground"),
                                  breadcrumb(2, "touch", "tapped\x1b[2J\nFORGED: a line", level="warning")])],
                 {"release": "com.example.App@1.0+7", "git-commit-hash": SHA}, dist="7",
+                dateCreated="2026-12-14T00:00:02Z",
                 contexts={"app": {}, "os": {}, "sync_state": {"queue": 4}, "\x1b]0;evil": {}}),
             event("captured", [("exception", [{"type": "SyncError", "value": None, "mechanism": None,
                                                "stacktrace": None}]),
@@ -613,7 +614,7 @@ class HelperTests(AdopterTests):
                                          "stacktrace": {"frames": [frame("misleading", "App", True)]}}])]),
             event("message", [("breadcrumbs", None)], title="A message without an exception"))
         self.assertEqual(shown, f"""\
-  - crash  2026-12-14T00:00:00Z  EXC_BREAKPOINT: Index out of range  release=com.example.App@1.0+7
+  - crash  2026-12-14T00:00:02Z  EXC_BREAKPOINT: Index out of range  release=com.example.App@1.0+7
     Dist: 7  Commit: {SHA}
     Exception: EXC_BREAKPOINT: Index out of range  (mechanism mach, unhandled, signal SIGTRAP)
     Exception's stack, innermost first, 9 frames, 2 in the app (*):
@@ -694,6 +695,44 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                       shown(app + capture, type="mach", handled=False)):
             self.assertIn("2 in the app (*):\n      #0  App  -[SentryStacktraceBuilder build", whole)
 
+    def test_breadcrumbs_that_run_past_the_event_are_those_around_it(self):
+        def shown(crumbs, **fields):
+            """Return the digest's breadcrumbs for an event at 00:00:20."""
+            return self.digest(event("e1", [("breadcrumbs", crumbs)], dateCreated="2026-12-14T00:00:20Z", **fields)
+                               ).partition("    Breadcrumbs: ")[2].splitlines()
+
+        def launched(second):
+            return {"contexts": {"app": {"app_start_time": f"2026-12-14T00:00:{second:02d}Z"}}}
+
+        def taps(*seconds):
+            return [breadcrumb(second, "touch") for second in seconds]
+
+        def rows(*seconds):
+            return [f"      2026-12-14T00:00:{second:02d}  touch" for second in seconds]
+
+        failure = breadcrumb(0, "http", url="https://example.com/early", status_code=500)
+        # Sentry cuts the event's time to a whole second, so 20.5 may be before it.
+        around = shown([failure, *taps(*range(1, 40))], **launched(0))
+        self.assertEqual(around[0], "40, 1 failed request; the last 10 up to the event, after 1 earlier failed request, "
+                                    "then the first 5 after it, leaving out 10 before and 14 after")
+        self.assertIn("  http  failed request  ", around[1])
+        self.assertEqual(around[2:], [*rows(*range(11, 21)), "      2026-12-14T00:00:20  (the event)",
+                                      *rows(*range(21, 26))])
+        self.assertEqual(shown(taps(19, 22))[1:], [*rows(19), "      2026-12-14T00:00:20  (the event)", *rows(22)])
+
+        # Only the app's launch time can tell whether later breadcrumbs come from the launch that failed.
+        for fields, launch in ((launched(30), ", from a later launch"), (launched(5), ""),
+                               ({}, ", perhaps from a later launch")):
+            later = shown(taps(*range(31, 38)), **fields)
+            self.assertIn(f", all after the event{launch}; the first 5, leaving out 2", later[0])
+            self.assertEqual(later[1:], rows(*range(31, 36)))
+        self.assertTrue(shown(taps(31))[0].endswith(", all after the event, perhaps from a later launch"))
+
+        # Any other event's breadcrumbs end at it.
+        ordinary = shown(taps(*range(1, 21)), **launched(0))
+        self.assertTrue(ordinary[0].endswith("; the last 15"))
+        self.assertEqual(ordinary[1:], rows(*range(6, 21)))
+
     def test_an_events_digest_stays_short_whatever_the_event_holds(self):
         long = "x" * 5000
         meta = {f"{number}{long}": {"name": long} for number in range(50)}
@@ -706,7 +745,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                          ("breadcrumbs", [breadcrumb(number, long, long, "error", **{
                              f"{key}{long}": long for key in range(20)}) for number in range(100)]
                           + [breadcrumb(100, "http", status_code="5" * 5000)])],
-                  {"release": long, "git-commit-hash": long}, title=long, dist=long,
+                  {"release": long, "git-commit-hash": long}, title=long, dist=long, dateCreated="2026-12-14T00:01:40Z",
                   contexts={f"{number}{long}": {} for number in range(50)}))
         self.assertLess(len(shown), 15_000)
         self.assertIn("... 188 more in the app", shown)
@@ -721,7 +760,8 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                   breadcrumb(17, "http", "sent\r\x1b[31mred", method="PUT", url="https://example.com/late",
                              status_code="404")]
         self.write_sentry({"issues": {"2002": self.FEEDBACK}, "api": {
-            endpoint + "events/?full=true&limit=1": [event("f1", [("breadcrumbs", crumbs)])],
+            endpoint + "events/?full=true&limit=1": [
+                event("f1", [("breadcrumbs", crumbs)], dateCreated="2026-12-14T00:00:17Z")],
             endpoint + "activities/": {"activity": []}, endpoint + "notes/": [],
             f"projects/{ORG}/app-ios/events/f1/attachments/": []}})
         summary = self.helper("fetch_feedback_bundle.py", "2002", "--out", str(self.work / "bundle")).stdout

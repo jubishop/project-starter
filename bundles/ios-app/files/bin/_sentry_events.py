@@ -19,7 +19,9 @@ METRICKIT = re.compile(r"mx_|MX")  # The mechanisms of what MetricKit reports, s
 APP_HANG = "AppHang"  # The mechanism of the hangs that the SDK's own tracker reports.
 # A function of the Sentry SDK, such as -[SentryClientInternal captureEvent:] or closure #1 in SentrySDK.capture.
 SDK_FUNCTION = re.compile(r"(?:_*\d*[-+]\[|(?:@?[a-z0-9#]+ )+)?[Ss]entry")
-EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS, BREADCRUMBS, FAILED_REQUESTS = 3, 4, 12, 15, 15, 5
+EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS = 3, 4, 12, 15
+# An event's last breadcrumbs, or those up to it and after it when they run past it, and the failed requests before them.
+BREADCRUMBS, UP_TO, AFTER, FAILED_REQUESTS = 15, 10, 5, 5
 FAILED_STATUS = re.compile(r"[4-9][0-9]{2}", re.ASCII)
 # The breadcrumb data to show first, since a long line is cut at its end.
 FIRST_DATA = ("method", "status_code", "reason", "route", "url", "screen", "action", "state")
@@ -53,6 +55,17 @@ def expired(item):
     """
     last = moment(item.get("lastSeen") or item.get("firstSeen"))
     return last is not None and datetime.now(timezone.utc) - last > EVENT_RETENTION
+
+
+def after(event, time):
+    """Whether a time is known to be later than an event's, which Sentry cuts to a whole second."""
+    created, when = moment(event.get("dateCreated")), moment(time)
+    return created is not None and when is not None and when >= created + timedelta(seconds=1)
+
+
+def launch_time(event):
+    """Return when the app launched, for the launch that sent the event, which can be later than the one that failed."""
+    return mapping(mapping(event.get("contexts")).get("app")).get("app_start_time")
 
 
 def tags(event):
@@ -161,16 +174,37 @@ def breadcrumb(crumb):
 
 
 def breadcrumbs(event):
-    """Return an event's last breadcrumbs, oldest first, after the latest failed requests from before them."""
+    """Return an event's last breadcrumbs, oldest first, after the latest failed requests from before them.
+
+    MetricKit reports a failure after the fact, so its event's breadcrumbs can run on past the failure, or all come
+    from a later launch. Then return those around the event's time.
+    """
     crumbs = entries(event, "breadcrumbs")
     if not crumbs:
         return ["Breadcrumbs: none recorded"]
-    earlier = [crumb for crumb in crumbs[:-BREADCRUMBS] if failed_request(crumb)][-FAILED_REQUESTS:]
+    later = [crumb for crumb in crumbs if after(event, crumb.get("timestamp"))]
+    before = [crumb for crumb in crumbs if not after(event, crumb.get("timestamp"))]
+    most = UP_TO if later else BREADCRUMBS
+    last, first = before[-most:], later[:AFTER]
+    earlier = [crumb for crumb in before[:-most] if failed_request(crumb)][-FAILED_REQUESTS:]
+    failures = f", after {counted(len(earlier), 'earlier failed request')}" if earlier else ""
+    left_out = len(before) - len(earlier) - len(last), len(later) - len(first)
+
     title = f"Breadcrumbs: {len(crumbs)}, {counted(sum(map(failed_request, crumbs)), 'failed request')}"
-    if len(crumbs) > BREADCRUMBS:
-        title += f"; the last {BREADCRUMBS}"
-        title += f", after {counted(len(earlier), 'earlier failed request')}" if earlier else ""
-    return [title, *("  " + breadcrumb(crumb) for crumb in earlier + crumbs[-BREADCRUMBS:])]
+    if later and before:
+        title += f"; the last {len(last)} up to the event{failures}, then the first {len(first)} after it"
+        title += f", leaving out {left_out[0]} before and {left_out[1]} after" if any(left_out) else ""
+        first = [{"timestamp": event["dateCreated"], "category": "(the event)"}, *first]
+    elif later:
+        title += ", all after the event"
+        if after(event, launch_time(event)):
+            title += ", from a later launch"
+        elif moment(launch_time(event)) is None:
+            title += ", perhaps from a later launch"
+        title += f"; the first {len(first)}, leaving out {left_out[1]}" if left_out[1] else ""
+    elif len(crumbs) > len(last):
+        title += f"; the last {len(last)}{failures}"
+    return [title, *("  " + breadcrumb(crumb) for crumb in [*earlier, *last, *first])]
 
 
 def digest(event):
