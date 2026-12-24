@@ -1572,6 +1572,22 @@ gives the setup; these choices shaped it:
   stack to its summarizer, since Sentry marks frames without a binary or name
   there as the app's. A failed request counts by its level too, because
   sentry-cocoa records one that got no response without a status.
+- The digest says when what it shows is weaker evidence than it looks. Apps can
+  keep requests out of their breadcrumbs, so it then gives no count of failed
+  ones ([issue #220](https://github.com/jubishop/project-starter/issues/220)).
+  MetricKit reports a failure after the fact, sometimes from the next launch,
+  whose state and breadcrumbs the event then carries: two real watchdog
+  crashes held only those of a launch half an hour later. The digest compares
+  the app's launch time with the event's to tell
+  ([issue #222](https://github.com/jubishop/project-starter/issues/222),
+  [issue #228](https://github.com/jubishop/project-starter/issues/228)). It
+  gives no foreground state for an `AppHang` event, since sentry-cocoa 9 marks
+  each as active in the foreground without looking, and two real hangs of an
+  app launched in the background read as if it had been open.
+- A stack the app captured itself starts after the Sentry SDK's frames, which
+  carry the app's binary, so the digest tells them by function name
+  ([issue #229](https://github.com/jubishop/project-starter/issues/229)). A
+  crash's or a hang's keeps them, since one inside the SDK is at its frames.
 - A fetch of an item that outlived its events succeeds with what remains, so
   triage goes on
   ([issue #207](https://github.com/jubishop/project-starter/issues/207)). It
