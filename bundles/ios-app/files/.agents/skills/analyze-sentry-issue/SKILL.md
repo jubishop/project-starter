@@ -93,34 +93,40 @@ under other IDs with
 ## Step 3: Fetch the evidence
 
 Fetch the issue into the triage's working directory, `<dir>`, with
-`fetch_issue_bundle.py <reference> --out <dir>/issue`. Apply an
-`--event-query` only when the user scoped the investigation, and never treat
-an empty filtered result as a representative sample.
+`fetch_issue_bundle.py <reference> --out <dir>/issue`. Add
+`--event-query <query>` only when the user scoped the investigation, and never
+treat an empty filtered result as a representative sample.
 
 Events tagged `diagnostic-run` come from controlled probes, so they are never
 evidence of field failures or impact. Judge impact from the helper's field
 events, counts, and distributions, not from Sentry's own totals and pages,
 which include probes, and distribute any other tag the diagnosis depends on
-with `--tag`.
+with `--tag <key>`.
 
 The summary digests each event's build, app and device state, exceptions,
 stacks, app-specific contexts, and breadcrumbs, so open an event's JSON only
-for what that leaves out. Fetch enough events, with `--events`, to explain
+for what that leaves out. Fetch enough events, with `--events <n>`, to explain
 meaningful variation across time, build, device, OS, or other dominant
 clusters, and judge from the distributions and events whether the issue is
 isolated, recurring, or regressing. When a linked trace could change the
-diagnosis, fetch its span context with `--spans` and analyze only the relevant
-path; otherwise don't imply that the full trace was analyzed. List an event's
-attachments with `download_event_attachments.py` before downloading any, and
-download only those that can affect the diagnosis.
+diagnosis, fetch its span context with `--spans <depth>` and analyze only the
+relevant path; otherwise don't imply that the full trace was analyzed.
+
+List an event's attachments before downloading any, and download only those
+that can affect the diagnosis:
+
+```sh
+download_event_attachments.py --event <event-id> --issue-json <dir>/issue/issue.json
+download_event_attachments.py --event <event-id> --issue-json <dir>/issue/issue.json --name <attachment> --dir <dir>/attachments/<event-id>
+```
 
 A MetricKit event, with the mechanism `mx_hang_diagnostic`,
 `mx_cpu_exception`, `mx_disk_write_exception`, `MXCrashDiagnostic`, or
 `mx_memory_exception`, attaches iOS's raw diagnostic, such as
 `DiagnosticReport.json` or `MXDiagnosticPayload.json`, which keeps the whole
 call tree that Sentry cuts to 250 frames. Download it and summarize it with
-`summarize_metrickit_diagnostic.py`, which symbolicates the app's frames from
-its dSYM in Sentry. For a hang, read the main thread first, the one whose
+`summarize_metrickit_diagnostic.py <dir>/attachments/<event-id>/<attachment>`,
+which symbolicates the app's frames from its dSYM in Sentry. For a hang, read the main thread first, the one whose
 heaviest path starts in `dyld`, whichever thread MetricKit attributes; for a
 crash or memory exception, read the attributed thread first, whose heaviest
 path ends at the frame that was running. When the summary shows offsets

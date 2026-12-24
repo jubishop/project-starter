@@ -132,9 +132,9 @@ near the submission with
 several distinct errors just before a report usually mean one failure with
 several symptoms. Follow them into the project's other evidence, such as a
 server's journal, as `docs/sentry-triage.md` describes. Read each related
-issue only far enough to connect it to the feedback, and find its tracking
-issue with `find_tracking_issues.py --issue <id> ...`; its own diagnosis
-belongs to `analyze-sentry-issue`.
+issue only far enough to connect it to the feedback, and find their tracking
+issues in one call, `find_tracking_issues.py --issue <id> <id>`; their own
+diagnosis belongs to `analyze-sentry-issue`.
 
 ## Step 4: Trace the behavior
 

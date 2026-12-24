@@ -134,10 +134,12 @@ class AdopterTests(unittest.TestCase):
         self.gh_state.write_text(json.dumps({"issues": issues, "comments": comments, "labels": LABELS}))
 
     def run_command(self, *args, cwd=None, input=None, env=None, code=0):
+        """Run one of the adopter's commands, which must exit with the code given, or one of those given."""
         result = subprocess.run([str(self.adopter / args[0]), *args[1:]], cwd=cwd or self.adopter,
                                 env={**self.env, **(env or {})}, input=input, capture_output=True, text=True,
                                 timeout=HANG_GUARD)
-        self.assertEqual(result.returncode, code, (args, result.stdout, result.stderr))
+        self.assertIn(result.returncode, code if isinstance(code, tuple) else (code,),
+                      (args, result.stdout, result.stderr))
         return result
 
     def calls(self, path):
