@@ -90,7 +90,7 @@ def failed_by_itself(event):
 
 
 def stack(title, found, skip_sdk):
-    """Return a stack's innermost frames, then the app's own up to a cap, each with its place in the whole stack.
+    """Return a stack's innermost frames, the app's own, and the next innermost ones, up to a cap, in stack order.
 
     With skip_sdk, it starts after the SDK's own frames. They share the app's binary, but Sentry doesn't count them as
     the app's.
@@ -100,20 +100,21 @@ def stack(title, found, skip_sdk):
             str(found[start].get("function"))):
         start += 1
     own = [index for index, frame in enumerate(found) if frame.get("inApp")]
-    nearest = range(start, min(start + INNERMOST, len(found)))
-    outer = [index for index in own if index not in nearest]
-    shown = outer[:FRAMES - len(nearest)]
+    rest = range(start, len(found))
+    # Each frame once, in order of preference.
+    shown = sorted([*dict.fromkeys([*rest[:INNERMOST], *own, *rest])][:FRAMES])
     lines = [f"{title}, innermost first, {counted(len(found), 'frame')}, {len(own)} in the app (*)"
              + (f", after {start} of the Sentry SDK's own:" if start else ":")]
-    for index in [*nearest, *shown]:
+    for index in shown:
         frame = found[index]
         binary = oneline(str(frame.get("package") or "(no binary)").rpartition("/")[2], 40)
         source = f"  {oneline(frame['filename'], 40)}:{oneline(frame.get('lineNo'), 10)}" if (
             frame.get("filename") and frame.get("lineNo")) else ""
         lines.append(f"  #{index}{'*' if frame.get('inApp') else ''}  {binary}  "
                      f"{oneline(frame.get('function') or '(no function name)', 100)}{source}")
-    if len(outer) > len(shown):
-        lines.append(f"  ... {len(outer) - len(shown)} more in the app")
+    more = len(set(own).difference(shown))
+    if more:
+        lines.append(f"  ... {more} more in the app")
     return lines
 
 

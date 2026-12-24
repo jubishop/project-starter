@@ -621,7 +621,10 @@ class HelperTests(AdopterTests):
       #1  libdispatch  system4
       #2  libdispatch  system3
       #3  libdispatch  system2
+      #4  libdispatch  system1
+      #5  libdispatch  system0
       #6*  App  Store.save()  App.swift:42
+      #7  UIKitCore  UIApplicationMain
       #8*  App  main  App.swift:9
     Crashed thread 3's stack: the exception's
     App contexts: sync_state, ]0;evil
@@ -646,6 +649,24 @@ class HelperTests(AdopterTests):
     Stack: none recorded
     Breadcrumbs: none recorded
 """)
+
+    def test_a_stack_fills_its_cap_with_the_frames_nearest_the_innermost(self):
+        def shown(stack):
+            digest = self.digest(event("e1", [("exception", [{"type": "Hang", "stacktrace": {"frames": stack[::-1]}}])]))
+            return re.findall(r"^      (#\d+\*?|\.\.\. .*)", digest, re.M)
+
+        def system(count):
+            return [frame(f"system{number}", "CoreFoundation") for number in range(count)]
+
+        few = shown([*system(12), frame("App.main", "App", True), frame("main", "App", True), frame("start", "dyld")])
+        self.assertEqual(few, [*(f"#{number}" for number in range(10)), "#12*", "#13*"])
+        between = shown([*system(6), frame("save", "App", True), *system(20), frame("main", "App", True)])
+        self.assertEqual(between, [*(f"#{number}" for number in range(6)), "#6*",
+                                   *(f"#{number}" for number in range(7, 11)), "#27*"])
+        # The app's frames past the innermost 4 already fill this one's.
+        self.assertEqual(shown([*system(6), *[frame("recurse", "App", True)] * 10]),
+                         [*(f"#{number}" for number in range(4)), *(f"#{number}*" for number in range(6, 14)),
+                          "... 2 more in the app"])
 
     def test_an_event_the_app_captured_starts_its_stack_after_the_sentry_sdks_frames(self):
         # The SDK is linked into the app, so its frames carry the app's binary too. Sentry lists the innermost last.
