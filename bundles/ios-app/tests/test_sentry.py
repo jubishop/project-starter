@@ -394,7 +394,7 @@ class TriageCommandTests(AdopterTests):
             "issue": [{"id": "1001", "shortId": "APP-IOS-1", "title": "Crash\tin\x1b[31m view", "level": "error",
                        "count": "3", "userCount": 2, "project": {"slug": "app-ios"}},
                       {"id": "1003", "shortId": "APP-SERVER-3", "title": "Timeout", "level": "error", "count": "1",
-                       "userCount": 1, "project": {"slug": "app-server"}}],
+                       "userCount": 0, "project": {"slug": "app-server"}}],
             "feedback": [{"id": "2002", "shortId": "APP-IOS-9", "title": "Sentry's paraphrase",
                           "metadata": {"message": "It broke\nagain", "contact_email": "person@example.com"},
                           "project": {"slug": "app-ios"}}]}})
@@ -405,7 +405,7 @@ class TriageCommandTests(AdopterTests):
     def test_snissue_lists_picks_and_starts_the_skill_in_the_checkout_root(self):
         listed = self.run_command("bin/snissue", "--list").stdout.splitlines()
         self.assertEqual(listed, [
-            "APP-SERVER-3  1003 — Timeout  (error; 1 events; 1 users; GitHub: owner/app#3 closed)",
+            "APP-SERVER-3  1003 — Timeout  (error; 1 events; GitHub: owner/app#3 closed)",
             "APP-IOS-1  1001 — Crash in [31m view  (error; 3 events; 2 users; GitHub: owner/app#1 intake)"])
         list_call = self.calls(self.sentry_state)[0]
         self.assertEqual(list_call[:3], ["issue", "list", f"{ORG}/app-ios,app-server"])
@@ -485,7 +485,7 @@ class HelperTests(AdopterTests):
                 {"query": "issue.id:1001 has:diagnostic-run", "field": "count()",
                  "rows": [{"count()": 2, "count_unique(user)": 1, "min(timestamp)": "a", "max(timestamp)": "b"}]},
                 {"query": scope, "field": "count()",
-                 "rows": [{"count()": 3, "count_unique(user)": 2, "min(timestamp)": "c", "max(timestamp)": "d"}]},
+                 "rows": [{"count()": 3, "count_unique(user)": 1, "min(timestamp)": "c", "max(timestamp)": "d"}]},
                 {"query": scope, "field": "user", "rows": [{"user": None, "count()": 2},
                                                            {"user": "id:abc", "count()": 1}]}],
             "explore_fail": [[scope, "release"]]})
@@ -496,7 +496,7 @@ class HelperTests(AdopterTests):
             "tags_device.json", "tags_os.json", "tags_user.json", "tags_screen.json"]))
         self.assertEqual(json.loads((out / "tags_user.json").read_text()),
                          [{"value": None, "count": 2}, {"value": "id:abc", "count": 1}])
-        self.assertIn("  Field events Sentry retains: 3  Users: 2", summary)
+        self.assertIn("  Field events Sentry retains: 3  Users: at least 1, with none on 2 of 3 events\n", summary)
         # Sentry's own user count covers only the events it retains, so the lifetime line gives none.
         self.assertIn("  Sentry's lifetime events, probes included: 5\n", summary)
         self.assertIn("  Probe events left out: 2", summary)
@@ -516,6 +516,23 @@ class HelperTests(AdopterTests):
              "rows": [{"count()": 4, "count_unique(user)": 1, "min(timestamp)": "a", "max(timestamp)": "b"}]}]})
         probes_only = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "y"), code=1).stderr
         self.assertIn("left out the issue's 4 probe event(s) tagged diagnostic-run", probes_only)
+
+    def test_a_user_count_says_when_events_carry_no_user(self):
+        def users(events, users, distribution):
+            """Return what the summary says of an issue's users, given its counts and its user distribution."""
+            scope = "issue.id:1001 !has:diagnostic-run"
+            self.write_sentry({"issues": {"1001": self.ISSUE}, "events": {"1001": [event("e1")]}, "explore": [
+                {"query": scope, "field": "count()", "rows": [{
+                    "count()": events, "count_unique(user)": users, "min(timestamp)": "c", "max(timestamp)": "d"}]},
+                {"query": scope, "field": "user", "rows": [{"user": user, "count()": count}
+                                                           for user, count in distribution]}]})
+            out = Path(tempfile.mkdtemp(dir=self.work)) / "issue"
+            summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(out)).stdout
+            return re.search(rf"  Field events Sentry retains: {events}  Users: (.*)\n", summary)[1]
+
+        self.assertEqual(users(2, 0, [(None, 2)]), "unknown, since no event carries one")
+        self.assertEqual(users(5, 2, [("id:a", 3), (None, 1), ("id:b", 1)]), "at least 2, with none on 1 of 5 events")
+        self.assertEqual(users(4, 2, [("id:a", 3), ("id:b", 1)]), "2")
 
     def test_fetch_feedback_bundle_downloads_every_attachment_safely_and_keeps_identities_out(self):
         attachments = f"projects/{ORG}/app-ios/events/f1/attachments/"

@@ -13,7 +13,9 @@ sentry explore over the issue's lifetime, so they cover only the events Sentry s
 gives Sentry's lifetime event count, which includes probes. Sentry has no such count of users: issue.json's
 userCount covers only retained events, so it falls to 0 once they expire. Distributions cover environment, release,
 device, os, and user, and each --tag KEY. Evidence it can't fetch, beyond the issue and its events, prints a warning,
-leaves its file out, and shows as unavailable: a missing file never means zero.
+leaves its file out, and shows as unavailable: a missing file never means zero. Nor does a user count of 0 in
+counts.json when it counts events, since then none carries a user, as in an app that sets none: the summary gives the
+users as unknown, or as at least so many when only some events carry one.
 
 The summary digests each representative event, in capped lines, so its JSON seldom needs opening: its dist and commit
 tag; the app's and the device's state; each exception's type, value, and mechanism; the exception's stack and the
@@ -83,6 +85,15 @@ def shaped(name, rows):
     if row["count()"] and not all(isinstance(value, str) for value in seen):
         raise ValueError("expected first and last seen timestamps")
     return {"events": row["count()"], "users": row["count_unique(user)"], "firstSeen": seen[0], "lastSeen": seen[1]}
+
+
+def users(counts, distribution):
+    """Return the count of users, saying what it leaves out when events carry none."""
+    if counts["events"] and not counts["users"]:
+        return "unknown, since no event carries one"
+    without = sum(row["count"] for row in distribution or [] if row["value"] is None)
+    return (f"at least {counts['users']}, with none on {without} of {counts['events']} events" if without
+            else str(counts["users"]))
 
 
 def main():
@@ -165,7 +176,7 @@ def main():
     if counts is None:
         print(f"  {label}: unavailable")
     else:
-        print(f"  {label}: {counts['events']}  Users: {counts['users']}")
+        print(f"  {label}: {counts['events']}  Users: {users(counts, distributions.get('user'))}")
         print(f"    First seen: {counts['firstSeen'] or 'none'}  Last seen: {counts['lastSeen'] or 'none'}")
     print(f"  {lifetime}: {issue.get('count')}")
     print(f"    First seen: {first_seen}  Last seen: {issue.get('lastSeen') or 'unknown'}")
