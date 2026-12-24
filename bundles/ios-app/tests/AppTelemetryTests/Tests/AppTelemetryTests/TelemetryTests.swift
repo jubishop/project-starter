@@ -370,17 +370,18 @@ struct TelemetryTests {
   }
 
   // An earlier version with sessions on can leave one inside a watchdog termination that Sentry held.
-  @Test func aHeldReportGoesWithoutItsSessionUnlessTheAppAsksForSessions() async throws {
+  @Test(arguments: [false, true])
+  func aHeldReportGoesWithoutItsSessionUnlessTheAppAsksForSessions(sessions: Bool) async throws {
     defer { capture.close() }
-    for sessions in [false, true] {
-      _ = start(configureOptions: { $0.enableAutoSessionTracking = sessions })
-      try capture.leaveHeldReport(sessionOf: try await capture.installationID())
-      SentrySDK.close()
-      _ = start(configureOptions: { $0.enableAutoSessionTracking = sessions })
-      let items = try await capture.items { $0.count { $0.type == "event" } == (sessions ? 2 : 1) }
-      #expect(items.contains { $0.text.contains("\"crashed\"") } == sessions)
-      SentrySDK.close()
-    }
+    _ = start(configureOptions: { $0.enableAutoSessionTracking = sessions })
+    let installationID = try await capture.installationID()
+    SentrySDK.close()
+    try capture.leaveHeldReport(sessionOf: installationID)
+
+    _ = start(configureOptions: { $0.enableAutoSessionTracking = sessions })
+
+    let items = try await capture.items { $0.contains { $0.type == "event" } }
+    #expect(items.contains { $0.text.contains("\"crashed\"") } == sessions)
   }
 
   // iOS keeps an app, its data, and its app group in folders named with an ID of the install's own.

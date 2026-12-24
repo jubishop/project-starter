@@ -93,7 +93,8 @@ final class SentryEnvelopeCapture: Sendable {
   }
 
   // Leaves a watchdog termination as Sentry holds one back, with its run's session, for the next
-  // start to send.
+  // start to send. Each start looks for one in the background and deletes one it can't read, so close
+  // Sentry first, and the file appears whole.
   func leaveHeldReport(sessionOf installationID: String) throws {
     let report: [String: Any] = [
       "run_id": UUID().uuidString, "source": "watchdogTermination",
@@ -108,7 +109,7 @@ final class SentryEnvelopeCapture: Sendable {
       ],
     ]
     try JSONSerialization.data(withJSONObject: report)
-      .write(to: project.appending(path: "held-fatal-report.json"))
+      .write(to: project.appending(path: "held-fatal-report.json"), options: .atomic)
   }
 
   // Where Sentry keeps this DSN's files.
