@@ -30,6 +30,19 @@ See the
 [workflow runs](https://github.com/jubishop/project-starter/actions/workflows/check.yml)
 for results tied to exact commits.
 
+On a Mac outside GitHub Actions, `bin/check` runs its suites with Homebrew's
+`/opt/homebrew/bin/python3` when it is installed, whatever `python3` comes
+first on `PATH`, and has their commands find it first too. Elsewhere the
+suites use the Python that runs `bin/check`, and its output names the one they
+use. The macOS runner has Homebrew's Python, a framework build whose command
+starts a second program, `Python.app`'s, so `ps` doesn't show the name a test
+gives a link to it. On 2026-12-24 that failed five tests on the runner alone,
+after `bin/check` had passed on the Mac with uv's Python
+([issue #236](https://github.com/jubishop/project-starter/issues/236)).
+Running the suites with both was rejected, since it would double a run of
+about 12 minutes: `bin/check-linux` still runs them with a Python that isn't a
+framework build, and adopters' own checks run the synced commands with uv's.
+
 `bin/check-linux` runs `bin/check`, or with `--suite` one of its suites, for
 a commit, `HEAD` by default, in a Docker container set up as the workflow's
 Ubuntu leg is, and exits with its status. Commits that land on `main` without

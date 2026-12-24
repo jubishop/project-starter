@@ -3,9 +3,10 @@
 
 Validate the guide, the starter's documents, the bundles as bin/sync reads them, and this repository's skills, check
 Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, and
-each bundle's tests, all at once, on the current platform. Outside GitHub Actions, a change to the knowledge tools also
-runs bin/smoke-qmd with this machine's real QMD, and a change to a bundle's Swift packages runs their tests in the iOS
-Simulator. The check has no modes: it always runs everything.
+each bundle's tests, all at once, on the current platform. On a Mac outside GitHub Actions, the tests run with
+Homebrew's Python when it is installed, as on GitHub's macOS runner. Outside GitHub Actions, a change to the knowledge
+tools also runs bin/smoke-qmd with this machine's real QMD, and a change to a bundle's Swift packages runs their tests
+in the iOS Simulator. The check has no modes: it always runs everything.
 """
 import ast
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -32,6 +33,8 @@ KNOWLEDGE_TOOLS = ("bin/smoke-qmd", "starter/.config/knowledge.json", "starter/b
                    ":(exclude)starter/bin/check", ":(exclude)starter/bin/_checks.py")
 # The command that runs the tests of the bundles' Swift packages in the Simulator.
 SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
+# The python3 that Homebrew installs on Apple silicon, the one GitHub's macOS runner finds first.
+HOMEBREW_PYTHON = "/opt/homebrew/bin/python3"
 # The summary line unittest prints once a suite's tests finish.
 TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
 # How long the suites get to end by themselves after Ctrl-C.
@@ -87,6 +90,20 @@ def changed_swift_bundles():
         "tests/*/Sources/**", "tests/crash_text.py")))]
 
 
+def suite_python():
+    """Return the Python that runs the suites, and the environment in which their commands find it as python3.
+
+    On a Mac outside GitHub Actions, that is Homebrew's when it is installed, whatever python3 comes first on PATH.
+    It is a framework build, as on GitHub's macOS runner, whose processes ps names differently than uv's, so a test that
+    fails only there fails here first."""
+    if (sys.platform != "darwin" or os.environ.get("GITHUB_ACTIONS") == "true"
+            or not os.access(HOMEBREW_PYTHON, os.X_OK)):
+        return sys.executable, None
+    # The folder its link leads to holds only Python's commands, so PATH still finds every other tool where it did.
+    folder = os.path.dirname(os.path.realpath(HOMEBREW_PYTHON))
+    return HOMEBREW_PYTHON, {**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"]}
+
+
 def run_suites():
     """Run this repository's tests and each bundle's tests at once, printing each suite's output whole as it ends, then
     their total in unittest's format.
@@ -98,8 +115,9 @@ def run_suites():
     SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
     """
     suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
+    python, env = suite_python()
     # A log cut off mid-run still names the suites that never printed.
-    print("Running " + ", ".join(suites) + " at once.", flush=True)
+    print("Running " + ", ".join(suites) + " at once with " + python + ".", flush=True)
     failed, total, started = set(), 0, time.monotonic()
     processes, runs, printed, stopped = {}, {}, set(), threading.Event()
     # Files, since a stop can read at once all that a suite has written to one.
@@ -107,7 +125,7 @@ def run_suites():
 
     def run_suite(tests):
         processes[tests] = process = subprocess.Popen(
-            [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"], cwd=root, stdout=outputs[tests],
+            [python, "-B", "-m", "unittest", "discover", "-s", tests, "-v"], cwd=root, env=env, stdout=outputs[tests],
             stderr=subprocess.STDOUT)
         # A stop may have come while the suite started.
         if stopped.is_set():

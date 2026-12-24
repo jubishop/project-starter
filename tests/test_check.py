@@ -30,6 +30,15 @@ class SuiteTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertNotEqual(os.environ["FAIL_SUITE"], "{name}", "{name} failed")
 '''
+# A suite whose one test fails with the names of the Python that runs it and of the one its commands find on PATH.
+PYTHON_SUITE = '''import os, subprocess, unittest
+
+class PythonTests(unittest.TestCase):
+    def test_names_its_pythons(self):
+        command = subprocess.run(["python3", "-c", "import os; print(os.environ['PYTHON_NAME'])"], text=True,
+                                 stdout=subprocess.PIPE, check=True)
+        self.fail("suite: " + os.environ["PYTHON_NAME"] + ", commands: " + command.stdout)
+'''
 
 
 class CheckCommandLineTests(unittest.TestCase):
@@ -164,7 +173,7 @@ class CheckSuiteTests(unittest.TestCase):
         result = subprocess.run([str(self.repo / "bin/check")], cwd=self.repo, env=self.env, text=True,
                                 capture_output=True, timeout=3 * HANG_GUARD)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertTrue(result.stdout.startswith("Running tests, bundles/one/tests, bundles/two/tests at once.\n"),
+        self.assertTrue(result.stdout.startswith("Running tests, bundles/one/tests, bundles/two/tests at once with "),
                         result.stdout)
         for suite in ("tests", "bundles/one/tests", "bundles/two/tests"):
             self.assertEqual(result.stdout.count("\n" + suite + ":\n"), 1, result.stdout)
@@ -175,6 +184,45 @@ class CheckSuiteTests(unittest.TestCase):
         totals = re.findall(r"(?m)^Ran \d+ tests? in .*$", result.stdout)
         self.assertRegex(totals[-1], r"^Ran 3 tests in \d+\.\d{3}s across 3 suites\.$", result.stdout)
         self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
+
+    def test_on_a_mac_outside_github_the_suites_run_with_homebrews_python_when_it_is_installed(self):
+        suites = ("tests", "bundles/one/tests", "bundles/two/tests")
+        for suite in suites:
+            (self.repo / suite / "test_suite.py").write_text(PYTHON_SUITE)
+
+        def install(path, name):
+            path.parent.mkdir(parents=True)
+            path.write_text("#!/bin/sh\nPYTHON_NAME=" + name + " exec '" + sys.executable + "' \"$@\"\n")
+            path.chmod(0o755)
+
+        first, homebrew = self.repo.parent / "first/python3", self.repo.parent / "homebrew/bin/python3"
+        install(first, "first")
+        self.env["PATH"] = str(first.parent) + os.pathsep + self.env["PATH"]
+        check = self.repo / "bin/check"
+        check.write_text(check.read_text().replace('"/opt/homebrew/bin/python3"', repr(str(homebrew))))
+
+        def assert_suites_use(python, name):
+            result = subprocess.run([str(check)], cwd=self.repo, env=self.env, text=True, capture_output=True,
+                                    timeout=3 * HANG_GUARD)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.count("AssertionError: suite: " + name + ", commands: " + name + "\n"), 3,
+                             result.stdout)
+            self.assertTrue(result.stdout.startswith("Running " + ", ".join(suites) + " at once with " + str(python)
+                                                     + ".\n"), result.stdout)
+
+        # Every suite fails, so no check goes on to the real-QMD smoke check.
+        del self.env["GITHUB_ACTIONS"]
+        with self.subTest("not installed"):
+            assert_suites_use(sys.executable, "first")
+        # Homebrew links its command to the one in the formula's own folder.
+        install(self.repo.parent / "homebrew/Cellar/bin/python3", "homebrew")
+        homebrew.parent.mkdir()
+        homebrew.symlink_to("../Cellar/bin/python3")
+        with self.subTest("installed"):
+            assert_suites_use(*((homebrew, "homebrew") if sys.platform == "darwin" else (sys.executable, "first")))
+        self.env["GITHUB_ACTIONS"] = "true"
+        with self.subTest("on GitHub"):
+            assert_suites_use(sys.executable, "first")
 
     def test_a_whitespace_error_fails_the_check_before_the_suites_run(self):
         (self.repo / "docs/notes.txt").write_text("Ends in a space \n")
