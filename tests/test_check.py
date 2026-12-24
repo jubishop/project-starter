@@ -174,6 +174,16 @@ class CheckSuiteTests(unittest.TestCase):
         self.assertRegex(totals[-1], r"^Ran 3 tests in \d+\.\d{3}s across 3 suites\.$", result.stdout)
         self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
 
+    def test_a_whitespace_error_fails_the_check_before_the_suites_run(self):
+        (self.repo / "docs/notes.txt").write_text("Ends in a space \n")
+        subprocess.run(["git", "add", "docs/notes.txt"], cwd=self.repo, env=self.env, check=True)
+        result = subprocess.run([str(self.repo / "bin/check")], cwd=self.repo, env=self.env, text=True,
+                                capture_output=True, timeout=3 * HANG_GUARD)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("docs/notes.txt:1: trailing whitespace.\n", result.stdout)
+        self.assertNotIn("Running", result.stdout)
+        self.assertEqual(list(self.markers.iterdir()), [])
+
     def test_a_stop_that_only_the_check_gets_ends_its_suites(self):
         # The suites wait for a fourth, which never starts, for twice as long as a stopped check gets to end.
         self.env.update(SUITE_COUNT="4", SUITE_WAIT=str(2 * HANG_GUARD))

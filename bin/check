@@ -191,8 +191,8 @@ def main():
     workflows += sorted((root / "extras/github/.github/workflows").glob("*.yml"))
     workflows += sorted(root.glob("bundles/*/files/.github/workflows/*.yml"))
     subprocess.run(["actionlint", *map(str, workflows)], cwd=root, check=True)
-    run_suites()
     check_whitespace(root)
+    run_suites()
     # Only the Mac runs real QMD; hosted runners test the knowledge tools with fakes. See docs/qmd-maintenance.md.
     if os.environ.get("GITHUB_ACTIONS") != "true" and changed(KNOWLEDGE_TOOLS):
         print("The knowledge tools changed, so bin/smoke-qmd checks them with this machine's QMD.", flush=True)
