@@ -22,7 +22,8 @@ In the `ios-app` bundle:
   A stop now pauses the step's processes while it lists what they started, for
   a fraction of a second, then resumes them so they can clean up. They go on
   even when the stop fails partway. It also ends a command that a step's
-  cleanup leaves running
+  cleanup leaves running, but can miss one that the cleanup starts in a group
+  of its own right before it ends
   ([issue #211](https://github.com/jubishop/project-starter/issues/211)).
 
 An adopter that doesn't enable `ios-app` receives only the new version.
