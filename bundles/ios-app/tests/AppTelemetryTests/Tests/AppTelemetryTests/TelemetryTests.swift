@@ -575,6 +575,30 @@ struct TelemetryTests {
     #expect(users == [nil, ["id": "user-7f3a"]])
   }
 
+  // An app whose ID names the install can set it on those events, since the hook sees no user there.
+  @Test func theEventHookSeesNoUserOnAnEarlierRunsEventAndCanSetOne() async throws {
+    defer { capture.close() }
+    _ = start(
+      userID: "user-7f3a",
+      processEvent: { event in
+        event.tags = ["seen": event.user?.userId ?? "nobody"]
+        if event.user == nil { event.user = User(userId: "device-8b1c") }
+        return event
+      }
+    )
+
+    SentrySDK.capture(event: Self.earlierRunsEvent())
+    SentrySDK.capture(error: Failure())
+
+    let events = try await capture.items(ofType: "event", count: 2).map { try $0.json }
+    #expect(events.map { Self.tags($0)["seen"] } == ["nobody", "user-7f3a"])
+    #expect(
+      events.map { $0["user"] as? [String: String] } == [
+        ["id": "device-8b1c"], ["id": "user-7f3a"],
+      ]
+    )
+  }
+
   @Test func logsAndMetricsCarryAUserIDOnlyWhileTheAppSetsOne() async throws {
     defer { capture.close() }
     let telemetry = start(

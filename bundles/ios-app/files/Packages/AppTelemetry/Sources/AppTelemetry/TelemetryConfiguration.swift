@@ -82,7 +82,8 @@ public struct TelemetryHooks: Sendable {
   public var attachments: @Sendable () -> [Attachment]
   /// Changes or drops an event, as Sentry's beforeSend does: return nil to drop it. It runs after
   /// the hang policy and `CrashText.drop`, so it never sees text a crash goes without, and before
-  /// the privacy scrub, so the scrub sees what it adds.
+  /// the privacy scrub, so the scrub sees what it adds. An event that Sentry found no user for, such
+  /// as MetricKit's report of an earlier run, has none here, so this can set one.
   public var processEvent: @Sendable (Event) -> Event?
   /// Changes or drops each breadcrumb as it is added, as Sentry's beforeBreadcrumb does: return nil
   /// to drop it. It runs before the privacy scrub, and events and feedback carry what it returns, so

@@ -180,6 +180,9 @@ public final class Telemetry: Sendable {
     options.beforeSendWithHint = { event, hint in
       if configuration.hangReporting == .fatalOnly, isRecoveredHang(event) { return nil }
       if configuration.crashText == .drop { TelemetryPrivacy.dropCrashText(from: event, hint) }
+      // Sentry fills in its installation ID where it finds no user, before this. The app's hook would
+      // take it for a user of the app's.
+      if let id = event.user?.userId, installation.isID(id) { event.user = nil }
       guard let event = hooks.processEvent(event) else { return nil }
       if event.type != "transaction" {
         for attachment in hooks.attachments()

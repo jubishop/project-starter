@@ -84,8 +84,9 @@ existed. Each choice, and what it changes for each app:
   fill in its installation ID, a random one it keeps for the install, in logs,
   metrics, and MetricKit's reports of an earlier run. Those reports go without a
   user even once the app sets one, since Sentry doesn't know whose run it was, so
-  their issues count no users. An app whose ID names the install, as PodHaven's
-  does, can set that user on them in `processEvent`.
+  their issues count no users. `processEvent` sees no user on them either, so an
+  app whose ID names the install, as PodHaven's does, can set that user there on
+  an event that has none.
 - **Sessions.** Off, though Sentry's default is on, as both apps had it, so its
   release health, such as crash-free users, stays empty. A session says when a
   person opened the app, for how long, how that ended, how many errors it met,
