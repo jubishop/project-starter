@@ -18,7 +18,8 @@ leaves its file out, and shows as unavailable: a missing file never means zero.
 The summary digests each representative event, in capped lines, so its JSON seldom needs opening: its dist and commit
 tag; each exception's type, value, and mechanism; the exception's stack and the crashed or else the current thread's;
 the names of the contexts the app added; and its last 15 breadcrumbs, after up to 5 earlier requests that failed. A
-stack is numbered from the innermost frame, and shows the first 4 frames and then the app's own, up to 12. For what
+stack is numbered from the innermost frame, and shows the first 4 frames and then the app's own, up to 12. When the
+app sent the event itself, it starts after the Sentry SDK's own frames, which only captured the event. For what
 MetricKit reported, it names summarize_metrickit_diagnostic.py in the stack's place, since Sentry cuts those stacks
 short and marks frames without a name as the app's; when the event attaches no raw diagnostic, read the stack in its
 JSON.

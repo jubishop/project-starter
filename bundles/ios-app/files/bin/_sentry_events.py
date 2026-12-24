@@ -16,6 +16,9 @@ from _sentry import oneline  # noqa: E402
 EVENT_RETENTION = timedelta(days=30)
 STANDARD_CONTEXTS = {"app", "culture", "device", "os", "runtime", "trace"}
 METRICKIT = re.compile(r"mx_|MX")  # The mechanisms of what MetricKit reports, such as mx_hang_diagnostic.
+APP_HANG = "AppHang"  # The mechanism of the hangs that the SDK's own tracker reports.
+# A function of the Sentry SDK, such as -[SentryClientInternal captureEvent:] or closure #1 in SentrySDK.capture.
+SDK_FUNCTION = re.compile(r"(?:_*\d*[-+]\[|(?:@?[a-z0-9#]+ )+)?[Ss]entry")
 EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS, BREADCRUMBS, FAILED_REQUESTS = 3, 4, 12, 15, 15, 5
 FAILED_STATUS = re.compile(r"[4-9][0-9]{2}", re.ASCII)
 # The breadcrumb data to show first, since a long line is cut at its end.
@@ -79,13 +82,29 @@ def described(exception):
     return f"{oneline(exception.get('type') or 'unknown type', 100)}{value}  ({', '.join(parts)})"
 
 
-def stack(title, found):
-    """Return a stack's innermost frames, then the app's own up to a cap, each with its place in the whole stack."""
+def failed_by_itself(event):
+    """Whether the SDK caught a crash or a hang, rather than the app sending the event."""
+    mechanisms = [mapping(exception.get("mechanism")) for exception in entries(event, "exception")]
+    return (any(found.get("handled") is False or found.get("type") == APP_HANG for found in mechanisms)
+            or any(thread.get("crashed") for thread in entries(event, "threads")))
+
+
+def stack(title, found, skip_sdk):
+    """Return a stack's innermost frames, then the app's own up to a cap, each with its place in the whole stack.
+
+    With skip_sdk, it starts after the SDK's own frames. They share the app's binary, but Sentry doesn't count them as
+    the app's.
+    """
+    start = 0
+    while skip_sdk and start < len(found) and not found[start].get("inApp") and SDK_FUNCTION.match(
+            str(found[start].get("function"))):
+        start += 1
     own = [index for index, frame in enumerate(found) if frame.get("inApp")]
-    nearest = range(min(INNERMOST, len(found)))
+    nearest = range(start, min(start + INNERMOST, len(found)))
     outer = [index for index in own if index not in nearest]
     shown = outer[:FRAMES - len(nearest)]
-    lines = [f"{title}, innermost first, {counted(len(found), 'frame')}, {len(own)} in the app (*):"]
+    lines = [f"{title}, innermost first, {counted(len(found), 'frame')}, {len(own)} in the app (*)"
+             + (f", after {start} of the Sentry SDK's own:" if start else ":")]
     for index in [*nearest, *shown]:
         frame = found[index]
         binary = oneline(str(frame.get("package") or "(no binary)").rpartition("/")[2], 40)
@@ -104,15 +123,18 @@ def stacks(event):
     if any(METRICKIT.match(str(mapping(exception.get("mechanism")).get("type"))) for exception in exceptions):
         return ["Stack: summarize the raw MetricKit diagnostic the event attaches with "
                 "summarize_metrickit_diagnostic.py"]
+    # The app's own capture starts in the SDK, whose frames say nothing. A crash or hang there is at them.
+    skip_sdk = not failed_by_itself(event)
     raised = next((found for found in map(frames, reversed(exceptions)) if found), [])
-    lines = stack("Exception's stack", raised) if raised else []
+    lines = stack("Exception's stack", raised, skip_sdk) if raised else []
     threads = entries(event, "threads")
     for state in ("crashed", "current"):
         thread = next((thread for thread in threads if thread.get(state) and frames(thread)), None)
         if thread is not None:
             name = f" ({oneline(thread['name'], 60)})" if thread.get("name") else ""
             title = f"{state.capitalize()} thread {oneline(thread.get('id'), 20)}'s stack{name}"
-            lines += [f"{title}: the exception's"] if frames(thread) == raised else stack(title, frames(thread))
+            lines += ([f"{title}: the exception's"] if frames(thread) == raised
+                      else stack(title, frames(thread), skip_sdk))
             break
     return lines or ["Stack: none recorded"]
 

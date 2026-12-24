@@ -464,6 +464,13 @@ class HelperTests(AdopterTests):
     def helper(self, name, *args, code=0):
         return self.run_command(f".agents/scripts/sentry-cli/{name}", *args, code=code)
 
+    def digest(self, *events):
+        """Return the digests of these events that fetch_issue_bundle.py prints."""
+        self.write_sentry({"issues": {"1001": self.ISSUE}, "events": {"1001": events}})
+        out = Path(tempfile.mkdtemp(dir=self.work)) / "digest"
+        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(out), "--events", str(len(events))).stdout
+        return summary.partition("Representative events:\n")[2].partition("\nTag distribution")[0]
+
     def test_fetch_issue_bundle_leaves_probes_out_and_marks_unavailable_evidence(self):
         scope = "issue.id:1001 !has:diagnostic-run"
         self.write_sentry({
@@ -583,7 +590,7 @@ class HelperTests(AdopterTests):
                  frame("Store.save()", "App", True, 42),
                  *(frame(f"system{number}", "libdispatch") for number in range(5)), frame(None, "libswiftCore")]
         captured = [frame("start", "dyld"), frame("Uploader.send()", "App", True, 7), frame("capture", "App", True)]
-        self.write_sentry({"issues": {"1001": self.ISSUE}, "events": {"1001": [
+        shown = self.digest(
             event("crash", [
                 ("exception", [{"type": "EXC_BREAKPOINT", "value": "Index out of range",
                                 "mechanism": {"type": "mach", "handled": False,
@@ -604,10 +611,7 @@ class HelperTests(AdopterTests):
                                            "stacktrace": {"frames": [frame("misleading", "App", True)]}}]),
                            ("threads", [{"id": 0, "current": True,
                                          "stacktrace": {"frames": [frame("misleading", "App", True)]}}])]),
-            event("message", [("breadcrumbs", None)], title="A message without an exception")]}})
-        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "digest"), "--events",
-                              "4").stdout
-        shown = summary.partition("Representative events:\n")[2].partition("\nTag distribution")[0]
+            event("message", [("breadcrumbs", None)], title="A message without an exception"))
         self.assertEqual(shown, f"""\
   - crash  2026-12-14T00:00:00Z  EXC_BREAKPOINT: Index out of range  release=com.example.App@1.0+7
     Dist: 7  Commit: {SHA}
@@ -643,12 +647,38 @@ class HelperTests(AdopterTests):
     Breadcrumbs: none recorded
 """)
 
+    def test_an_event_the_app_captured_starts_its_stack_after_the_sentry_sdks_frames(self):
+        # The SDK is linked into the app, so its frames carry the app's binary too. Sentry lists the innermost last.
+        capture = [frame(name, "App") for name in (
+            "SentrySDK.capture", "closure #1 in SentrySDK.capture", "+[SentrySDKInternal captureEvent:]",
+            "__42-[SentryHubInternal captureEvent:]_block_invoke", "SentryDefaultThreadInspector.getCurrentThreads",
+            "-[SentryStacktraceBuilder buildStacktraceForCurrentThread]")]
+        app = [frame("main", "App", True, 9), frame("SentryMenu.show", "MenuKit"),
+               frame("SentryReporter.report", "App", True, 12)]
+
+        def shown(stack, state="current", **mechanism):
+            exception = {"type": "SyncError", "mechanism": mechanism or None}
+            digest = self.digest(event("e1", [("exception", [exception]), ("threads", [
+                {"id": 0, state: True, "stacktrace": {"frames": stack}}])]))
+            return digest.partition("stack, ")[2].partition("    Breadcrumbs")[0]
+
+        self.assertEqual(shown(app + capture), """\
+innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
+      #6*  App  SentryReporter.report  App.swift:12
+      #7  MenuKit  SentryMenu.show
+      #8*  App  main  App.swift:9
+""")
+        # A crash or hang in the SDK itself is at its frames, which stay.
+        for whole in (shown(app + capture, "crashed"), shown(app + capture, type="AppHang"),
+                      shown(app + capture, type="mach", handled=False)):
+            self.assertIn("2 in the app (*):\n      #0  App  -[SentryStacktraceBuilder build", whole)
+
     def test_an_events_digest_stays_short_whatever_the_event_holds(self):
         long = "x" * 5000
         meta = {f"{number}{long}": {"name": long} for number in range(50)}
         stacks = [{"frames": [frame(f"{side}{number}{long}", long, True, 1) for number in range(200)]}
                   for side in ("exception", "thread")]
-        self.write_sentry({"issues": {"1001": self.ISSUE}, "events": {"1001": [
+        shown = self.digest(
             event("e1", [("exception", [{"type": long, "value": long, "mechanism": {"type": long, "meta": meta},
                                          "stacktrace": stacks[0]}] * 20),
                          ("threads", [{"id": long, "name": long, "crashed": True, "stacktrace": stacks[1]}]),
@@ -656,9 +686,7 @@ class HelperTests(AdopterTests):
                              f"{key}{long}": long for key in range(20)}) for number in range(100)]
                           + [breadcrumb(100, "http", status_code="5" * 5000)])],
                   {"release": long, "git-commit-hash": long}, title=long, dist=long,
-                  contexts={f"{number}{long}": {} for number in range(50)})]}})
-        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.work / "long")).stdout
-        shown = summary.partition("Representative events:\n")[2].partition("\nTag distribution")[0]
+                  contexts={f"{number}{long}": {} for number in range(50)}))
         self.assertLess(len(shown), 15_000)
         self.assertIn("... 188 more in the app", shown)
         self.assertIn("    Exceptions: 17 more", shown)
