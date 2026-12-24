@@ -19,7 +19,7 @@ METRICKIT = re.compile(r"mx_|MX")  # The mechanisms of what MetricKit reports, s
 APP_HANG = "AppHang"  # The mechanism of the hangs that the SDK's own tracker reports.
 # A function of the Sentry SDK, such as -[SentryClientInternal captureEvent:] or closure #1 in SentrySDK.capture.
 SDK_FUNCTION = re.compile(r"(?:_*\d*[-+]\[|(?:@?[a-z0-9#]+ )+)?[Ss]entry")
-EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS = 3, 4, 12, 15
+EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS = 3, 4, 12, 5
 # An event's last breadcrumbs, or when they run past it, those up to it and after it; and failed requests from before.
 BREADCRUMBS, UP_TO, AFTER, FAILED_REQUESTS = 15, 10, 5, 5
 FAILED_STATUS = re.compile(r"[4-9][0-9]{2}", re.ASCII)
@@ -268,6 +268,21 @@ def breadcrumbs(event):
     return [title, *("  " + breadcrumb(crumb) for crumb in [*earlier, *last, *first])]
 
 
+def app_contexts(event):
+    """Return a line for each context the app added, with its string, number, and boolean values, and a nested value's
+    key alone."""
+    found = [(name, value) for name, value in mapping(event.get("contexts")).items() if name not in STANDARD_CONTEXTS]
+    lines = ["App contexts:"] if found else []
+    for name, value in found[:CONTEXTS]:
+        # Sentry adds the type.
+        values = [oneline(key, 40) + (f"={oneline(item, 100)}" if isinstance(item, (str, int, float)) else "")
+                  for key, item in mapping(value).items() if key != "type" and item is not None]
+        lines.append(f"  {oneline(name, 60)}" + (f": {oneline(', '.join(values), 600)}" if values else ""))
+    if len(found) > CONTEXTS:
+        lines.append(f"  ... {len(found) - CONTEXTS} more")
+    return lines
+
+
 def digest(event):
     """Return an error event's build, state, exceptions, stacks, app-specific contexts, and breadcrumbs, in capped
     lines."""
@@ -278,9 +293,4 @@ def digest(event):
     lines += ["Exception: " + described(exception) for exception in exceptions[-EXCEPTIONS:]]
     if len(exceptions) > EXCEPTIONS:
         lines.append(f"Exceptions: {len(exceptions) - EXCEPTIONS} more")
-    lines += stacks(event)
-    contexts = [name for name in mapping(event.get("contexts")) if name not in STANDARD_CONTEXTS]
-    if contexts:
-        more = f", and {len(contexts) - CONTEXTS} more" if len(contexts) > CONTEXTS else ""
-        lines.append("App contexts: " + ", ".join(oneline(name, 60) for name in contexts[:CONTEXTS]) + more)
-    return lines + breadcrumbs(event)
+    return lines + stacks(event) + app_contexts(event) + breadcrumbs(event)

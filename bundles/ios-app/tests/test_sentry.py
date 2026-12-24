@@ -628,7 +628,9 @@ class HelperTests(AdopterTests):
       #7  UIKitCore  UIApplicationMain
       #8*  App  main  App.swift:9
     Crashed thread 3's stack: the exception's
-    App contexts: sync_state, ]0;evil
+    App contexts:
+      sync_state: queue=4
+      ]0;evil
     Breadcrumbs: 2, no requests recorded
       2026-12-14T00:00:01  app.lifecycle  state=foreground
       2026-12-14T00:00:02  touch  warning  tapped [2J FORGED: a line
@@ -776,6 +778,17 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         self.assertEqual(title(breadcrumb(1, "touch"), fine), "2, 0 failed requests")
         self.assertEqual(title({**fine, "category": "sync", "type": "http"}), "1, 0 failed requests")
 
+    def test_the_digest_gives_the_values_of_the_contexts_the_app_added(self):
+        shown = self.digest(event("e1", contexts={
+            "failure": {"error": "TimeoutError", "event": "catalog request\nfailed", "folded": 2, "retried": False,
+                        "code": None, "request": {"path": "/secret"}, "attempts": [1, 2], "type": "default"},
+            "log": {"tail": "x" * 200, "lines": 3}, "trace": {"op": "ui.load"}, "empty": {"type": "default"}}))
+        self.assertEqual(shown.partition("    App contexts:\n")[2].partition("    Breadcrumbs")[0], f"""\
+      failure: error=TimeoutError, event=catalog request failed, folded=2, retried=False, request, attempts
+      log: tail={'x' * 97}..., lines=3
+      empty
+""")
+
     def test_an_events_digest_stays_short_whatever_the_event_holds(self):
         long = "x" * 5000
         meta = {f"{number}{long}": {"name": long} for number in range(50)}
@@ -789,9 +802,10 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                              f"{key}{long}": long for key in range(20)}) for number in range(100)]
                           + [breadcrumb(100, "http", status_code="5" * 5000)])],
                   {"release": long, "git-commit-hash": long}, title=long, dist=long, dateCreated="2026-12-14T00:01:40Z",
-                  contexts={f"{number}{long}": {} for number in range(50)}))
-        self.assertLess(len(shown), 15_000)
+                  contexts={f"{number}{long}": {f"{key}{long}": long for key in range(20)} for number in range(50)}))
+        self.assertLess(len(shown), 17_000)
         self.assertIn("... 188 more in the app", shown)
+        self.assertIn("      ... 45 more\n    Breadcrumbs: 101, ", shown)
         self.assertIn("    Exceptions: 17 more", shown)
 
     def test_fetch_feedback_bundle_digests_the_breadcrumbs_before_the_report(self):
