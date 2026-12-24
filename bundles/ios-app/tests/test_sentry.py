@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -944,6 +945,31 @@ Message:
         printed = self.helper("search_related_errors.py", "--bundle", str(bundle), "--out",
                               str(self.work / "wide.json")).stdout
         self.assertIn("Query: release:1.0 (release-wide, since the event has no user ID)\n", printed)
+
+    def test_a_search_near_feedback_gives_the_call_that_finds_metrickits_report(self):
+        # MetricKit's report of the freeze the person wrote about is dated the day before, without a user.
+        tags = {"release": "com.example.App@1.0+7", "environment": "production"}
+        scope, person = "release:com.example.App@1.0+7 environment:production", "(!has:user.id OR user.id:u-1)"
+        for number, (user, found, query) in enumerate((
+                ({"id": "u-1"}, tags, f"{scope} {person}"), (None, tags, scope),
+                # Without a release that a search can hold, the person's is all it can narrow to.
+                ({"id": "u-1"}, {"release": "1.0 (7)"}, person))):
+            with self.subTest(query=query):
+                bundle = self.work / f"bundle {number}"
+                bundle.mkdir()
+                (bundle / "events.json").write_text(json.dumps({"data": [event("f1", tags=found, user=user)]}))
+                self.write_sentry({"explore": [{
+                    "query": f"project:[app-ios,app-server] {query}",
+                    "period": "2026-12-12T00:00:00Z..2026-12-14T00:01:00Z",
+                    "rows": [{"timestamp": "2026-12-13T02:00:00Z", "project": "app-ios", "issue": "APP-IOS-4",
+                              "issue.id": 1004, "title": "MXHangDiagnostic"}]}]})
+                printed = self.helper("search_related_errors.py", "--bundle", str(bundle), "--out",
+                                      str(bundle / "related.json")).stdout
+                self.assertIn("Matched 0 event(s)\nThis can miss MetricKit's report of a hang or crash, ", printed)
+                call = shlex.split(re.search(r"freeze or a crash, also run:\n  (.+)\n", printed)[1])
+                wider = self.run_command(*call).stdout
+                self.assertIn("Matched 1 event(s)\n  2026-12-13T02:00:00Z  app-ios  APP-IOS-4 (1004)  MXHang", wider)
+                self.assertNotIn("This can miss", wider)
 
     def test_the_helpers_cut_every_value_an_app_sets(self):
         long, endpoint = "x" * 5000, f"organizations/{ORG}/issues/2002/"
