@@ -244,6 +244,17 @@ code, the hooks, feedback, the breadcrumb hook's changes in both events and
 feedback, which an app's own breadcrumb callback can't skip, and an initial
 scope and tracing set through the options hook.
 
+They also cover an app's report choice
+([issue #210](https://github.com/jubishop/project-starter/issues/210)). With
+reports on, an event, a trace, a log, a metric, a session, a count of dropped
+reports, and feedback all go, and with them off, only the feedback and its
+attachment. The same holds for what an earlier run left: errors and logs from
+while the device was offline, a report Sentry held back, a crash report, and
+feedback. Turning reports off ends an upload under way and keeps only the
+feedback that waits, and turning them on again keeps the user and environment
+the app last set and sends nothing dated before then. With the main protections
+taken out in turn, a test failed each time.
+
 Those tests build a crash's event by hand, so `test-swift` also makes real ones
 ([issue #201](https://github.com/jubishop/project-starter/issues/201)).
 `crash_text.py` builds `CrashText`, a small Release program on AppTelemetry, for
@@ -268,6 +279,14 @@ disk, it failed and named that. `test_crash_text.py` tests the search, the
 limits, and the second sending with a fake program, on hosted runners too. The
 check can't make MetricKit's own report of a crash, which iOS writes, so only
 the tests above cover that.
+
+The program then crashes under each report choice, since the tests can't let
+Sentry's crash handler run: with reports on, before a launch with them off,
+which must delete the crash and send only feedback; after they are turned off,
+which must leave no crash; and after they are turned on again, whose crash the
+next launch must send with the user and environment set before, and nothing else
+from then. Before a change cleared Sentry's scope, that crash carried a tag set
+before reports were turned off, since the crash handler keeps its own copy.
 
 In the sync suite, the real bundle syncs the package into a fixture adopter,
 its manifest and sources as production code, and removing the bundle

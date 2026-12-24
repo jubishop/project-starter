@@ -9,6 +9,10 @@ With .keep all of it must, or a crash that lost its text on the way would pass f
 Each crash also leaves what the package did before Project Starter 4.34.0: a hash of the device's ID in the crash, and
 an open session, which holds Sentry's ID for the install. The next launch may send neither, unless the app asks for
 sessions, as the program does with .keep, where the session must arrive.
+
+Then it crashes the program under each choice about its reports. AppTelemetryTests can't let Sentry's crash handler run,
+so only this shows that a crash with reports off leaves nothing to send, that a launch with them off deletes the crash
+of one with them on, and that the handler catches crashes again once they are turned back on.
 """
 import gzip
 from http.server import BaseHTTPRequestHandler
@@ -31,6 +35,9 @@ CRASHES = {
 SESSION = {"sid": "7D0B4B8C-3C0E-4E5B-9E0A-0C1D2E3F4A5B", "did": "1F2E3D4C-5B6A-4978-8695-A4B3C2D1E0F9", "init": True,
            "started": "2026-12-23T18:00:00.000Z", "status": "ok", "seq": 1, "errors": 0,
            "attrs": {"release": "com.example.crash-text@1.0+1"}}
+# What a crash carries of all the program sets before it turns its reports off and on again: the user, the environment,
+# and of the tags, only the one it starts with.
+KEPT = {"user": {"id": "user-7f3a"}, "environment": "testflight", "tags": {"git-commit-hash": "0000000"}}
 # Only a hang takes this long. A crash and its sending take under a second.
 HANG_SECONDS = 300
 # A build takes under a minute, but it may first wait in line for hours where a wrapper on PATH limits builds.
@@ -79,52 +86,94 @@ def build(package, cache):
     return cache / "DerivedData/Build/Products/Release" / package.name
 
 
-def crash_event(bodies):
-    """Return the event of the crash among what was sent, or None. Each line of an envelope is JSON, other than those of
-    an attachment."""
+def lines(bodies):
+    """Yield each object among the lines sent. Each line of an envelope is JSON, other than those of an attachment."""
     for line in b"\n".join(bodies).split(b"\n"):
         try:
             item = json.loads(line)
         except ValueError:
             continue
-        if isinstance(item, dict) and item.get("level") == "fatal" and "exception" in item:
-            return item
-    return None
+        if isinstance(item, dict):
+            yield item
+
+
+def crash_event(bodies):
+    """Return the event of the crash among what was sent, or None."""
+    return next((item for item in lines(bodies) if item.get("level") == "fatal" and "exception" in item), None)
+
+
+def feedback(bodies):
+    """Report whether feedback is among what was sent."""
+    return any(item.get("type") == "feedback" for item in lines(bodies))
+
+
+def crash_program(command, crash, texts):
+    """Crash the program, and raise an error unless that ended it."""
+    try:
+        crashed = subprocess.run([*command, crash, *texts], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                 errors="replace", timeout=HANG_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("The " + crash + " crash left the program running.") from None
+    # The program has its crash's signal end it with 128 and the signal's number, but the signal itself will do.
+    if 0 <= crashed.returncode <= 128:
+        raise RuntimeError("The " + crash + " crash didn't end the program, which exited with "
+                           + str(crashed.returncode) + ". " + crashed.stderr.strip())
+
+
+def launch(command, server, arrived):
+    """Start the program again as the next launch, let it send everything, and return its exit status. The server's
+    bodies pass to arrived, which reports whether what this launch must send is among them."""
+    server.bodies = []
+    began = time.monotonic()
+    with subprocess.Popen([*command, "send"], stdin=subprocess.PIPE) as sender:
+        try:
+            # Once that is here, a closed standard input has the program send whatever is left and exit. The SDK keeps
+            # what a failed request carried, as one can fail on a busy Mac, and sends it again only then, so half the
+            # time is left for that.
+            while sender.poll() is None and (waited := time.monotonic() - began) < HANG_SECONDS:
+                server.handle_request()
+                if not sender.stdin.closed and (waited > HANG_SECONDS / 2 or arrived(server.bodies)):
+                    sender.stdin.close()
+        finally:
+            sender.kill()
+    return sender.returncode
 
 
 def crash_and_send(program, server, crash_text, crash, texts):
     """Crash the program, start it again as the next launch, and return the crash's event and all that was sent."""
-    server.bodies = []
     with tempfile.TemporaryDirectory(prefix="crash-text ") as folder:
         command = [str(program), crash_text, server.dsn, folder]
-        try:
-            crashed = subprocess.run([*command, crash, *texts], stdin=subprocess.DEVNULL, capture_output=True,
-                                     text=True, errors="replace", timeout=HANG_SECONDS)
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("The " + crash + " crash left the program running.") from None
-        # The program has its crash's signal end it with 128 and the signal's number, but the signal itself will do.
-        if 0 <= crashed.returncode <= 128:
-            raise RuntimeError("The " + crash + " crash didn't end the program, which exited with "
-                               + str(crashed.returncode) + ". " + crashed.stderr.strip())
+        crash_program(command, crash, texts)
         for project in Path(folder).glob("io.sentry/*/"):
             (project / "session.current").write_text(json.dumps(SESSION))
-        began = time.monotonic()
-        with subprocess.Popen([*command, "send"], stdin=subprocess.PIPE) as sender:
-            try:
-                # Once the crash is here, a closed standard input has the program send whatever is left and exit. The SDK
-                # keeps a crash whose request failed, as one can on a busy Mac, and sends it again only then, so half the
-                # time is left for that.
-                while sender.poll() is None and (waited := time.monotonic() - began) < HANG_SECONDS:
-                    server.handle_request()
-                    if not sender.stdin.closed and (waited > HANG_SECONDS / 2 or crash_event(server.bodies)):
-                        sender.stdin.close()
-            finally:
-                sender.kill()
+        status = launch(command, server, crash_event)
     event = crash_event(server.bodies)
-    if event is None or sender.returncode:
+    if event is None or status:
         raise RuntimeError("The program's next launch sent " + ("the " if event else "no ") + crash
-                           + " crash and exited with " + str(sender.returncode) + ".")
+                           + " crash and exited with " + str(status) + ".")
     return event, b"\n".join(server.bodies)
+
+
+def crash_with_choice(program, server, choice, next_choice, sends_crash):
+    """Crash the program under one choice about its reports and start it again under another. Return whether the crash
+    left a report, whether the next launch did, and the crash's event if that launch sent it."""
+    def arrived(bodies):
+        return feedback(bodies) and (crash_event(bodies) or not sends_crash)
+
+    with tempfile.TemporaryDirectory(prefix="crash-text ") as folder:
+        def reports():
+            # Where the SDK keeps a crash until it is sent.
+            return any(Path(folder).glob("SentryCrash/*/Reports/*"))
+
+        # Most Swift crashes end this way, in the handler of Mach exceptions, which each start installs anew.
+        crash_program([str(program), choice, server.dsn, folder], "fatal-error", ["A message"])
+        left = reports()
+        status = launch([str(program), next_choice, server.dsn, folder], server, arrived)
+        if status or not feedback(server.bodies):
+            raise RuntimeError("With reports " + next_choice + ", the program sent "
+                               + ("its" if feedback(server.bodies) else "no") + " feedback and exited with "
+                               + str(status) + ".")
+        return left, reports(), crash_event(server.bodies)
 
 
 def found(text, sent):
@@ -174,6 +223,31 @@ def check(program):
           + ", ".join(CRASHES) + ".")
 
 
+def check_choices(program):
+    """Crash the program under each choice about its reports, and raise an error that names each it didn't heed."""
+    wrong = []
+    with Server() as server:
+        left, still_left, event = crash_with_choice(program, server, "on", "off", sends_crash=False)
+        off_left, _, off_event = crash_with_choice(program, server, "turned-off", "on", sends_crash=False)
+        _, _, on_event = crash_with_choice(program, server, "turned-on", "on", sends_crash=True)
+    if not left:
+        wrong.append("With reports on, a crash left no report where this looks for one, so nothing shows that one with "
+                     "them off leaves none.")
+    if still_left or event:
+        wrong.append("A launch with reports off " + ("sent" if event else "kept") + " the crash of one with them on.")
+    if off_left or off_event:
+        wrong.append("After reports were turned off, a crash was " + ("sent." if off_event else "kept."))
+    if on_event is None:
+        wrong.append("After reports were turned on again, a crash was never sent.")
+    elif (kept := {name: on_event.get(name) for name in KEPT}) != KEPT:
+        wrong.append("After reports were turned on again, a crash was sent with " + json.dumps(kept) + ".")
+    if wrong:
+        raise RuntimeError("\n".join(wrong))
+    print("Real crashes were kept and sent with reports on, and neither with them off.")
+
+
 def run(package, cache):
     """Build the package's program and check what its crashes send."""
-    check(build(package, cache))
+    program = build(package, cache)
+    check(program)
+    check_choices(program)

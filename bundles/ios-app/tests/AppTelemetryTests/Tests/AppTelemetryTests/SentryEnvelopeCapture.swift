@@ -23,8 +23,11 @@ final class SentryEnvelopeCapture: Sendable {
 
   struct Timeout: Error {}
 
+  // How requests fare: each gets an answer, fails as with no connection, or gets none.
+  enum Network: Sendable { case online, offline, stalled }
+
   private let host = "\(UUID().uuidString.lowercased()).invalid"
-  private let cache = FileManager.default.temporaryDirectory
+  let cache = FileManager.default.temporaryDirectory
     .appending(path: "app-telemetry-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
 
   init() {
@@ -32,6 +35,15 @@ final class SentryEnvelopeCapture: Sendable {
   }
 
   var dsn: String { "https://public@\(host)/1" }
+
+  func setNetwork(_ network: Network) {
+    CapturingURLProtocol.inboxes.withLock { $0[host]?.network = network }
+  }
+
+  // How many requests got no answer.
+  var stalled: Int {
+    CapturingURLProtocol.inboxes.withLock { $0[host]?.stalled ?? 0 }
+  }
 
   // Telemetry's configureOptions hook: sends to this capture and keeps the SDK's files apart.
   func configure(_ options: Options) {
@@ -95,13 +107,28 @@ final class SentryEnvelopeCapture: Sendable {
         "errors": 1, "attrs": ["release": "com.example.App@1.1+1"],
       ],
     ]
-    let projects = try FileManager.default.contentsOfDirectory(
-      at: cache.appending(path: "io.sentry"),
-      includingPropertiesForKeys: nil
-    )
-    for project in projects where project.hasDirectoryPath {
-      try JSONSerialization.data(withJSONObject: report)
-        .write(to: project.appending(path: "held-fatal-report.json"))
+    try JSONSerialization.data(withJSONObject: report)
+      .write(to: project.appending(path: "held-fatal-report.json"))
+  }
+
+  // Where Sentry keeps this DSN's files.
+  var project: URL {
+    get throws {
+      let projects = try FileManager.default.contentsOfDirectory(
+        at: cache.appending(path: "io.sentry"),
+        includingPropertiesForKeys: nil
+      )
+      return try #require(projects.first { $0.hasDirectoryPath })
+    }
+  }
+
+  // The envelopes that wait on the device.
+  var waiting: [URL] {
+    get throws {
+      try FileManager.default.contentsOfDirectory(
+        at: project.appending(path: "envelopes"),
+        includingPropertiesForKeys: nil
+      )
     }
   }
 
@@ -151,16 +178,23 @@ final class SentryEnvelopeCapture: Sendable {
   }
 }
 
-// Answers every request with an empty success and keeps its body, by host.
+// Answers every request with an empty success and keeps its body, by host, unless the host's network
+// is down.
 private final class CapturingURLProtocol: URLProtocol {
-  private static let inboxes = Mutex<[String: [Data]]>([:])
+  struct Inbox {
+    var bodies: [Data] = []
+    var network = SentryEnvelopeCapture.Network.online
+    var stalled = 0
+  }
+
+  static let inboxes = Mutex<[String: Inbox]>([:])
 
   static func listen(for host: String) {
-    inboxes.withLock { $0[host] = [] }
+    inboxes.withLock { $0[host] = Inbox() }
   }
 
   static func bodies(for host: String) -> [Data] {
-    inboxes.withLock { $0[host] ?? [] }
+    inboxes.withLock { $0[host]?.bodies ?? [] }
   }
 
   static func forget(_ host: String) {
@@ -182,7 +216,19 @@ private final class CapturingURLProtocol: URLProtocol {
     if let stream = request.httpBodyStream {
       body = Self.read(stream)
     }
-    Self.inboxes.withLock { $0[host]?.append(body) }
+    let network = Self.inboxes.withLock { inboxes in
+      let network = inboxes[host]?.network ?? .offline
+      switch network {
+      case .online: inboxes[host]?.bodies.append(body)
+      case .offline: break
+      case .stalled: inboxes[host]?.stalled += 1
+      }
+      return network
+    }
+    if network == .offline {
+      client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+    guard network == .online else { return }
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
     client?.urlProtocol(self, didLoad: Data("{}".utf8))
     client?.urlProtocolDidFinishLoading(self)

@@ -47,6 +47,9 @@ that writes them imports `Sentry` too.
 - `setUser(id:)` sets the opaque ID events carry, or with `nil`, none.
 - `setEnvironment(_:)` renames the environment once the app learns it, such
   as a TestFlight install.
+- `setReportChoice(_:)` turns the reports the app sends by itself off or on
+  again, when someone changes the [report choice](#decisions) that the app
+  passes at start.
 - `sendFeedback(_:name:email:attachments:)` sends a person's report as Sentry
   user feedback, or returns `.unavailable` from a build that doesn't report.
 - `TelemetryHooks` adds the app's attachments to every event, changes or drops
@@ -147,6 +150,29 @@ existed. Each choice, and what it changes for each app:
   scrub, and so do breadcrumbs: Sentry records each screen's title and each
   tapped button's label, which can show what people typed. The three apps that
   drop crash text strip both in `processBreadcrumb`.
+- **Report choice.** An app can let people turn off what it sends by itself,
+  while the feedback they send still goes, as Pantry Dates does. It stores their
+  `ReportChoice`, passes it as `reportChoice` at each launch, and calls
+  `setReportChoice(_:)` when they change it. The setting, its words, and the
+  privacy text stay the app's. For an app that passes none, nothing changes.
+  - **Off,** Sentry gathers nothing by itself, and feedback goes without
+    breadcrumbs. Telemetry checks each upload and drops one without feedback,
+    such as what the app captures, or a kind that a later SDK adds.
+  - **A change** holds at once: uploads under way end, and what waits to be sent
+    is deleted, other than feedback and its attachments. A launch with reports
+    off deletes what earlier runs left, such as a crash. If a file can't be
+    deleted, nothing goes until the next launch or change.
+  - **On again,** `.on(since:)` holds when that was. iOS can hand over its report
+    of an earlier run days later, so nothing dated before then goes. MetricKit's
+    metrics carry the middle of the period they cover.
+
+  A change restarts Sentry, so `configureOptions` and its `initialScope` run
+  again. The user and environment stay as the app last set them, but the app
+  must set again whatever else it did through `SentrySDK` since launch, such as
+  a tag or paused hang tracking, and read `SentrySDK.logger` for each log rather
+  than keep it. A profile under way ends within a minute, so its end still goes
+  when reports are turned on again sooner, and after a launch with reports off,
+  none starts until the next one.
 - **No captured screens.** Screenshots, view hierarchies, and session replay
   stay off, whatever `configureOptions` sets: they show what a person sees.
 - **Failed requests.** Sentry's failed-request events stay off, as in both

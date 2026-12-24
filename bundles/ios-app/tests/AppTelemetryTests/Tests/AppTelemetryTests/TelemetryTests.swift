@@ -25,13 +25,14 @@ struct TelemetryTests {
   private static let build =
     Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "34"
 
-  private let capture = SentryEnvelopeCapture()
+  let capture = SentryEnvelopeCapture()
 
-  private func start(
+  func start(
     _ environment: TelemetryEnvironment = .release("production"),
     crashText: CrashText = .drop,
     userID: String? = nil,
     hangReporting: HangReporting = .fatalOnly,
+    reportChoice: ReportChoice? = nil,
     attachments: @escaping @Sendable () -> [Sentry.Attachment] = { [] },
     processEvent: @escaping @Sendable (Event) -> Event? = { $0 },
     processBreadcrumb: @escaping @Sendable (Breadcrumb) -> Breadcrumb? = { $0 },
@@ -48,7 +49,8 @@ struct TelemetryTests {
         environment: environment,
         crashText: crashText,
         userID: userID,
-        hangReporting: hangReporting
+        hangReporting: hangReporting,
+        reportChoice: reportChoice
       ),
       hooks: TelemetryHooks(
         attachments: attachments,
@@ -73,7 +75,7 @@ struct TelemetryTests {
 
   // A crash as Sentry's crash handler reports it on the next launch, with "Milk" everywhere its text
   // can hold what someone typed. A short Swift string sits in the registers themselves.
-  private static func crashEvent(_ mechanism: String, type: String) -> Event {
+  static func crashEvent(_ mechanism: String, type: String) -> Event {
     let exception = Exception(value: "Milk > Oat Milk is on screen", type: type)
     exception.mechanism = Mechanism(type: mechanism)
     exception.mechanism?.desc = "Milk"
@@ -157,7 +159,7 @@ struct TelemetryTests {
 
   // One of MetricKit's events of a run before this one, such as a hang iOS reports a day later. Sentry
   // marks it so, with no public way to, and sends it without the scope.
-  private static func earlierRunsEvent() -> Event {
+  static func earlierRunsEvent() -> Event {
     let event = Event(level: .warning)
     event.setValue(true, forKey: "isFromPreviousProcess")
     event.context = ["app": ["device_app_hash": "0123abc", "app_version": "1.1"]]
@@ -166,13 +168,13 @@ struct TelemetryTests {
 
   // Tells Sentry that a person opened the app and then that iOS ended it, which is one session. It
   // sends that session before the second call returns.
-  private static func openAndEndTheApp() {
+  static func openAndEndTheApp() {
     NotificationCenter.default.post(name: Application.didBecomeActiveNotification, object: nil)
     NotificationCenter.default.post(name: Application.willTerminateNotification, object: nil)
   }
 
   // The user.id attribute of each log or metric sent, by the log's text or the metric's name.
-  private static func userIDs(_ items: [SentryEnvelopeCapture.Item], by name: String) throws
+  static func userIDs(_ items: [SentryEnvelopeCapture.Item], by name: String) throws
     -> [String: String?]
   {
     let entries = try items.flatMap { try $0.json["items"] as? [[String: Any]] ?? [] }
@@ -184,14 +186,15 @@ struct TelemetryTests {
     )
   }
 
-  private static func tags(_ json: [String: Any]) -> [String: String] {
+  static func tags(_ json: [String: Any]) -> [String: String] {
     json["tags"] as? [String: String] ?? [:]
   }
 
   @Test func developmentBuildsLeaveSentryStoppedAndSendNothing() throws {
     defer { capture.close() }
-    let telemetry = start(.development, userID: "user-7f3a")
+    let telemetry = start(.development, userID: "user-7f3a", reportChoice: .off)
 
+    telemetry.setReportChoice(.on(since: Date()))
     telemetry.setUser(id: "user-8b1c")
     telemetry.setEnvironment("testflight")
     SentrySDK.capture(error: Failure())
@@ -997,5 +1000,5 @@ struct TelemetryTests {
 
 extension Collection {
   // The only element, or nil when there are none or several.
-  fileprivate var only: Element? { count == 1 ? first : nil }
+  var only: Element? { count == 1 ? first : nil }
 }

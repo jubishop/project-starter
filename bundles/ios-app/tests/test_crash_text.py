@@ -5,6 +5,10 @@ With .keep it sends the crash's texts and the session its last run left, and wit
 a form to send the first text in or FAKE_SESSIONS has it send the session. FAKE_HASH has it send the device's hash.
 FAKE_HANG names the launch that hangs, and with FAKE_LOST_REQUEST the crash goes only once standard input closes, as the
 SDK sends one whose first request failed.
+
+With a report choice, it leaves its crash as a report unless reports were turned off, a launch with them off deletes
+that, and one with them on sends it, with the user and environment of a program that turned them on again. FAKE_CHOICE
+names one of these that goes wrong, in a launch that ends by itself once it has sent what it has.
 """
 
 from pathlib import Path
@@ -24,6 +28,38 @@ if os.environ.get("FAKE_HANG") == ("send" if crash == "send" else "crash"):
     time.sleep(''' + str(HANG_GUARD) + r''')
 left = os.path.join(folder, "crash.json")
 project = os.path.join(folder, "io.sentry", "1")
+fault = os.environ.get("FAKE_CHOICE")
+report = os.path.join(folder, "SentryCrash", "CrashText", "Reports", "1.json")
+
+def send(lines):
+    body = gzip.compress("\n".join(map(json.dumps, lines)).encode())
+    request = urllib.request.Request(dsn.replace("public@", ""), body, {"Content-Encoding": "gzip"})
+    urllib.request.urlopen(request).read()
+
+if setting not in ("keep", "drop"):
+    if crash != "send":
+        event = {"level": "fatal", "exception": {}}
+        if setting == "turned-on" and fault != "loses the user":
+            event |= {"user": {"id": "user-7f3a"}, "environment": "testflight", "tags": {"git-commit-hash": "0000000"}}
+        catches = {"on": fault != "catches none", "turned-off": fault == "catches while off",
+                   "turned-on": fault != "stays off"}[setting]
+        if catches:
+            os.makedirs(os.path.dirname(report))
+            with open(report, "w") as stream:
+                json.dump(event, stream)
+        os._exit(134)
+    if fault != "sends nothing":
+        send([{"type": "feedback"}])
+    if os.path.exists(report):
+        with open(report) as stream:
+            event = json.load(stream)
+        if setting == "on" or fault == "sends while off":
+            send([event])
+        if fault != "keeps while off":
+            os.remove(report)
+    if not fault:
+        sys.stdin.read()
+    sys.exit()
 if crash != "send":
     with open(left, "w") as stream:
         json.dump(texts, stream)
@@ -51,9 +87,7 @@ if "FAKE_HASH" in os.environ:
 if "FAKE_LOST_REQUEST" in os.environ:
     sys.stdin.read()
 if "FAKE_SILENCE" not in os.environ:
-    body = gzip.compress("\n".join(map(json.dumps, lines)).encode())
-    request = urllib.request.Request(dsn.replace("public@", ""), body, {"Content-Encoding": "gzip"})
-    urllib.request.urlopen(request).read()
+    send(lines)
     sys.stdin.read()
 '''
 
@@ -64,17 +98,18 @@ class CrashTextTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.program = write_tool(Path(temporary.name), "CrashText", PROGRAM)
 
-    def check(self, **env):
+    def check(self, check=crash_text.check, **env):
         """Check the fake program, and return the error, or None once it passes."""
         with mock.patch.dict("os.environ", env), mock.patch("builtins.print"):
             try:
-                crash_text.check(self.program)
+                check(self.program)
             except RuntimeError as error:
                 return str(error)
         return None
 
     def test_passes_when_only_keep_sends_the_text(self):
         self.assertIsNone(self.check())
+        self.assertIsNone(self.check(crash_text.check_choices))
 
     def test_fails_when_drop_sends_the_text_in_any_form(self):
         crashes = {"registers": crash_text.CRASHES["registers"]}
@@ -102,6 +137,20 @@ class CrashTextTests(unittest.TestCase):
                     ("FAKE_SILENCE", "1", "The program's next launch sent no exception crash and exited with 0.")):
                 with self.subTest(fault):
                     self.assertIn(message, self.check(**{fault: value}) or "")
+
+    def test_fails_when_a_report_choice_goes_unheeded(self):
+        for fault, message in (
+                ("catches none", "With reports on, a crash left no report where this looks for one, so nothing shows "
+                                 "that one with them off leaves none."),
+                ("sends while off", "A launch with reports off sent the crash of one with them on."),
+                ("keeps while off", "A launch with reports off kept the crash of one with them on."),
+                ("catches while off", "After reports were turned off, a crash was sent."),
+                ("stays off", "After reports were turned on again, a crash was never sent."),
+                ("loses the user", "After reports were turned on again, a crash was sent with "
+                                   '{"user": null, "environment": null, "tags": null}.'),
+                ("sends nothing", "With reports off, the program sent no feedback and exited with 0.")):
+            with self.subTest(fault):
+                self.assertEqual(self.check(crash_text.check_choices, FAKE_CHOICE=fault), message)
 
     def send(self, waited, **env):
         """Crash the fake program, send the crash from a launch that has seemed to run for this many seconds, and return
