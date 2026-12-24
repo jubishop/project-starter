@@ -753,6 +753,9 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                                "MXCrashDiagnostic"),
                          "From a later launch:  App: launched 1933 s after the event, background, inactive  " + cool)
         self.assertEqual(shown(app, device, "mx_hang_diagnostic"), "From when the report was made:  " + normal)
+        # From an earlier run, the SDK keeps only the Low Power Mode, which MetricKit recorded with the failure.
+        self.assertEqual(shown({"app_version": "1.0"}, {"low_power_mode": True}, "mx_hang_diagnostic"),
+                         "Device: Low Power Mode on")
         # Sentry leaves out what it doesn't have, and a server's event has neither context.
         self.assertEqual(shown({"app_start_time": None}, {"low_power_mode": True}), "Device: Low Power Mode on")
         self.assertEqual(shown({"is_active": True}, None), "App: active")

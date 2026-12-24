@@ -1580,15 +1580,18 @@ gives the setup; these choices shaped it:
   crashes held only those of a launch half an hour later. The digest compares
   the app's launch time with the event's to tell
   ([issue #222](https://github.com/jubishop/project-starter/issues/222),
-  [issue #228](https://github.com/jubishop/project-starter/issues/228)). It
-  gives no foreground state for an `AppHang` event, since sentry-cocoa 9 marks
-  each as active in the foreground without looking, and two real hangs of an
-  app launched in the background read as if it had been open. Nor does it call
-  one without an `app.lifecycle` breadcrumb a background launch, since a hang
-  before the app becomes active, or after the app restarts Sentry, has none
-  either. It dates the free memory of a crash or a fatal hang to Sentry's
-  start: sentry-cocoa measures it again only for events the running process
-  captures, always with the thermal state, whose absence tells.
+  [issue #228](https://github.com/jubishop/project-starter/issues/228)). An
+  event without a launch time gets no such label: since 9.35.0, sentry-cocoa
+  gives one from an earlier run only the Low Power Mode that MetricKit recorded
+  with the failure. The digest gives no foreground state for an `AppHang`
+  event, since sentry-cocoa 9 marks each as active in the foreground without
+  looking, and two real hangs of an app launched in the background read as if
+  it had been open. Nor does it call one without an `app.lifecycle` breadcrumb
+  a background launch, since a hang before the app becomes active, or after the
+  app restarts Sentry, has none either. It dates the free memory of a crash or
+  a fatal hang to Sentry's start: sentry-cocoa measures it again only for
+  events the running process captures, always with the thermal state, whose
+  absence tells.
 - A stack the app captured itself starts after the Sentry SDK's frames, which
   carry the app's binary, so the digest tells them by function name
   ([issue #229](https://github.com/jubishop/project-starter/issues/229)). A

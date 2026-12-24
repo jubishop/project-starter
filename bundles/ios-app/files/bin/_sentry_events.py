@@ -159,7 +159,9 @@ def state_line(event):
     parts = [f"{name}: {', '.join(values)}" for name, values in (("App", of_app), ("Device", of_device)) if values]
     if parts and after(event, launch_time(event)):
         parts.insert(0, "From a later launch:")
-    elif parts and from_metrickit(event):
+    elif parts and launched and from_metrickit(event):
+        # Of an earlier run, the SDK gives no launch time, only the Low Power Mode that MetricKit recorded with the
+        # failure.
         parts.insert(0, "From when the report was made:")
     return ["  ".join(parts)] if parts else []
 

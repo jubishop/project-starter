@@ -23,7 +23,8 @@ The state is when the app launched, whether it was in the foreground and active,
 Power Mode, and free memory, less what Sentry doesn't have. For a crash or a fatal hang, Sentry has only the free memory
 from when it started, and the summary says so. The Sentry SDK's hang tracker, with the mechanism AppHang, marks every
 app as active in the foreground, so its events give what their app.lifecycle breadcrumbs tell instead. What MetricKit
-reported has the state from when the report was made, or from a later launch, and the summary says which.
+reported can have the state from when the report was made, or from a later launch, and the summary says which. Otherwise
+it has only the Low Power Mode, from the failure itself.
 
 A stack is numbered from the innermost frame, and shows up to 12: the first 4, then the app's own, then the next
 innermost. When the app sent the event itself, it starts after the Sentry SDK's own frames, which only captured the
