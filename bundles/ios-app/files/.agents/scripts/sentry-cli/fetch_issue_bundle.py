@@ -30,9 +30,9 @@ it has only the Low Power Mode, from the failure itself.
 
 A stack is numbered from the innermost frame, and shows up to 12: the first 4, then the app's own, then the next
 innermost. When the app sent the event itself, it starts after the Sentry SDK's own frames, which only captured the
-event. For what MetricKit reported, it names summarize_metrickit_diagnostic.py in the stack's place, since Sentry cuts
-those stacks short and marks frames without a name as the app's; when the event attaches no raw diagnostic, read the
-stack in its JSON.
+event. For what MetricKit reported, it gives a summarize_metrickit_diagnostic.py call in the stack's place, since Sentry
+cuts those stacks short and marks frames without a name as the app's; when the event attaches no raw diagnostic, read
+the stack in its JSON.
 
 Each context the app added has a line of its string, number, and boolean values, and of a nested value only the key.
 
@@ -152,8 +152,9 @@ def main():
             isinstance(event, dict) and EVENT_ID.fullmatch(str(event.get("id") or "")) for event in events):
         raise Failure("Sentry returned unexpected events")
     write(out / "events.json", response)
+    saved = {event["id"]: out / f"event_{event['id']}.json" for event in events}
     for event in events:
-        write(out / f"event_{event['id']}.json", event)
+        write(saved[event["id"]], event)
     if not events:
         left_out = (probes or {}).get("events")
         # The counts ignore --event-query, so they tell a search that matched nothing from an issue with no events left.
@@ -200,7 +201,7 @@ def main():
               f"{oneline(top.get('type') or event.get('title') or '', 160)}"
               + (f": {oneline(top['value'], 80)}" if top.get("value") else "")
               + (f"  release={oneline(release, 100)}" if release else ""))
-        print("\n".join("    " + line for line in digest(event)))
+        print("\n".join("    " + line for line in digest(event, saved[event["id"]])))
     print()
     print("Tag distribution (" + ("events, probes included" if args.include_probes else "field events") + "):")
     for key, values in distributions.items():

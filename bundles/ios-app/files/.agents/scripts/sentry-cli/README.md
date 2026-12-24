@@ -95,7 +95,7 @@ Each command's and helper's `--help` gives its contract.
 | `fetch_feedback_bundle.py` | A feedback item, its event, activity, notes, and every attachment |
 | `download_event_attachments.py` | An event's attachment list, and the attachments named |
 | `search_related_errors.py` | Error events across the projects in a window, or near a feedback submission |
-| `summarize_metrickit_diagnostic.py` | The raw MetricKit diagnostic a MetricKit event attaches, and the app's dSYM for it in the app's project, which the release commands upload |
+| `summarize_metrickit_diagnostic.py` | The raw MetricKit diagnostic a MetricKit event attaches, the app's dSYM for it in the app's project, which the release commands upload, and the event's JSON, whose stacks name system frames |
 | `close_sentry_issue.py` | The closeout, the one helper that changes Sentry: it resolves or archives an item and reads it back |
 
 Each helper that saves evidence writes it to a fresh path the caller names.

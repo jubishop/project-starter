@@ -469,8 +469,9 @@ class HelperTests(AdopterTests):
     def digest(self, *events):
         """Return the digests of these events that fetch_issue_bundle.py prints."""
         self.write_sentry({"issues": {"1001": self.ISSUE}, "events": {"1001": events}})
-        out = Path(tempfile.mkdtemp(dir=self.work)) / "digest"
-        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(out), "--events", str(len(events))).stdout
+        self.digested = Path(tempfile.mkdtemp(dir=self.work)) / "digest"
+        summary = self.helper("fetch_issue_bundle.py", "1001", "--out", str(self.digested), "--events",
+                              str(len(events))).stdout
         return summary.partition("Representative events:\n")[2].partition("\nTag distribution")[0]
 
     def test_fetch_issue_bundle_leaves_probes_out_and_marks_unavailable_evidence(self):
@@ -664,7 +665,8 @@ class HelperTests(AdopterTests):
   - hang  2026-12-14T00:00:00Z  MXHangDiagnostic: hung
     Dist: unknown  Commit: unknown
     Exception: MXHangDiagnostic: hung  (mechanism mx_hang_diagnostic, handled)
-    Stack: summarize the raw MetricKit diagnostic the event attaches with summarize_metrickit_diagnostic.py
+    Stack: download the raw MetricKit diagnostic the event attaches, then run summarize_metrickit_diagnostic.py \
+--event-json '{self.digested}/event_hang.json' FILE
     Breadcrumbs: none recorded
   - message  2026-12-14T00:00:00Z  A message without an exception
     Dist: unknown  Commit: unknown

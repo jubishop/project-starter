@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shlex
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -35,15 +36,17 @@ class SkillTests(AdopterTests):
     def test_each_helper_takes_the_calls_the_skills_give(self):
         named = set()
         for skill in ("analyze-sentry-issue", "analyze-sentry-feedback"):
-            for number, (helper, arguments, added) in enumerate(self.calls_given(skill)):
+            for helper, arguments, added in self.calls_given(skill):
                 named.add(helper)
                 for option in added or [""]:
                     call = f"{arguments} {option}".strip()
                     with self.subTest(skill=skill, helper=helper, call=call):
-                        directory = self.work / f"{skill}-{number}-{added.index(option) if option else 0}"
+                        directory = Path(tempfile.mkdtemp(dir=self.work))
                         files = directory / "attachments/e1"
                         files.mkdir(parents=True)
                         (files / "MXDiagnosticPayload.json").write_text("{}")
+                        (directory / "issue").mkdir()
+                        (directory / "issue/event_e1.json").write_text("{}")
                         values = {**self.VALUES, "dir": shlex.quote(str(directory))}
                         filled = re.sub(r"<([^<>]+)>", lambda placeholder: values[placeholder[1]], call)
                         # A call that lacks an argument, or gives one the helper doesn't take, exits 2.

@@ -104,6 +104,21 @@ def report(result, *stacks, per_thread=True, **measurements):
                 "binaryInfo": [{"uuid": identifier, "name": name} for identifier, name in names.items()]}}}
 
 
+def symbolicated_event(*named, moved=0):
+    """Return the event that carries a synthetic diagnostic as Sentry gives it, with the frames given as (binary,
+    instruction address less where binaries load, function), whose binaries were loaded moved bytes further on."""
+    base = 0x1_0000_0000 + moved
+    # sentry-cocoa takes a binary's place from one of its frames, which can put it a byte further on.
+    images = [{"type": "macho", "debug_id": binary_uuid(binary).lower(), "image_addr": hex(base + 1)}
+              for binary in dict.fromkeys(binary for binary, *_ in named)]
+    frames = [{"package": binary, "instructionAddr": hex(base + place), "function": function}
+              for binary, place, function in named]
+    return {"id": "e1", "entries": [
+        {"type": "exception", "data": {"values": [{"stacktrace": {"frames": frames}}]}},
+        {"type": "threads", "data": {"values": [{"id": 0, "stacktrace": None}]}},
+        {"type": "debugmeta", "data": {"images": [*images, {"debug_id": None, "image_addr": "0x0"}]}}]}
+
+
 # A hang's main thread: the app's main calls UIKit, which spends 70 samples in an app view, whose rendering calls
 # back into it for 10, and 30 waiting in the run loop.
 MAIN_THREAD = (True, [frame("dyld", 0x1000, 100, frame("App", 0x2000, 100, frame(
@@ -198,9 +213,12 @@ class MetricKitTests(AdopterTests):
         for state in (self.sentry_state, self.atos_state):
             state.with_name(state.name + ".calls").unlink(missing_ok=True)
 
-    def summarize(self, document, *args, name="MXDiagnosticPayload.json", env=None, code=0):
+    def summarize(self, document, *args, name="MXDiagnosticPayload.json", event=None, env=None, code=0):
         path = self.work / name
         path.write_bytes(document if isinstance(document, bytes) else json.dumps(document).encode())
+        if event is not None:
+            (self.work / "event_e1.json").write_text(json.dumps(event))
+            args = ("--event-json", str(self.work / "event_e1.json"), *args)
         return self.run_command(HELPER, *args, str(path), env=env, code=code)
 
     def edit_settings(self, **settings):
@@ -416,6 +434,54 @@ class MetricKitTests(AdopterTests):
         self.assertEqual(head("cpuException", (True, main), per_thread=False), "")
         self.assertEqual(head("hang", (True, main), per_thread=False), first.replace("thread 2", "call stack 0"))
 
+    def test_the_events_stack_names_the_system_frames_that_sentry_kept(self):
+        # Sentry gives a caller's address as its call, 4 bytes before MetricKit's return address, and the running
+        # frame's as it is. It cut SwiftUI's frame, and atos names the app's frames.
+        event = symbolicated_event(
+            ("UIKitCore", 0x3000 - 4, "-[UITextField becomeFirstResponder]\x1b[2J"), ("dyld", 0x1000 - 4, "start"),
+            ("App", 0x4000 - 4, "not atos's name"), (KERNEL, 0x8000, "mach_msg2_trap"), ("SwiftUI", 0x9999, None))
+        named = MAIN_SUMMARY.format(**SYMBOLS).replace(
+            "dyld  0x1000  100\n", "dyld  0x1000  100  start\n").replace(
+            "UIKitCore  0x3000  100\n", "UIKitCore  0x3000  100  -[UITextField becomeFirstResponder] [2J\n")
+        for name, document in (
+                ("MXDiagnosticPayload.json", payload_diagnostic(MAIN_THREAD, hangDuration="9.9 sec")),
+                ("DiagnosticReport.json", report("hangDiagnostic", MAIN_THREAD))):
+            with self.subTest(name):
+                self.lookup()
+                self.assertEqual(self.summarize(document, name=name, event=event).stdout, (
+                    f"{name}: 1 diagnostic\n{SYMBOLIZED}"
+                    "System frames named from the event's stack: 3 of 5; Sentry keeps at most 250 frames of a stack\n"
+                    "Diagnostic 1 of 1, hang: 1 call stack, one per thread\n" + MAIN_FIRST + named))
+        # A crash's stack, rooted at the frame that was running, joins the same way.
+        crash = self.summarize(payload_diagnostic(CRASHED_THREAD, IDLE_THREAD, signal=11), "--offline", event=(
+            symbolicated_event(("UIKitCore", 0x3000 - 4, "-[UIView layout]"), (KERNEL, 0x200, "__ulock_wait")))).stdout
+        self.assertIn("System frames named from the event's stack: 2 of 5; ", crash)
+        self.assertIn("        2  UIKitCore  0x3000  1  -[UIView layout]\n", crash)
+        self.assertIn("        1  libsystem_kernel.dylib  0x200  1  __ulock_wait\n", crash)
+        # A frame without a binary has no place to compare, and neither has a binary without an ID.
+        bare = {"address": 0x5000, "offsetIntoBinaryTextSegment": 0x10, "sampleCount": 100}
+        hang = self.summarize(payload_diagnostic((True, [frame("dyld", 0x1000, 100, bare)]), hangDuration="1 sec"),
+                              "--offline", event=symbolicated_event(("dyld", 0x1000 - 4, "start"))).stdout
+        self.assertIn("System frames named from the event's stack: 1 of 2; ", hang)
+
+    def test_an_event_that_is_not_the_diagnostics_names_nothing(self):
+        plain = self.summarize(payload_diagnostic(MAIN_THREAD), "--offline").stdout
+        kept = (("UIKitCore", 0x3000 - 4, "wrong"), (KERNEL, 0x8000, "wrong"))
+        # The second event's kernel is where the diagnostic's is, as in another launch since the phone started, though
+        # its app isn't. The last two hold no stack or no list of binaries.
+        same_boot = symbolicated_event(*kept)
+        same_boot["entries"][2]["data"]["images"].append(
+            {"debug_id": APP_ID, "image_addr": hex(0x1_0000_0000 + 0x4000)})
+        elsewhere = "its binaries were loaded at other addresses, so it isn't this diagnostic's event"
+        for event, reason in ((symbolicated_event(*kept, moved=0x4000), elsewhere), (same_boot, elsewhere),
+                              ({}, "it gives no function for one"),
+                              ({"entries": symbolicated_event(*kept)["entries"][:1]}, "it gives no function for one")):
+            with self.subTest(reason):
+                line = f"System frames named from the event's stack: none of 5, since {reason}\n"
+                result = self.summarize(payload_diagnostic(MAIN_THREAD), "--offline", event=event).stdout
+                self.assertIn(line, result)
+                self.assertEqual(result.replace(line, ""), plain)
+
     def test_a_crash_stack_that_branches_or_lacks_counts_still_turns_around(self):
         # The crashed frame's two callers, both under dyld, merge under that one outermost frame.
         branched = (True, [frame("App", 0x4000, 2, frame("SwiftUI", 0x5000, 1, frame("dyld", 0x1000, 1)),
@@ -507,7 +573,13 @@ class MetricKitTests(AdopterTests):
                 self.assertIn(message, result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertNotIn("Traceback", result.stderr)
-        self.assertIn("no such diagnostic", self.run_command(HELPER, str(self.work / "missing.json"), code=2).stderr)
+        missing = str(self.work / "missing.json")
+        self.assertIn("no such diagnostic", self.run_command(HELPER, missing, code=2).stderr)
+        diagnostic = self.work / "MXDiagnosticPayload.json"
+        diagnostic.write_text(json.dumps(payload_diagnostic(MAIN_THREAD)))
+        self.assertIn("no such event", self.run_command(HELPER, "--event-json", missing, str(diagnostic), code=2).stderr)
+        self.assertIn("is not an event's readable JSON", self.run_command(
+            HELPER, "--event-json", str(Path(__file__)), str(diagnostic), code=1).stderr)
         self.assertEqual((self.calls(self.sentry_state), self.calls(self.atos_state)), ([], []))
 
         help_text = self.run_command(HELPER, "--help").stdout

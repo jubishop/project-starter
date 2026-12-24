@@ -121,12 +121,12 @@ MetricKit diagnostic it attaches, download that and summarize it:
 ```sh
 download_event_attachments.py --event <event-id> --issue-json <dir>/issue/issue.json
 download_event_attachments.py --event <event-id> --issue-json <dir>/issue/issue.json --name <attachment> --dir <dir>/attachments/<event-id>
-summarize_metrickit_diagnostic.py <dir>/attachments/<event-id>/<attachment>
+summarize_metrickit_diagnostic.py --event-json <dir>/issue/event_<event-id>.json <dir>/attachments/<event-id>/<attachment>
 ```
 
-When the summary shows offsets alone, record the reason it gives, and never
-guess a function from an offset; when the event has no raw diagnostic, record
-that and read the stack in its JSON.
+When the summary shows the app's frames as offsets alone, record the reason it
+gives, and never guess a function from an offset. When the event has no raw
+diagnostic, record that and read the stack in its JSON.
 
 In an app that sets AppTelemetry's `crashText: .drop`, a crash has no exception
 reason, user info, or bad address, and MetricKit's report of one no raw
