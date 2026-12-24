@@ -48,8 +48,8 @@ IOS_APP_SIMULATORS_ALONE, 3 by default, or while another check holds a validatio
 IOS_APP_SIMULATORS_BESIDE_ANOTHER, 2 by default; a test plan whose tests can run in parallel uses that many.
 
 Each step runs under a supervisor that stops every process it started when the step outlasts its time limit, prints
-nothing for QUIET_MINUTES, or the check ends, however it ends. An xcodebuild it stops first finishes its result bundle,
-which names the test that hung, and that can take over half a minute.
+nothing for QUIET_MINUTES, or the check ends, however it ends. At either limit, its xcodebuild first finishes its result
+bundle, which names the test that hung, and that can take over half a minute. Any other stop leaves no bundle.
 """
 
 import argparse
@@ -97,8 +97,6 @@ BOOT_MINUTES = 10
 # Each try of the second Mac's lane opens SSH connections, so a waiting check tries it less often than a slot here.
 REMOTE_POLL_SECONDS = float(os.environ.get("IOS_APP_CHECK_REMOTE_POLL_SECONDS", 30))
 LANE_POLL_SECONDS = 1
-# How long a stopped step's last output may take to read once its processes have ended.
-READ_SECONDS = 5
 MY_MAC_DESTINATION = "platform=macOS,name=My Mac"
 # xcodebuild's exit status once its build or tests failed. One that is interrupted ends with another, such as 73, and
 # its result bundle says nothing of the tests that never ran.
@@ -135,28 +133,19 @@ def run(label, command, log, minutes, environment=None, builds=None):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         process, timers = step.process, []
 
-        def stop_step(reason=None):
-            # Once only, and for a limit, only while the step runs.
+        def stop_step(reason):
+            # For one limit only, and only while the step runs.
             nonlocal shown
             with stop_lock:
-                if stopping.is_set() or reason and process.poll() is not None:
+                if stopping.is_set() or process.poll() is not None:
                     return
-                if reason:
-                    reason.set()
-                    shown = tail(log)
                 stopping.set()
+                reason.set()
+                shown = tail(log)
                 if command[0] == "xcodebuild":
                     simulators.note(f"Stopping {label}. xcodebuild can take over half a minute to finish its result "
                                     "bundle.", sys.stdout)
-                step.stop()
-
-        def read():
-            nonlocal last_line
-            for line in process.stdout:
-                last_line = time.monotonic()
-                if builds and app.build_warning_lines(line):
-                    app.warned(builds).touch()
-                stream.write(line)
+                step.stop(keep_bundle=True)
 
         def watch(seconds, check):
             timer = threading.Timer(seconds, check)
@@ -174,15 +163,16 @@ def run(label, command, log, minutes, environment=None, builds=None):
         watch(minutes * 60, lambda: stop_step(expired))
         watch(QUIET_MINUTES * 60, listen)
         try:
-            read()
+            for line in process.stdout:
+                last_line = time.monotonic()
+                if builds and app.build_warning_lines(line):
+                    app.warned(builds).touch()
+                stream.write(line)
             status = process.wait()
         except BaseException:
-            # An interrupted xcodebuild prints more than a pipe holds before it writes its result bundle, so it waits
-            # forever unless something reads that.
-            reader = threading.Thread(target=read, daemon=True)
-            stops.start(reader)
-            stop_step()
-            reader.join(READ_SECONDS)
+            # Without the lock, which a limit's stop holds while it waits for the result bundle: this ends that wait.
+            stopping.set()
+            step.stop()
             raise
         finally:
             for timer in timers:

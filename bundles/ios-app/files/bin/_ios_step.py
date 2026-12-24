@@ -6,14 +6,17 @@ supervisor, in a session of its own, and starts the step in another. The supervi
 the check asks, as on a time limit or an interrupt, and once the check is gone, however it ended, even by SIGKILL,
 which stopping from within the check can't handle.
 
-The check holds the only write end of a pipe whose read end the supervisor holds: a byte on it asks for a stop, and
-its end, once the check exits, starts one too. The supervisor passes the step the descriptors the check names, such
-as a held lock's, and closes its own copies. It exits once the step's own process ends, with the step's exit status,
-or 128 plus the signal that ended it, but after a stop, only once every process the step started has ended.
+The check holds the only write end of a pipe whose read end the supervisor holds. A byte on it asks for a stop: NOW, or
+KEEP_BUNDLE, which first lets the step's xcodebuild finish its result bundle. The pipe's end, once the check exits, asks
+for a stop now, too, and either request for one now ends a wait for the bundle. The supervisor passes the step the
+descriptors the check names, such as a held lock's, and closes its own copies. It exits once the step's own process
+ends, with the step's exit status, or 128 plus the signal that ended it, but after a stop, only once every process the
+step started has ended.
 """
 
 from contextlib import contextmanager, suppress
 import os
+import select
 import shlex
 import shutil
 import signal
@@ -22,10 +25,12 @@ import sys
 import threading
 import time
 
+# What the check writes to its supervisor to ask for a stop.
+NOW, KEEP_BUNDLE = b"n", b"b"
 # How long a stopped step's processes get to exit before SIGKILL.
 STOP_GRACE_SECONDS = 5
-# How long a stopped step's xcodebuild gets, before that, to finish its result bundle. Once interrupted during a test, it
-# waits 30 seconds for the test to end, then writes the bundle: Xcode 27.3 took 35 in all. Tests shorten this.
+# How long a stop that keeps the result bundle first gives xcodebuild to finish it. Once interrupted during a test,
+# xcodebuild waits 30 seconds for the test to end, then writes the bundle: Xcode 27.3 took 35 in all. Tests change this.
 BUNDLE_SECONDS = float(os.environ.get("IOS_APP_CHECK_BUNDLE_SECONDS", 60))
 # How long ps gets to list running processes when stopping a step, even on a heavily loaded Mac.
 PS_TIMEOUT_SECONDS = 30
@@ -209,13 +214,14 @@ def prune_alive(process, pids, groups):
     return bool(pids or groups)
 
 
-def stop(process):
+def stop(process, control=None):
     """End a process's group and every process it started: SIGTERM, then SIGKILL for whatever is left after the
     grace period.
 
-    xcodebuild writes its result bundle when a SIGINT ends it, but not at SIGTERM. So any the step runs get a SIGINT
-    first, and the SIGTERM waits until they have ended, for BUNDLE_SECONDS at most. Nothing else gets the SIGINT, since a
-    program that runs xcodebuild may kill it soon after its own, as subprocess.run does.
+    Given control, the pipe from the check, keep the result bundle: xcodebuild writes it when a SIGINT ends it, but not
+    at SIGTERM. So any the step runs get a SIGINT first, and the SIGTERM waits until they have ended, for BUNDLE_SECONDS
+    at most, or until the check asks for a stop now or is gone. Nothing else gets the SIGINT, since a program that runs
+    xcodebuild may kill it soon after its own, as subprocess.run does.
 
     Before each signal, the processes are listed and paused, so none starts another that the signal misses. A tool can
     start a child in a group of its own, as SwiftPM does swiftpm-testing-helper, and once the child's parent ends,
@@ -224,7 +230,7 @@ def stop(process):
     gets no SIGTERM. Only what one starts in a group of its own right before it ends can be missed.
     """
     pids, groups = {process.pid}, {process.pid}
-    signals = [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
+    signals = [signal.SIGTERM, signal.SIGKILL] if control is None else [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
     while signals and (pids or groups):
         stop_signal = signals.pop(0)
         with pausing() as pause:
@@ -237,7 +243,10 @@ def stop(process):
         while prune_alive(process, pids, groups) and time.monotonic() < deadline and (builds or not interrupted):
             pids, groups, _, _, building = collect_processes(pids, groups)
             builds = (builds if building is None else building) & pids
-            time.sleep(0.1)
+            if not interrupted:
+                time.sleep(0.1)
+            elif select.select([control], [], [], 0.1)[0]:
+                break
 
 
 class Step:
@@ -259,10 +268,13 @@ class Step:
         finally:
             os.close(control)
 
-    def stop(self):
-        """Have the supervisor stop the step's processes, and wait until it has."""
+    def stop(self, keep_bundle=False):
+        """Have the supervisor stop the step's processes, and wait until it has.
+
+        With keep_bundle, its xcodebuild first gets up to BUNDLE_SECONDS to finish its result bundle, and must have its
+        output read meanwhile, since it prints more than a pipe holds. Another thread's stop() cuts that short."""
         try:
-            os.write(self.control, b"s")
+            os.write(self.control, KEEP_BUNDLE if keep_bundle else NOW)
         except BrokenPipeError:
             # The supervisor has exited, since the step's process has ended.
             pass
@@ -295,14 +307,14 @@ def supervise(control, passed, command):
 
     def watch():
         try:
-            os.read(control, 1)
+            request = os.read(control, 1)
         except OSError:
-            pass
+            request = NOW
         with lock:
             if state["ended"]:
                 return
             state["stopping"] = True
-        stop(step)
+        stop(step, control if request == KEEP_BUNDLE else None)
 
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()

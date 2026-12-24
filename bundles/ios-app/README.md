@@ -109,8 +109,8 @@ pass and the gate's approval.
   [clones from a template](#simulator-templates) and deletes, or My Mac with
   the display awake. It fails on any
   warning, [every time](#warnings-in-incremental-builds), or skipped test,
-  and stops a step past its time limit or silent for 15 minutes, in the way
-  that [keeps its result bundle](#result-bundles-of-stopped-steps). However it
+  and stops a step past its time limit or silent for 15 minutes, which
+  [keeps its result bundle](#result-bundles-of-stopped-steps). However it
   is stopped, short of SIGKILL, it deletes its
   Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
   only the first counts (`bin/_ios_stops.py`). No other thread it starts can
@@ -131,7 +131,8 @@ pass and the gate's approval.
 ### Result bundles of stopped steps
 
 `xcodebuild` writes its result bundle when a SIGINT stops it, but not at
-SIGTERM, so a stop sends any `xcodebuild` in the step a SIGINT first
+SIGTERM. So when `bin/check-ios` stops a step itself, at its time limit or after
+15 minutes of silence, it sends any `xcodebuild` in the step a SIGINT first
 ([issue #216](https://github.com/jubishop/project-starter/issues/216)). On
 2026-12-23, a small app's test runs on Xcode 27.3, each on two Simulators with a
 hung test, left:
@@ -145,6 +146,13 @@ hung test, left:
   and neither a second SIGINT nor killing the test's app shortened that. So
   `bin/_ios_step.py` gives it 60 before the SIGTERM. A SIGTERM after 5
   left no bundle.
+- **Any other stop leaves no bundle.** Ctrl-C, a SIGTERM, a closed terminal, or
+  the end of a killed check has the SIGTERM sent at once, even while a limit's
+  stop waits for the bundle, since someone may be waiting at the keyboard. The
+  user chose this on 2026-12-24 over holding the terminal for half a minute and
+  over never keeping a bundle.
+- **An adopter's own steps choose.** `Step.stop()` keeps the bundle only with
+  `keep_bundle=True`.
 - **Only `xcodebuild` gets the SIGINT,** since a program that runs it, such as
   one of PodHaven's Sentry smokes, may kill it soon after its own.
 - **Its log ends with about 70 KB of backtraces,** more than a pipe holds, so

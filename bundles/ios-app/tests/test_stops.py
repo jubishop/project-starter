@@ -142,8 +142,9 @@ number = len(list(base.glob("listing-*"))) + 1
 states = {row.split()[0]: row.split()[3] for row in listing.splitlines()}
 paused = states.get((base / "command-0").read_text(), "").startswith("T")
 """
-# An xcodebuild that runs its tests until it is stopped. At SIGINT, unless that is ignored, it prints far more than a pipe
-# holds before its result bundle is whole, as the real one does. SIGTERM ends it with no bundle.
+# An xcodebuild that runs its tests until it is stopped. At SIGINT, unless that is ignored, it waits FAKE_BUNDLE_WAIT
+# seconds, then prints far more than a pipe holds before its result bundle is whole, as the real one does. SIGTERM ends
+# it with no bundle.
 XCODEBUILD = """
 import os, signal, sys, time
 from pathlib import Path
@@ -151,6 +152,8 @@ base, bundle = Path(os.environ["FAKE_STEP"]), Path(sys.argv[sys.argv.index("-res
 
 
 def finish(*_):
+    (base / "interrupted").touch()
+    time.sleep(float(os.environ.get("FAKE_BUNDLE_WAIT", 0)))
     print("In flight operation\\n" * 20000 + os.environ.get("FAKE_LATE_OUTPUT", ""))
     print("xcodebuild[1:2] [MT] IDEResultKit: Warning: While writing a result bundle to " + str(bundle) + ", not all "
           "contents have been imported", flush=True)
@@ -159,6 +162,12 @@ def finish(*_):
     sys.exit(73)
 
 
+def end(*_):
+    (base / "terminated").touch()
+    os._exit(1)
+
+
+signal.signal(signal.SIGTERM, end)
 if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
     signal.signal(signal.SIGINT, finish)
 print("The last test began", flush=True)
@@ -176,6 +185,9 @@ def name_xcodebuild(folder):
 
 class BundleStops(Stops):
     """Stop a test run that hangs, and find the result bundle that only an interrupted xcodebuild writes."""
+
+    # An xcodebuild that takes longer to write its bundle than a test waits for the check, which would let it.
+    SLOW = {"FAKE_BUNDLE_WAIT": str(2 * HANG_GUARD), "IOS_APP_CHECK_BUNDLE_SECONDS": str(2 * HANG_GUARD)}
 
     def setUp(self):
         super().setUp()
@@ -202,12 +214,30 @@ os.execv({str(fakes / "xcodebuild")!r}, sys.argv)
         """Return whether the next check builds from scratch, as after a build that printed a warning."""
         return (self.repo / ".build/xcode/DerivedData.warned").exists()
 
-    def test_a_stopped_check_leaves_its_test_run_s_result_bundle(self):
-        process, output = self.start_tests()
+    def test_ctrl_c_ends_a_test_run_at_once_without_its_result_bundle(self):
+        process, output = self.start_tests(**self.SLOW)
         process.send_signal(signal.SIGINT)
         self.assert_stopped(process, output)
-        self.assertTrue((self.bundle() / "Info.plist").exists(), output.read_text())
-        self.assertFalse(self.starts_over())
+        self.assertFalse((self.base / "interrupted").exists(), output.read_text())
+        # The SIGTERM ended it, so it was gone before the grace period, which ends in a SIGKILL.
+        self.assertTrue((self.base / "terminated").exists(), output.read_text())
+        self.assertFalse(self.bundle().exists(), output.read_text())
+        self.assertNotIn("result bundle", output.read_text())
+
+    def test_ctrl_c_ends_a_time_limit_s_wait_for_the_result_bundle(self):
+        process, output = self.start_tests("--test-timeout", "0.1", **self.SLOW)
+        self.wait_for(self.base / "interrupted", "the time limit", process)
+        process.send_signal(signal.SIGINT)
+        self.assert_stopped(process, output)
+        self.assertTrue((self.base / "terminated").exists(), output.read_text())
+        self.assertIn("bin/check-ios stopped before it finished.", output.read_text())
+
+    def test_the_end_of_a_killed_check_ends_a_time_limit_s_wait_for_the_result_bundle(self):
+        process, output = self.start_tests("--test-timeout", "0.1", **self.SLOW)
+        self.wait_for(self.base / "interrupted", "the time limit", process)
+        process.kill()
+        process.wait()
+        self.wait_for(self.base / "terminated", "the end of its tests")
 
     def test_a_test_run_past_its_limit_leaves_its_result_bundle_and_shows_its_last_output(self):
         # As a shell starts a background job, with SIGINT ignored.
@@ -225,16 +255,21 @@ os.execv({str(fakes / "xcodebuild")!r}, sys.argv)
 class StepStops(Stops):
     """Stop a step that starts commands in sessions of their own meanwhile, and cut a stop short."""
 
-    def stop_step(self, step, ps=""):
+    def stop_step(self, step, ps="", silent=False):
         """Stop a check whose package tests run the Python code step, with a ps that runs the code ps, and wait until
-        the check has ended."""
+        the check has ended. When silent, the check stops the step itself, once that has printed nothing for a while."""
         write_tool(self.tools, "swift", STEP + step)
         write_tool(self.tools, "ps", PS + ps + "\nprint(listing, end='')\n")
         self.addCleanup(self.end_commands)
-        process, output = self.start(FAKE_STEP=str(self.base))
+        # The limit leaves the step before this one, the format check, time to finish on a loaded Mac.
+        limit = {"IOS_APP_CHECK_QUIET_MINUTES": "0.1"} if silent else {}
+        process, output = self.start(FAKE_STEP=str(self.base), **limit)
         self.wait_for(self.base / "command-0", "its step", process)
-        process.terminate()
-        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
+        if not silent:
+            process.terminate()
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 1 if silent else 130, output.read_text())
+        if silent:
+            self.assertIn("Package tests in ios/AppKit: stopped after 0.1 minutes without output", output.read_text())
 
     def running(self):
         """Return each command the step recorded that still runs, with its process ID."""
@@ -285,9 +320,9 @@ wait_for("never")
         self.assertEqual(self.running(), {})
 
     def test_a_stop_lets_each_command_in_a_group_of_its_own_clean_up(self):
-        # Each of the step's six parents ends at once, three on their SIGTERM and three, each an xcodebuild, on their
-        # SIGINT. Were a group it started still paused then, the kernel would send that group a SIGHUP. How many commands
-        # that would reach depends on timing, so each starts ten.
+        # Each of the step's six parents ends at once, three on their SIGTERM and three, each an xcodebuild, on the
+        # SIGINT that a limit sends. Were a group it started still paused then, the kernel would send that group a
+        # SIGHUP. How many commands that would reach depends on timing, so each starts ten.
         name_xcodebuild(self.base)
         write_tool(self.base, "parent.py", STEP + """
 signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -304,6 +339,7 @@ signal.signal(signal.SIGTERM, clean_up)
 for parent in range(1, 67, 11):
     if os.fork():
         wait_for(f"command-{parent}")
+        print(f"Parent {parent} started", flush=True)
         continue
     os.setpgid(0, 0)
     for number in range(parent + 1, parent + 11):
@@ -319,16 +355,16 @@ for parent in range(1, 67, 11):
     os.execvp("sleep", ["sleep", str(HANG_GUARD)])
 record(0, os.getpid())
 os.execvp("sleep", ["sleep", str(HANG_GUARD)])
-""")
+""", silent=True)
         self.assertEqual(len(list(self.base.glob("cleaned-up-*"))), 60)
         self.assertEqual(self.running(), {})
 
-    def test_a_stop_interrupts_only_the_xcodebuild_that_a_step_s_program_runs(self):
+    def test_a_limit_interrupts_only_the_xcodebuild_that_a_step_s_program_runs(self):
         # The program would kill its xcodebuild soon after a SIGINT of its own, as subprocess.run() does.
         name_xcodebuild(self.base)
         write_tool(self.base, "tests.py", XCODEBUILD)
         self.stop_step("""
-signal.signal(signal.SIGINT, lambda *_: (base / "interrupted").touch())
+signal.signal(signal.SIGINT, lambda *_: (base / "step-interrupted").touch())
 signal.signal(signal.SIGTERM, lambda *_: (base / "cleaned-up").touch() or sys.exit())
 build = subprocess.Popen(["xcodebuild", base / "tests.py", "-resultBundlePath", base / "Build.xcresult"],
                          executable=base / "xcodebuild")
@@ -336,14 +372,14 @@ wait_for("testing")
 record(0, os.getpid())
 (base / "status").write_text(str(build.wait()))
 wait_for("never")
-""")
+""", silent=True)
         self.assertEqual((self.base / "status").read_text(), "73")
         self.assertTrue((self.base / "Build.xcresult/Info.plist").exists())
-        self.assertFalse((self.base / "interrupted").exists())
+        self.assertFalse((self.base / "step-interrupted").exists())
         self.assertTrue((self.base / "cleaned-up").exists())
         self.assertEqual(self.running(), {})
 
-    def test_a_stop_ends_an_xcodebuild_that_goes_on_after_its_interrupt(self):
+    def test_a_limit_ends_an_xcodebuild_that_goes_on_after_its_interrupt(self):
         self.env["IOS_APP_CHECK_BUNDLE_SECONDS"] = "0.2"
         name_xcodebuild(self.base)
         write_tool(self.base, "deaf.py", STEP + """
@@ -354,7 +390,7 @@ time.sleep(HANG_GUARD)
 """)
         self.stop_step("""
 os.execv(base / "xcodebuild", ["xcodebuild", base / "deaf.py"])
-""")
+""", silent=True)
         self.assertTrue((self.base / "cleaned-up").exists())
         self.assertEqual(self.running(), {})
 

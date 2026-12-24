@@ -303,7 +303,7 @@ class CheckIOSTests(Fixture):
         self.assertEqual(self.left(), [])
         result = self.check(check=1, FAKE_HOLD_LINT=str(self.base / "never-lint"), IOS_APP_CHECK_QUIET_MINUTES="0.02")
         self.assertIn("Swift format check: stopped after 0.02 minutes without output", result.stderr)
-        # Every stop ends the step's processes the same way; a terminated check shows it once the step has started.
+        # Every stop ends the step's processes; a terminated check shows it once the step has started.
         process, output = self.start(FAKE_HOLD_test=str(self.base / "terminated"))
         self.wait_for(self.base / "terminated.started", "the tests", process)
         process.terminate()
