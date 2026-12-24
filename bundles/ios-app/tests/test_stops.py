@@ -7,6 +7,7 @@ Connect or Sentry, only an origin to push its version change to.
 from contextlib import suppress
 import json
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
@@ -180,7 +181,9 @@ time.sleep(HANG_GUARD)
 def name_xcodebuild(folder):
     """Return a Python for the fakes that ps names xcodebuild, for its first argument on a Mac and its file on Linux."""
     python = folder / "xcodebuild"
-    python.symlink_to(sys.executable)
+    # A framework Python, such as Homebrew's, runs this program in place of sys.executable, so ps would name it Python.
+    program = Path(sys.base_prefix) / "Resources/Python.app/Contents/MacOS/Python"
+    python.symlink_to(program if program.exists() else sys.executable)
     return python
 
 
