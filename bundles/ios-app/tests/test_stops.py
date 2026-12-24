@@ -107,8 +107,8 @@ class CheckStops(Stops):
         self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
 
 
-# A swift whose package tests are the step a test stops, up to the test's own code. A step records each command it starts,
-# itself first, and can wait until ps has listed the processes some number of times.
+# A swift whose package tests are the step a test stops, up to the test's own code. A step records each command it
+# starts, itself first, and can wait until ps has listed the processes some number of times.
 STEP = """
 import os, signal, subprocess, sys, time
 from pathlib import Path
@@ -204,6 +204,36 @@ record(0, os.getpid())
 wait_for("never")
 """)
         self.assertTrue((self.base / "cleaned-up").exists(), "the stop didn't list the processes again meanwhile")
+        self.assertEqual(self.running(), {})
+
+    def test_a_stop_lets_each_command_in_a_group_of_its_own_clean_up(self):
+        # Each of the step's six parents ends at once on its SIGTERM. Were a group it started still paused then, the kernel
+        # would send that group a SIGHUP. How many commands that would reach depends on timing, so each starts ten.
+        self.stop_step("""
+def clean_up(*_):
+    (base / f"cleaned-up-{number}").touch()
+    os._exit(0)
+
+
+signal.signal(signal.SIGTERM, clean_up)
+for parent in range(1, 67, 11):
+    if os.fork():
+        wait_for(f"command-{parent}")
+        continue
+    os.setpgid(0, 0)
+    for number in range(parent + 1, parent + 11):
+        pid = os.fork()
+        if not pid:
+            signal.alarm(HANG_GUARD)
+            signal.pause()
+        os.setpgid(pid, pid)
+        record(number, pid)
+    record(parent, os.getpid())
+    os.execvp("sleep", ["sleep", str(HANG_GUARD)])
+record(0, os.getpid())
+os.execvp("sleep", ["sleep", str(HANG_GUARD)])
+""")
+        self.assertEqual(len(list(self.base.glob("cleaned-up-*"))), 60)
         self.assertEqual(self.running(), {})
 
     # Handles a SIGTERM, as a step that cleans up does, and else goes on once the test lets it.

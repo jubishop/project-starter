@@ -57,18 +57,19 @@ def process_table():
 
 def collect_processes(pids, groups):
     """Return these processes and groups with every descendant of the processes, every member of the groups, and
-    each group a descendant leads; each process's group as ps listed it; and those of the processes that ps listed as
-    neither paused nor ended, or None when ps cannot be read.
+    each group a descendant leads; the processes in order, each before those it started; and those that ps listed as
+    neither paused nor ended. The last two are None when ps cannot be read.
 
     A group a descendant leads holds what a tool such as SwiftPM starts in a group of its own.
     """
     own_pid, own_pgid = os.getpid(), os.getpgrp()
     found_pids = {pid for pid in pids if pid > 1 and pid != own_pid}
     found_groups = {pgid for pgid in groups if pgid > 1 and pgid != own_pgid}
-    pgid_of = {}
     rows = process_table()
     if rows is None:
-        return found_pids, found_groups, pgid_of, None
+        return found_pids, found_groups, None, None
+    pgid_of = {}
+    parent_of = {}
     children = {}
     members = {}
     running = set()
@@ -76,6 +77,7 @@ def collect_processes(pids, groups):
         if pid <= 1 or pid == own_pid:
             continue
         pgid_of[pid] = pgid
+        parent_of[pid] = ppid
         if state[0] not in "TtZX":
             running.add(pid)
         children.setdefault(ppid, []).append(pid)
@@ -98,7 +100,14 @@ def collect_processes(pids, groups):
             if pgid == pid and pgid > 1 and pgid != own_pgid and pgid not in found_groups:
                 found_groups.add(pgid)
                 pending_groups.append(pgid)
-    return found_pids, found_groups, pgid_of, running & found_pids
+    # The step's own tree comes first, then those of processes whose parent has ended.
+    order = []
+    pending_pids = sorted((pid for pid in found_pids if parent_of.get(pid) not in found_pids),
+                          key=lambda pid: parent_of.get(pid) == own_pid)
+    while pending_pids:
+        order.append(pending_pids.pop())
+        pending_pids += children.get(order[-1], ())
+    return found_pids, found_groups, order, running & found_pids
 
 
 @contextmanager
@@ -136,41 +145,44 @@ def pausing():
 
 
 def collect_paused(pids, groups, pause):
-    """Pause these processes and every one they started, and return them as collect_processes does.
+    """Pause these processes and every one they started, and return them, their groups, and their order, as
+    collect_processes does. The order is empty when ps cannot be read at all.
 
     A running process can start another after ps listed it, and nothing ties that one to the step once its parent ends.
     A paused one starts nothing, and what it started still names it as its parent. So this lists and pauses until a
     listing made with everything found already paused adds nothing, leaving out a process that can't be paused. It
     pauses even one that something else paused, which pausing() then resumes too.
     """
-    seen, left, settled, deadline = set(), set(), False, time.monotonic() + PAUSE_SECONDS
+    order, seen, left, settled, deadline = [], set(), set(), False, time.monotonic() + PAUSE_SECONDS
     while True:
-        pids, groups, pgid_of, running = collect_processes(pids, groups)
+        pids, groups, listed, running = collect_processes(pids, groups)
+        order = listed or order
         if running is None or time.monotonic() > deadline:
-            return pids, groups, pgid_of
-        found = (running | (pids - seen)) - left
+            return pids, groups, order
+        found = [pid for pid in order if (pid in running or pid not in seen) and pid not in left]
         if settled and not found:
-            return pids, groups, pgid_of
+            return pids, groups, order
         settled = running <= left
-        seen |= found
+        seen.update(found)
         left.update(pid for pid in found if not pause(pid))
 
 
-def signal_processes(pids, groups, pgid_of, stop_signal):
-    """Send stop_signal to each group and to each process outside them, or with SIGKILL, to every process."""
-    for pgid in groups:
-        try:
-            os.killpg(pgid, stop_signal)
-        except (ProcessLookupError, PermissionError):
-            pass
-    for pid in pids:
-        # A process its group's SIGTERM reached gets no second one. SIGKILL goes to each process as well, in case
-        # one left its group after ps listed it. A process ps didn't list counts as leading its own group.
-        if stop_signal == signal.SIGKILL or pgid_of.get(pid, pid) not in groups:
-            try:
-                os.kill(pid, stop_signal)
-            except (ProcessLookupError, PermissionError):
-                pass
+def signal_processes(pids, groups, order, stop_signal):
+    """Send SIGTERM to each process in order, or to each group when ps listed none; or SIGKILL to each group, and to
+    each process, in case one left its group after ps listed it.
+
+    One that ends while a group it started is still paused has the kernel send that group a SIGHUP, which would end it
+    before it cleans up. On macOS, SIGTERM ends even a paused process at once unless it handles it. So each gets its
+    SIGTERM and goes on only after every process it started has.
+    """
+    if stop_signal == signal.SIGKILL or not order:
+        for pgid in groups:
+            with suppress(OSError):
+                os.killpg(pgid, stop_signal)
+    for pid in pids if stop_signal == signal.SIGKILL else reversed(order):
+        for number in (stop_signal, signal.SIGCONT):
+            with suppress(OSError):
+                os.kill(pid, number)
 
 
 def prune_alive(process, pids, groups):
@@ -195,15 +207,15 @@ def stop(process):
 
     Before each signal, the processes are listed and paused, so none starts another that the signal misses. A tool can
     start a child in a group of its own, as SwiftPM does swiftpm-testing-helper, and once the child's parent ends,
-    nothing ties it to the step: one that outlived its step kept the check's locks. SIGTERM waits for a paused process,
-    which then goes on and can clean up. The list is read again as the processes end, for what a cleanup starts, which
+    nothing ties it to the step: one that outlived its step kept the check's locks. A paused process that handles
+    SIGTERM cleans up once it goes on. The list is read again as the processes end, for what a cleanup starts, which
     gets no SIGTERM. Only what one starts in a group of its own right before it ends can be missed.
     """
     pids, groups = {process.pid}, {process.pid}
     for stop_signal in (signal.SIGTERM, signal.SIGKILL):
         with pausing() as pause:
-            pids, groups, pgid_of = collect_paused(pids, groups, pause)
-            signal_processes(pids, groups, pgid_of, stop_signal)
+            pids, groups, order = collect_paused(pids, groups, pause)
+            signal_processes(pids, groups, order, stop_signal)
         deadline = time.monotonic() + STOP_GRACE_SECONDS
         while prune_alive(process, pids, groups) and time.monotonic() < deadline:
             pids, groups = collect_processes(pids, groups)[:2]
