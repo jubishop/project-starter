@@ -58,31 +58,15 @@ stop.
 
 ## Step 1: Resolve the reference
 
-Read the numeric ID, after the colon in a slug or a feedback URL's
-`feedbackSlug=` value, with
-`sentry issue view <org>/<numeric-id> --fresh --json --fields id,shortId,project,issueCategory,permalink,status,substatus`.
-Stop unless its project is one of `sentryProjects` and its `issueCategory` is
-`feedback`; an error issue belongs to `analyze-sentry-issue`. Tell the user
-the slug and short ID in one line before fetching evidence, and echo any
-notes.
+Resolve the URL, slug, or numeric ID with
+`resolve_sentry_reference.py --feedback '<reference>'`. Tell the user the slug
+and short ID in one line before fetching evidence, and echo any notes. When
+Sentry no longer has the feedback, report what the helper says of its deletion,
+and continue from the GitHub history alone.
 
-If Sentry cannot find the feedback, look for its deletion:
-
-```sh
-sentry api 'https://sentry.io/api/0/organizations/<org>/audit-logs/?event=issue.delete&per_page=100' |
-  jq -c '.rows[] | select(.targetObject == <numeric-id>) | {dateCreated, note}'
-```
-
-No output means that no deletion is on record, so it most likely expired, as
-an item does about 90 days after its last event; an error says nothing either
-way. Report which, then continue from the GitHub history alone.
-
-Feedback that Sentry finds can still have outlived its event, which expires
-sooner, after 30 days on Sentry's Developer plan. Step 3's fetch then says so
-and saves what remains: the message, release, activity, and notes, without
-attachments, breadcrumbs, a user ID, or errors near the report. Report the
-event as expired, not the feedback as gone, and diagnose from those and the
-GitHub history.
+Feedback that Sentry has can still have outlived its event, which Step 3's
+fetch then says. Report the event as expired, not the feedback as gone, and
+diagnose from what the fetch saved and the GitHub history.
 
 ## Step 2: Find the tracking issue and history
 

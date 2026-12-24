@@ -34,7 +34,9 @@ def issue(reference):
     for item in found.values():
         if key in (item["id"], item.get("shortId")):
             return item
-    sys.exit("Issue not found: " + key)
+    print(f"Error: Issue {key} not found." if key.isdigit() else
+          f"Error: Short ID '{key}' not found in organization '{state['org']}'", file=sys.stderr)
+    sys.exit(23 if key.isdigit() else 30)
 
 
 def reprinted(endpoint, data):

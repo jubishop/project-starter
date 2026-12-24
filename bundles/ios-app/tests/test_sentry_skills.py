@@ -9,7 +9,7 @@ import unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_sentry import SHA, AdopterTests  # noqa: E402
+from test_sentry import ORG, SHA, AdopterTests  # noqa: E402
 
 
 class SkillTests(AdopterTests):
@@ -52,6 +52,66 @@ class SkillTests(AdopterTests):
                         # A call that lacks an argument, or gives one the helper doesn't take, exits 2.
                         self.run_command(f".agents/scripts/sentry-cli/{helper}", *shlex.split(filled), code=(0, 1))
         self.assertEqual(named, {path.name for path in (self.adopter / ".agents/scripts/sentry-cli").glob("*.py")})
+
+
+class ResolveTests(AdopterTests):
+    """The helper that resolves the reference a triage starts from."""
+
+    AUDIT_LOG = f"https://sentry.io/api/0/organizations/{ORG}/audit-logs/?event=issue.delete&per_page=100"
+    ISSUE = {"id": "1001", "shortId": "APP-IOS-1", "status": "unresolved", "substatus": "regressed",
+             "project": {"slug": "app-ios"}, "issueCategory": "error",
+             "permalink": f"https://{ORG}.sentry.io/issues/1001/"}
+    FEEDBACK = {**ISSUE, "id": "2002", "shortId": "APP-IOS-9", "status": "resolved", "substatus": None,
+                "issueCategory": "feedback", "permalink": f"https://{ORG}.sentry.io/issues/2002/"}
+
+    def resolve(self, kind, reference, code=0, **state):
+        self.write_sentry({"issues": {"1001": self.ISSUE, "2002": self.FEEDBACK,
+                                      "3001": {**self.ISSUE, "id": "3001", "project": {"slug": "elsewhere"}}}, **state})
+        result = self.run_command(".agents/scripts/sentry-cli/resolve_sentry_reference.py", f"--{kind}", reference,
+                                  code=code)
+        return result.stderr if code else result.stdout
+
+    def test_an_item_sentry_has_prints_its_ids_status_and_link(self):
+        shown = f"Sentry issue APP-IOS-1 (1001) in app-ios: unresolved, regressed\n  {self.ISSUE['permalink']}\n"
+        for reference in ("1001", "app-ios-1", f"https://{ORG}.sentry.io/issues/1001/?project=11&query=is%3Aunresolved"):
+            self.assertEqual(self.resolve("issue", reference), shown)
+        shown = f"Sentry feedback APP-IOS-9 (app-ios:2002): resolved\n  {self.FEEDBACK['permalink']}\n"
+        for reference in ("2002", "app-ios:2002",
+                          f"https://{ORG}.sentry.io/feedback/?feedbackSlug=app-ios%3A2002&project=11"):
+            self.assertEqual(self.resolve("feedback", reference), shown)
+
+    def test_an_item_of_another_kind_or_project_fails(self):
+        self.assertEqual(self.resolve("feedback", "1001", code=1),
+                         "Error: Sentry item 1001 is an error issue, which the analyze-sentry-issue skill analyzes\n")
+        self.assertEqual(self.resolve("issue", "APP-IOS-9", code=1),
+                         "Error: Sentry item 2002 is feedback, which the analyze-sentry-feedback skill analyzes\n")
+        self.assertIn("belongs to elsewhere, which sentryProjects doesn't list", self.resolve("issue", "3001", code=1))
+        self.assertIn("is in app-ios, not app-server", self.resolve("feedback", "app-server:2002", code=1))
+        self.assertIn("names no error issue in app-ios, app-server", self.resolve("issue", "OTHER-1", code=1))
+
+    def test_an_item_sentry_lacks_says_what_its_audit_log_shows(self):
+        deleted = {"rows": [{"targetObject": 9009, "dateCreated": "2026-12-23T21:51:16Z", "note": "Another item"},
+                            {"targetObject": 9001, "dateCreated": "2026-12-22T21:51:16Z",
+                             "note": "Deleted issue 9001 for\nproject app-ios"}]}
+        log = {"api": {self.AUDIT_LOG: deleted}}
+        gone = "Deleted 2026-12-22T21:51:16Z: Deleted issue 9001 for project app-ios\n"
+        self.assertEqual(self.resolve("issue", "9001", **log), "Sentry has no error issue 9001.\n  " + gone)
+        self.assertEqual(self.resolve("feedback", "app-ios:9001", **log),
+                         "Sentry has no feedback item app-ios:9001.\n  " + gone)
+        self.assertEqual(self.resolve("issue", "9002", **log),
+                         "Sentry has no error issue 9002.\n  Its audit log's newest 100 deletions don't name it, so it "
+                         "most likely expired, as an item does about 90 days after its last event.\n")
+        # Neither a request that fails nor one Sentry refuses says whether the item was deleted.
+        for state in ({**log, "api_fail": ["audit-logs"]}, {**log, "api_status": {self.AUDIT_LOG: 403}},
+                      {"api": {self.AUDIT_LOG: {}}}):
+            shown = self.resolve("issue", "9001", **state)
+            self.assertIn("  Its audit log couldn't be read, which says nothing of whether it was deleted: ", shown)
+            self.assertNotIn("expired", shown)
+        # The log names an item only by its numeric ID.
+        self.assertIn("  Its audit log names deleted items only by numeric ID, ", self.resolve("issue", "APP-IOS-7", **log))
+        # Any other failure isn't a missing item.
+        self.assertEqual(self.resolve("issue", "9001", code=1, fail={"issue view": [1, "Error: No connection.\n"]}),
+                         "Error: sentry issue view failed: Error: No connection.\n")
 
 
 if __name__ == "__main__":

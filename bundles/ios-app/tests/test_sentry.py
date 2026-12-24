@@ -169,7 +169,7 @@ class InstallTests(AdopterTests):
         self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
         helpers = sorted(path.relative_to(self.adopter).as_posix()
                          for path in (self.adopter / ".agents/scripts/sentry-cli").glob("*.py"))
-        self.assertEqual(len(helpers), 7)
+        self.assertEqual(len(helpers), 8)
         for command in ("bin/sentry-intake", "bin/snissue", "bin/snfeedback", *helpers):
             self.assertIn("sage", self.run_command(command, "--help").stdout)
 

@@ -58,30 +58,16 @@ the pick as triage notes. If nothing is unresolved, say so and stop.
 
 ## Step 1: Resolve the reference
 
-Resolve the reference, the short ID or numeric ID given or the numeric ID in a
-URL's path, to the numeric ID, short ID, project, permalink, status, and
-substatus with
-`sentry issue view <org>/<reference> --fresh --json --fields id,shortId,project,issueCategory,permalink,status,substatus`.
-Stop unless the project is one of `sentryProjects`. Tell the user the short ID
-and numeric ID in one line before fetching evidence, and echo any notes.
+Resolve the URL, short ID, or numeric ID with
+`resolve_sentry_reference.py --issue '<reference>'`. Tell the user the short ID
+and numeric ID in one line before fetching evidence, and echo any notes. When
+Sentry no longer has the issue, report what the helper says of its deletion,
+and continue from the GitHub history alone.
 
-If Sentry cannot find the issue, look for its deletion:
-
-```sh
-sentry api 'https://sentry.io/api/0/organizations/<org>/audit-logs/?event=issue.delete&per_page=100' |
-  jq -c '.rows[] | select(.targetObject == <numeric-id>) | {dateCreated, note}'
-```
-
-No output means that no deletion is on record, so it most likely expired, as
-an item does about 90 days after its last event; an error says nothing either
-way. Report which, then continue from the GitHub history alone.
-
-An issue that Sentry finds can still have outlived its events, which expire
-sooner, after 30 days on Sentry's Developer plan. Step 3's fetch then says so
-and saves what remains: the title and exception, lifetime event count, first
-and last release, and activity. Report the events as expired and the user
-count as unknown, not the issue as gone, and diagnose from those and the
-GitHub history.
+An issue that Sentry has can still have outlived its events, which Step 3's
+fetch then says. Report the events as expired and the user count as unknown,
+not the issue as gone, and diagnose from what the fetch saved and the GitHub
+history.
 
 ## Step 2: Find the tracking issue and history
 
@@ -95,7 +81,7 @@ under other IDs with
 ## Step 3: Fetch the evidence
 
 Fetch the issue into the triage's working directory, `<dir>`, with
-`fetch_issue_bundle.py <reference> --out <dir>/issue`. Add
+`fetch_issue_bundle.py <numeric-id> --out <dir>/issue`. Add
 `--event-query <query>` only when the user scoped the investigation, and never
 treat an empty filtered result as a representative sample.
 

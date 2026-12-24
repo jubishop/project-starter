@@ -90,6 +90,7 @@ Each command's and helper's `--help` gives its contract.
 
 | Helper | Reads |
 | --- | --- |
+| `resolve_sentry_reference.py` | The error issue or feedback item that a reference names, or the audit log's record of its deletion |
 | `find_tracking_issues.py` | The GitHub issues that track Sentry items, which the intake and commands match the same way |
 | `fetch_issue_bundle.py` | An error issue, representative field events, counts, and tag distributions |
 | `fetch_feedback_bundle.py` | A feedback item, its event, activity, notes, and every attachment |
@@ -132,7 +133,7 @@ it, and the fetch helpers say that its events expired and save the rest.
 
 Only `https://sentry.io` serves the audit log, which records deletions. The CLI
 sends a relative `organizations/` path to the organization's region host, which
-answers 404, so the skills give the log's whole URL.
+answers 404, so `resolve_sentry_reference.py` gives the log's whole URL.
 
 ## Tests
 
