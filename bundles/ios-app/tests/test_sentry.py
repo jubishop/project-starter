@@ -947,9 +947,10 @@ Message:
         self.assertIn("Query: release:1.0 (release-wide, since the event has no user ID)\n", printed)
 
     def test_a_search_near_feedback_gives_the_call_that_finds_metrickits_report(self):
-        # MetricKit's report of the freeze the person wrote about is dated the day before, without a user.
-        tags = {"release": "com.example.App@1.0+7", "environment": "production"}
-        scope, person = "release:com.example.App@1.0+7 environment:production", "(!has:user.id OR user.id:u-1)"
+        # MetricKit's report of the freeze the person wrote about is dated the day before, without a user. It has the
+        # environment the app started with, not the one it had learned by the time of the feedback.
+        tags = {"release": "com.example.App@1.0+7", "environment": "testflight"}
+        scope, person = "release:com.example.App@1.0+7", "(!has:user.id OR user.id:u-1)"
         for number, (user, found, query) in enumerate((
                 ({"id": "u-1"}, tags, f"{scope} {person}"), (None, tags, scope),
                 # Without a release that a search can hold, the person's is all it can narrow to.

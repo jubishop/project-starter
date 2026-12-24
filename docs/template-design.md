@@ -1626,7 +1626,9 @@ gives the setup; these choices shaped it:
   missed one
   ([issue #221](https://github.com/jubishop/project-starter/issues/221)). The call
   covers events with the person's own ID too, since PodHaven sets one on
-  MetricKit's reports.
+  MetricKit's reports, and every environment, since sentry-cocoa gives an
+  earlier run's report the one the app starts with: a real PodHaven crash has
+  `deployed`, its name until the app learns where it was installed from.
 - The attachment helper keeps the `sentry` CLI's reprint of a JSON attachment.
   It changes only the spacing and integers beyond 2^53, which nothing here
   needs exact, so a second way to download wasn't worth its code

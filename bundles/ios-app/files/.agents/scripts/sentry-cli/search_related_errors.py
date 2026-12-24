@@ -13,8 +13,9 @@ submission first. Once the feedback's event has expired, it says so and stops: t
 
 That search can miss MetricKit's report of a hang or crash. sentry-cocoa dates one from the start of the period that
 MetricKit covers in it, up to a day before the failure, and gives one from an earlier run no user unless the app sets
-one, and iOS can deliver it days later. So --bundle also prints the call for a wider search: the release and
-environment, from two days before the submission, for events without a user or with this one.
+one, and iOS can deliver it days later. So --bundle also prints the call for a wider search: the release, from two days
+before the submission, for events without a user or with this one. It covers every environment, since a report from an
+earlier run has the one the app starts with, not one it learned later, as from TestFlight.
 
 Each match shows its time, project, issue by short ID and, in parentheses, the numeric ID that the other helpers take,
 title, user ID, and release, and the value of each --tag KEY, such as a request ID that the app and its server share.
@@ -62,17 +63,18 @@ def plan(bundle):
         raise Failure(f"the feedback event in {path} has no readable dateCreated")
     user = (event.get("user") or {}).get("id") if isinstance(event.get("user"), dict) else None
     found = tags(event)
-    build = {key: str(found[key]) for key in ("release", "environment") if found.get(key)}
     if user:
         terms, scope = {"user.id": str(user)}, "the same person"
     elif found.get("release"):
-        terms, scope = build, "release-wide, since the event has no user ID"
+        terms = {key: str(found[key]) for key in ("release", "environment") if found.get(key)}
+        scope = "release-wide, since the event has no user ID"
     else:
         raise Failure("the feedback event has neither a user ID nor a release to search by")
     if not all(SAFE.fullmatch(value) for value in terms.values()):
         raise Failure("the feedback event's " + "/".join(terms) + " has characters a search can't hold")
-    wider = [f"{key}:{value}" for key, value in build.items() if SAFE.fullmatch(value)]
-    wider += [f"(!has:user.id OR user.id:{user})"] if user else []
+    release = str(found.get("release") or "")
+    wider = ([f"release:{release}"] if SAFE.fullmatch(release) else []) + (
+        [f"(!has:user.id OR user.id:{user})"] if user else [])
     return submitted, " ".join(f"{key}:{value}" for key, value in terms.items()), scope, " ".join(wider)
 
 

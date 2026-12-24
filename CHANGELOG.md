@@ -33,7 +33,7 @@ their evidence can't show:
   ([issue #227](https://github.com/jubishop/project-starter/issues/227)).
 - **Errors near feedback.** `search_related_errors.py --bundle` says that it can
   miss MetricKit's report of a hang or crash, and prints the call for a wider
-  search that finds one
+  search that finds one, whatever environment the report has
   ([issue #221](https://github.com/jubishop/project-starter/issues/221)).
 - **Feedback.** The skill opens the event's JSON only for what the summary
   leaves out
@@ -71,8 +71,8 @@ the thread to read first and 282 of 2,741, 83 of 84, and 95 of 95 system frames,
 and another crash's event named none. The resolver found a real issue, refused
 it as feedback and in another app, and gave a deleted issue's date. The wider
 search, given a submission time 16 hours after a real MetricKit crash report,
-found the report. No feedback was left in Sentry, so only the tests cover
-feedback itself.
+found the report, which has another environment than that install's feedback
+would. No feedback was left in Sentry, so only the tests cover feedback itself.
 
 Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
 release's code, passed the tests behind the files that `bin/sync --status`
