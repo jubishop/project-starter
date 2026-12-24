@@ -3,6 +3,73 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.37.0 — 2026-12-23
+
+### Synced
+
+In the `ios-app` bundle:
+
+- **AppTelemetry's privacy manifest.** Since 4.36.0, the package reads when
+  Sentry stored its files, which Apple lets an app do only for a declared
+  reason. The package now ships a `PrivacyInfo.xcprivacy` that declares it, and
+  its [README](bundles/ios-app/files/Packages/AppTelemetry/README.md#decisions)
+  says what an app with a manifest of its own adds
+  ([issue #217](https://github.com/jubishop/project-starter/issues/217)).
+- **App Store refusals.** When App Store Connect refuses a request, such as to
+  add a version to a review, the release commands now also report the errors
+  behind the refusal, each with the resource at fault, such as an age rating
+  that lacks an answer Apple newly requires
+  ([issue #214](https://github.com/jubishop/project-starter/issues/214)).
+
+In Project Starter itself, `bin/sync --status` now also lists each of an
+adopter's own files that names a managed script other than `bin/check`. So a
+release finds
+[the tests](docs/releases.md#tests-that-run-managed-scripts) that run one in
+place or through the adopter's own code, such as the Screenr test that 4.35.1
+broke ([issue #215](https://github.com/jubishop/project-starter/issues/215)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Pantry Dates,
+PodHaven, and Screenr: the sync changes `AppTelemetry`'s `Package.swift` and
+adds its manifest, both
+[production files](docs/releases.md#production-files-in-bundles), so it goes
+through the adopter's pull request with `bin/check --full`. No app's code needs
+a change. Only Screenr has a privacy manifest of its own, so in the same pull
+request:
+
+- **Screenr:** add `NSPrivacyAccessedAPICategoryFileTimestamp` with reason
+  `C617.1` to the `PrivacyInfo.xcprivacy` of `ios/Screenr`, `ios/ScreenrShare`,
+  and `ios/ScreenrNotificationService`, since each target links the package
+  through ScreenrKit. Have `tests/test_ios_privacy_manifest.py` scan
+  `Packages/AppTelemetry/Sources` for each target too, so it notices the
+  package's next such use.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, with the AppTelemetry
+package's tests in the iOS 27.3 Simulator with Xcode 27.3, and `bin/check-linux`
+passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On
+4.36.0's code, the new tests of the manifest, of a refused review, and of the
+scan failed.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release before only its manifest's indentation changed, passed the tests behind
+the files that the new scan lists, other than Screenr's tests of packaging a
+server release, which run only on Linux. No test runs the files it lists in
+Pantry Dates. In Screenr's clone, the manifest test that its follow-up describes
+failed until the three manifests had the new entry. A Release build of that
+clone for iPhone then held the package's manifest in the app and both
+extensions, whose programs all hold the code that reads the date. No app has
+been uploaded with the manifest yet, and only the fake App Store Connect, in the
+form of Apple's answer on 2026-12-23, has refused a review.
+
 ## 4.36.0 — 2026-12-23
 
 ### Synced
