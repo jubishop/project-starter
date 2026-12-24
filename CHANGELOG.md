@@ -3,6 +3,68 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.36.0 — 2026-12-23
+
+### Synced
+
+In the `ios-app` bundle, the `AppTelemetry` package changes in two ways:
+
+- **Report choice.** An app can let people turn off the reports it sends by
+  itself. It passes their `ReportChoice` as `reportChoice` at start and calls
+  `setReportChoice(_:)` when they change it. With reports off, only feedback
+  goes, and what waits to be sent is deleted at once, other than feedback. When
+  they are turned on again, reports carry the user and environment the app last
+  set, and nothing dated before then goes. The package's
+  [report choice](bundles/ios-app/files/Packages/AppTelemetry/README.md#decisions)
+  says what the app does. An app that passes no choice sends what it did before
+  ([issue #210](https://github.com/jubishop/project-starter/issues/210)).
+- **User on earlier runs' reports.** `processEvent` no longer sees Sentry's
+  installation ID as the user of an event that has none, such as MetricKit's
+  report of an earlier run, so an app whose ID names the install needs only to
+  check for a missing user before it sets its own. The issue triage skill no
+  longer says that every such event goes without a user
+  ([issue #213](https://github.com/jubishop/project-starter/issues/213)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Pantry Dates,
+PodHaven, and Screenr: the sync changes `AppTelemetry`'s sources,
+[production files](docs/releases.md#production-files-in-bundles), so it goes
+through the adopter's pull request with `bin/check --full`. No app's code needs
+a change for it. Two apps can then drop code of their own:
+
+- **Pantry Dates:** use the package's `ReportChoice` and `setReportChoice(_:)` in
+  place of its own `ReportChoice`, `UploadGate`, `SentryFiles`, and
+  `SentryPrivacy.keepOnlyFeedback` and `sends`, and the restart in its
+  `SentryReporter`. The package stores a choice in the same form, so choices
+  people have made stay readable. Until then its own code works as before.
+- **PodHaven:** `AppLauncher.telemetryHooks` can check only for a missing user,
+  not for Sentry's installation ID too.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, with the AppTelemetry
+package's tests in the iOS 27.0 Simulator with Xcode 27.3, and `bin/check-linux`
+passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On
+4.35.1's package, the new test of the event hook failed. With the main
+protections of the report choice taken out in turn, its tests failed.
+
+A Release program on macOS crashed for real under each choice. With reports on,
+its next launch with them off deleted the crash and sent only feedback. After
+they were turned off, a crash left nothing. After they were turned on again, the
+next launch sent the crash with the user and environment set before, and with no
+tag from then. No iPhone has run this release yet.
+
+Disposable clones of Groceries, Pantry Dates, and Screenr passed their kits'
+tests with this package, and Health's app built with it. Clones of Groceries,
+PodHaven, and Screenr passed the tests that run managed scripts. PodHaven's app
+was not built with the package, whose public API only gains names. A clone of
+Pantry Dates that used the package's choice in place of its own code passed its
+own tests of its switch.
+
 ## 4.35.1 — 2026-12-23
 
 ### Synced
