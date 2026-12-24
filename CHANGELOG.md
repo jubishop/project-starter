@@ -3,6 +3,67 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.38.0 — 2026-12-24
+
+### Synced
+
+In the `ios-app` bundle, `bin/check-ios` keeps the result bundle of a hung test
+run. When it stops a step itself, at the step's time limit or after 15 minutes
+without output, it now interrupts the step's `xcodebuild` before the SIGTERM,
+since only then does `xcodebuild` finish its bundle. The bundle names the test
+that hung, and has why others failed and their attachments, while the log of a
+run on several Simulators could name no test. Such a stop takes about half a
+minute, with the SIGTERM after at most 60 seconds. Its failure names the bundle
+and shows the log from before the stop.
+
+Every other stop, such as Ctrl-C, a SIGTERM, or a closed terminal, stays as quick
+as before and leaves no bundle, even one that comes while the check waits for a
+bundle ([issue #216](https://github.com/jubishop/project-starter/issues/216)).
+
+For an adopter's own code, `Step.stop()` in `bin/_ios_step.py` keeps the bundle
+only with `keep_bundle=True`, and `build_warning_lines()` in `bin/_ios_app.py`
+leaves out the warning that `xcodebuild` prints about such a bundle.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Pantry Dates,
+PodHaven, and Screenr: the sync changes `bin/check-ios` and `bin/_ios_app.py`,
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, run `bin/check --full`, push, and confirm CI. Only PodHaven's own
+code needs a change:
+
+- **PodHaven:** have `run()` in `bin/_swift_phases.py` call
+  `step.stop(keep_bundle=True)` at its time limit, so a hung My Mac test phase
+  leaves its bundle too, and have `bin/_build_warnings.py` call
+  `app.build_warning_lines()` in place of `app.warning_lines()`, or that stop
+  makes the next phase build from scratch.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux`
+passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.37.0's
+code, the new tests that a limit's stop leaves a bundle failed. With the bundle
+kept on every stop, those of Ctrl-C and of a check killed while it waits for a
+bundle failed.
+
+With Xcode 27.3, the bundle's supervisor stopped a package's hung test on macOS.
+A limit's stop took 32 seconds and left a bundle that named the test. Ctrl-C's
+kind took as long as 4.37.0's, and ended a limit's wait for the bundle in 0.3
+seconds. Earlier runs of a small app on two iOS 27.3 Simulators took up to 35
+seconds to leave theirs. No adopter's own app has had a hung test stopped by this
+release yet.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists. PodHaven's tests of the two files its follow-up changes passed with it
+too. No test runs the files listed in Pantry Dates.
+
 ## 4.37.0 — 2026-12-23
 
 ### Synced
