@@ -4,6 +4,7 @@ bin/version stands in for the release commands, which all run their gate and sto
 Connect or Sentry, only an origin to push its version change to.
 """
 
+from contextlib import suppress
 import json
 import os
 import signal
@@ -104,6 +105,140 @@ class CheckStops(Stops):
         process.send_signal(signal.SIGHUP)
         release.touch()
         self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+
+
+# A swift whose package tests are the step a test stops, up to the test's own code. A step records each command it starts,
+# itself first, and can wait until ps has listed the processes some number of times.
+STEP = """
+import os, signal, subprocess, sys, time
+from pathlib import Path
+base = Path(os.environ["FAKE_STEP"])
+if sys.argv[1:] == ["--version"]:
+    print("swift-driver version: 1.0 Apple Swift version 6.4")
+    sys.exit()
+
+
+def record(number, pid):
+    (base / "recording").write_text(str(pid))
+    (base / "recording").rename(base / f"command-{number}")
+
+
+def wait_for(name):
+    deadline = time.monotonic() + HANG_GUARD
+    while not (base / name).exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+"""
+# A ps that writes what it read to listing-<number>, counting its runs from 1, then runs the test's own code before it
+# prints that. paused says whether the step was paused by then.
+PS = """
+import os, signal, subprocess, sys, time
+from pathlib import Path
+base = Path(os.environ["FAKE_STEP"])
+listing = subprocess.run(["/bin/ps", *sys.argv[1:]], capture_output=True, text=True, check=True).stdout
+number = len(list(base.glob("listing-*"))) + 1
+(base / f"listing-{number}").write_text(listing)
+states = {row.split()[0]: row.split()[-1] for row in listing.splitlines()}
+paused = states.get((base / "command-0").read_text(), "").startswith("T")
+"""
+
+
+class StepStops(Stops):
+    """Stop a step that starts commands in sessions of their own meanwhile, and cut a stop short."""
+
+    def stop_step(self, step, ps=""):
+        """Stop a check whose package tests run the Python code step, with a ps that runs the code ps, and wait until
+        the check has ended."""
+        write_tool(self.tools, "swift", STEP + step)
+        write_tool(self.tools, "ps", PS + ps + "\nprint(listing, end='')\n")
+        self.addCleanup(self.end_commands)
+        process, output = self.start(FAKE_STEP=str(self.base))
+        self.wait_for(self.base / "command-0", "its step", process)
+        process.terminate()
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
+
+    def running(self):
+        """Return each command the step recorded that still runs, with its process ID."""
+        found = {}
+        for path in self.base.glob("command-*"):
+            with suppress(ProcessLookupError):
+                os.kill(int(path.read_text()), 0)
+                found[path.name] = int(path.read_text())
+        return found
+
+    def end_commands(self):
+        for pid in self.running().values():
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+    def test_a_stop_ends_each_command_that_starts_while_it_lists_them(self):
+        # Each command starts the next once ps has read the processes, and only then does the stop get that listing.
+        self.stop_step("""
+number = int(sys.argv[1]) if sys.argv[1].isdigit() else 0
+record(number, os.getpid())
+if number < 3:
+    wait_for(f"listing-{number + 1}")
+    subprocess.Popen([sys.executable, __file__, str(number + 1)], start_new_session=True)
+wait_for("never")
+""", """
+deadline = time.monotonic() + HANG_GUARD
+while number <= 3 and not (base / f"command-{number}").exists() and time.monotonic() < deadline:
+    time.sleep(0.01)
+""")
+        self.assertEqual(self.running(), {})
+        self.assertTrue((self.base / "command-3").exists())
+
+    def test_a_stop_ends_a_command_that_a_step_s_cleanup_leaves_running(self):
+        self.stop_step("""
+def clean_up(*_):
+    record(1, subprocess.Popen(["sleep", str(HANG_GUARD)], start_new_session=True).pid)
+    # The first listing from now on may have begun before that command did.
+    wait_for(f"listing-{len(list(base.glob('listing-*'))) + 2}")
+    (base / "cleaned-up").touch()
+    sys.exit()
+
+
+signal.signal(signal.SIGTERM, clean_up)
+record(0, os.getpid())
+wait_for("never")
+""")
+        self.assertTrue((self.base / "cleaned-up").exists(), "the stop didn't list the processes again meanwhile")
+        self.assertEqual(self.running(), {})
+
+    # Handles a SIGTERM, as a step that cleans up does, and else goes on once the test lets it.
+    PAUSED_STEP = """
+def clean_up(*_):
+    (base / "cleaned-up").touch()
+    sys.exit()
+
+
+signal.signal(signal.SIGTERM, clean_up)
+record(0, os.getpid())
+wait_for("go-on")
+(base / "went-on").touch()
+"""
+
+    def test_a_step_cleans_up_when_ps_fails_while_a_stop_has_it_paused(self):
+        self.stop_step(self.PAUSED_STEP, """
+if paused:
+    (base / "failed").touch()
+    sys.exit(1)
+""")
+        self.assertTrue((self.base / "failed").exists())
+        self.assertTrue((self.base / "cleaned-up").exists())
+        self.assertEqual(self.running(), {})
+
+    def test_a_step_goes_on_when_its_supervisor_is_killed_while_a_stop_has_it_paused(self):
+        self.stop_step(self.PAUSED_STEP, """
+if paused:
+    (base / "killed").touch()
+    os.kill(os.getppid(), signal.SIGKILL)
+""")
+        self.assertTrue((self.base / "killed").exists())
+        self.assertEqual(list(self.running()), ["command-0"])
+        (self.base / "go-on").touch()
+        self.wait_for(self.base / "went-on", "its step to go on")
 
 
 class ReleaseStops(Stops):
