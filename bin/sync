@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Copy a Project Starter release, with any bundles an adopter enables, into adopters, list a release's bundles, or
-report the fleet's versions, drift, files from another release, bundles, and uses of managed modules."""
+report the fleet's versions, drift, files from another release, bundles, and uses of managed scripts."""
 
 import argparse
 import ast
@@ -47,6 +47,8 @@ TRAILER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 # Managed modules that an adopter's own code may import, and the first line that makes a script without .py Python.
 MANAGED_MODULE = re.compile(r"bin/([^/]+)\.py")
 PYTHON_SHEBANG = re.compile(rb"#!.*\bpython")
+# What joins a path's parts in an adopter's code: a slash, or the quotes around parts that / or a comma separates.
+PATH_JOIN = r"""(?:/|["']\s*[,/]\s*["'])"""
 # Closing advice once files are written; an update skips checks when no manual follow-up applies.
 ADOPTED = ("No commits were made. Review git diff and finish the steps in GUIDE.md#adopt-a-repository,"
            " including bin/setup, bin/check --full, and bin/doctor, then commit.")
@@ -562,23 +564,48 @@ def own_imports(repo, managed):
     return reports
 
 
-def own_module_files(repo, managed):
-    """Describe each of the adopter's own tracked text files that names a managed module's file, and the names it uses.
+def managed_scripts(repo, managed):
+    """Map each managed script's path to a pattern for the text that names it, other than bin/check's.
 
-    Every managed script imports a managed module, which finds the repository from its own path, so a test can run a
-    managed script against a fixture only by copying a module into it. Own files are tracked files the manifest doesn't
-    list as managed, other than the manifest and Markdown pages, in any language. Only a whole file name counts, with or
-    without bin/, so test_checks.py doesn't name _checks.py. Git decides which files are text.
+    A .py name counts wherever it stands whole, with or without its folder, so test_checks.py doesn't name _checks.py.
+    A name without an extension, such as doctor, is an ordinary word, so it counts only with its folder, as bin/doctor
+    or in quoted parts, such as "bin" / "doctor". Almost every adopter's workflow and bin/check-application name
+    bin/check, which checks the real checkout, so it would list files that lead to no test.
     """
-    names = [module + ".py" for module in sorted(managed_modules(managed))]
-    if not names:
+    scripts = {}
+    for relative in set(managed) - {"bin/check"}:
+        folder, _, name = relative.rpartition("/")
+        if name.endswith(".py"):
+            pattern = ("(?:" + re.escape(folder + "/") + ")?" if folder else "") + re.escape(name) + r"(?!\w)"
+        else:
+            try:
+                with (repo / relative).open("rb") as file:
+                    if file.read(2) != b"#!":
+                        continue
+            except OSError:
+                continue
+            pattern = PATH_JOIN.join(map(re.escape, relative.split("/"))) + r"(?![\w/-]|\.\w)"
+        scripts[relative] = re.compile((r"(?<![\w.-])" + pattern).encode())
+    return scripts
+
+
+def own_script_files(repo, managed):
+    """Describe each of the adopter's own tracked text files that names a managed script's file, and the names it uses.
+
+    A test that a change to a managed script can fail leads to one of these files. To run the script against a fixture,
+    it copies in a managed module, since every managed script imports one, which finds the repository from its own path.
+    To run it in place, the test, or the adopter's own code that it runs, names the script. Own files are tracked files
+    in any language that the manifest doesn't list as managed, other than the manifest and Markdown pages. Git decides
+    which files are text.
+    """
+    scripts = managed_scripts(repo, managed)
+    if not scripts:
         return []
-    patterns = [part for name in names for part in ("-e", name)]
+    names = {relative: relative.rpartition("/")[2] for relative in scripts}
+    patterns = [part for name in sorted(set(names.values())) for part in ("-e", name)]
     found = git("grep", "--no-color", "-I", "-l", "-z", "-F", *patterns, cwd=repo, check=False)
     if found.returncode > 1:
-        return ["files naming managed modules are unknown: git grep failed: " + found.stderr.decode().strip()]
-    alternatives = b"|".join(re.escape(name.encode()) for name in names)
-    mention = re.compile(rb"(?<![\w.-])(?:bin/)?(?:" + alternatives + rb")(?!\w)")
+        return ["files naming managed scripts are unknown: git grep failed: " + found.stderr.decode().strip()]
     reports = []
     for relative in sorted(os.fsdecode(name) for name in found.stdout.split(b"\0") if name):
         path = repo / relative
@@ -586,12 +613,14 @@ def own_module_files(repo, managed):
                 or path.is_symlink() or not path.is_file()):
             continue
         try:
-            used = sorted({match.decode() for match in mention.findall(path.read_bytes())})
+            text = path.read_bytes()
         except OSError as error:
-            reports.append(relative + " has unknown module names: " + str(error))
+            reports.append(relative + " has unknown script names: " + str(error))
             continue
+        used = {re.sub(PATH_JOIN, "/", match.decode()) for script, mention in scripts.items()
+                if names[script].encode() in text for match in mention.findall(text)}
         if used:
-            reports.append(relative + " names " + ", ".join(used))
+            reports.append(relative + " names " + ", ".join(sorted(used)))
     return reports
 
 
@@ -646,7 +675,7 @@ def status(root, ref):
         line += "" if manifest["version"] == latest else "  behind " + latest + " (" + label + ")"
         mismatch = release_mismatch(repo, manifest)
         print(line + ("  " + mismatch if mismatch else ""))
-        for report in own_imports(repo, manifest["managed"]) + own_module_files(repo, manifest["managed"]):
+        for report in own_imports(repo, manifest["managed"]) + own_script_files(repo, manifest["managed"]):
             print("  " + report)
     return 0
 
@@ -670,7 +699,7 @@ def main():
     parser.add_argument("--status", action="store_true",
                         help="Report every adopter under --root, with the managed files that don't match the release"
                              " its manifest names, the managed names its own files import, and its own files that name"
-                             " a managed module, such as tests that run managed scripts")
+                             " a managed script, which lead to the tests that run one")
     parser.add_argument("--root", type=Path, default=Path("~/projects"), help="Directory containing adopters")
     parser.add_argument("--ref", help="Release tag or commit (default: latest v* tag); WORKTREE uses this checkout")
     parser.add_argument("--dry-run", action="store_true", help="Report planned changes without writing")

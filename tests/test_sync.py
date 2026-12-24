@@ -1070,6 +1070,46 @@ class SyncTests(unittest.TestCase):
         })
         self.assertEqual(imports, {"health": ["tests/test_pre_push.py imports _checks.application_checks"]})
 
+    def test_status_lists_own_files_that_name_managed_scripts(self):
+        # Files that run a managed script in place, as Screenr's did on 2026-12-23, the case issue #215 describes.
+        files = {
+            # The adopter's own script starts the managed one beside it, and its test names only the adopter's.
+            ".agents/scripts/sentry-cli/summarize_log_tails.py":
+                'subprocess.run([sys.executable, str(Path(__file__).with_name("search_related_errors.py"))])\n',
+            "tests/test_sentry_cli_helpers.py": 'run_helper("summarize_log_tails.py")\n',
+            # A path counts whole or in quoted parts, in any language.
+            "tests/test_metrickit.py": 'SUMMARIZE = ".agents/scripts/sentry-cli/summarize_metrickit_diagnostic.py"\n',
+            "tests/test_release.py": 'run([str(ROOT / "bin" / "testflight"), "bin/testflight"])\n',
+            "test/hooks.test.js": 'spawn(path.join(root, "bin", "hooks", "pre-push"));\nspawn(`${root}/bin/doctor`);\n',
+            # A script without an extension counts only by its path, since its name alone is an ordinary word.
+            "tests/test_words.py": 'WORDS = ("check", "doctor", "testflight", "hooks/pre-push")\n',
+            # Another file's name or path that only holds a managed script's names none.
+            "tests/test_others.py": 'OTHERS = ("bin/setup-application", "bin/doctor.log", "bin/setup/notes",'
+                                    ' "sbin/setup", "my_search_related_errors.py")\n',
+            # Almost every adopter runs bin/check on its real checkout, so naming it lists nothing.
+            "bin/check-application": "#!/bin/sh\n# bin/check --full runs this.\n",
+            # Nor does a managed file that isn't a script, or a page.
+            "tests/test_rules.py": 'RULES = (".swift-format", "sender_location_rule.json")\n',
+            "docs/errors.md": "Run `search_related_errors.py`, then `bin/doctor`.\n",
+        }
+        root = self.base / "projects"
+        repo = root / "screenr"
+        repo.mkdir(parents=True)
+        self.run_command("git", "init", "-b", "main", cwd=repo)
+        self.sync("--init", "--bundle", "ios-app", "--ref", "WORKTREE", str(repo))
+        for relative, text in files.items():
+            (repo / relative).parent.mkdir(parents=True, exist_ok=True)
+            (repo / relative).write_text(text)
+        self.commit(repo, "Adopt")
+
+        status = self.sync("--status", "--root", str(root), "--ref", "WORKTREE").stdout
+        self.assertEqual(status.splitlines()[1:], [
+            "  .agents/scripts/sentry-cli/summarize_log_tails.py names search_related_errors.py",
+            "  test/hooks.test.js names bin/doctor, bin/hooks/pre-push",
+            "  tests/test_metrickit.py names .agents/scripts/sentry-cli/summarize_metrickit_diagnostic.py",
+            "  tests/test_release.py names bin/testflight",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

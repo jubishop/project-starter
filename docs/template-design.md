@@ -840,6 +840,13 @@ decide-issues on 2026-11-19:
   Naming `bin/check` was rejected: 65 own files across the 19 adopters name
   it, mostly CI workflows and `bin/check-application` scripts that run it on
   the real checkout.
+- **Script file names too, since 2026-12-23:** 4.35.1 failed a Screenr test
+  that runs Screenr's own script, which starts a managed one in place, so
+  neither names a module. The scan now also lists own files that name any
+  managed script but `bin/check`, by a `.py` file name or by an extensionless
+  script's path, such as `bin/testflight`. That raised the listed files from
+  15 to 76 that day, 69 of them in the five `ios-app` adopters
+  ([issue #215](https://github.com/jubishop/project-starter/issues/215)).
 - **Any change under `starter/bin/`:** a test that runs a managed script can
   depend on any of its behavior, so the release doesn't judge which changes
   matter, and `git diff --quiet` decides. The cost is a handful of test

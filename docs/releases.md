@@ -173,21 +173,31 @@ with checks, not a sync-only commit.
 ## Tests that run managed scripts
 
 Some adopters' own tests run managed scripts, such as `bin/check`, the
-pre-push hook, or a bundle's Sentry helpers, against a fixture repository, so
-a release that changes those scripts can fail them. A sync-only adopter runs
-no checks, so such a failure would otherwise surface only when an unrelated
-later push runs the tests. Wherever it sits, every managed script relies on
-a managed module in `bin/`, such as `_checks.py`, `_knowledge.py`, or a
-bundle's `_sentry.py`, and those modules find the repository from their own
-path, so such a test copies one into its fixture. A bundle's
-[production files](#production-files-in-bundles) are the exception: the
-deploy kit's scripts in `ops/vps-service/` rely on a module beside them, but
-their syncs run the adopter's full checks anyway. `bin/sync --status`
-therefore lists, under each adopter, each of its own tracked text files that
-names any managed module in `bin/` by its file name, with or without `bin/`,
-such as `_checks.py` or `bin/_sentry.py`, and the names it uses. Only a
-whole file name counts, so `test_checks.py` doesn't name `_checks.py`. Here
-an adopter's own files are its tracked files in any language, other than
+pre-push hook, or a bundle's Sentry helpers, so a release that changes those
+scripts can fail them. A sync-only adopter runs no checks, so such a failure
+would otherwise surface only when an unrelated later push runs the tests. A
+test runs one in either of two ways:
+
+- **Against a fixture repository.** Wherever it sits, every managed script
+  relies on a managed module in `bin/`, such as `_checks.py`, `_knowledge.py`,
+  or a bundle's `_sentry.py`, and those modules find the repository from their
+  own path, so the test copies one into its fixture. A bundle's
+  [production files](#production-files-in-bundles) are the exception: the
+  deploy kit's scripts in `ops/vps-service/` rely on a module beside them, but
+  their syncs run the adopter's full checks anyway.
+- **In place.** The test, or the adopter's own code that it runs, names the
+  script. Screenr's test of its `summarize_log_tails.py` reaches the managed
+  `search_related_errors.py` that way.
+
+`bin/sync --status` therefore lists, under each adopter, each of its own
+tracked text files that names a managed script or module, and the names it
+uses. A `.py` file counts by its file name, with or without its folder, such
+as `_checks.py` or `bin/_sentry.py`. Only a whole file name counts, so
+`test_checks.py` doesn't name `_checks.py`. A script without an extension
+counts only by its path, whole or in quoted parts, such as `bin/testflight` or
+`"bin" / "testflight"`, and `bin/check` doesn't count, since almost every
+adopter's workflow and `bin/check-application` name it. Here an adopter's own
+files are its tracked files in any language, other than
 `.project-starter.json`, Markdown pages, and the files its manifest lists as
 managed. A listed file that runs no managed script, such as one that names a
 module in a list of paths, costs only a test run.
@@ -196,17 +206,19 @@ When a release's diff from the previous tag changes anything under
 `starter/bin/`, or anything but a Markdown page under a bundle's `files/`, as
 `git diff --quiet <previous tag> -- starter/bin ':(glob)bundles/*/files/**' ':(exclude,glob)bundles/*/files/**/*.md'`
 reports by exiting 1, run the listed files' tests before writing its manual
-follow-up. A bundle keeps scripts outside `bin/` too, such as the `ios-app`
-Sentry helpers in `.agents/scripts/sentry-cli/`, and its scripts read its
-other files, such as `.swift-format`, so the release doesn't judge which of
-them a test depends on. The change reaches every adopter when it touches
-`starter/bin/`, and otherwise each adopter that enables a changed bundle.
-For each adopter it reaches that has a listed file, clone its current
-checkout into a disposable directory, sync the commit that holds the
-release's changes into the clone with `bin/sync --ref <commit>`, run the
-listed files' tests the way the adopter runs them, and delete the clone. An
-adopter whose test fails gets a manual follow-up that names the test and its
-fix, and takes the [fleet sync](#sync-the-fleet) steps with checks.
+follow-up: a listed test itself, and for any other listed file, the tests that
+run it, directly or through more of the adopter's own code. A bundle keeps
+scripts outside `bin/` too, such as the `ios-app` Sentry helpers in
+`.agents/scripts/sentry-cli/`, and its scripts read its other files, such as
+`.swift-format`, so the release doesn't judge which of them a test depends on.
+The change reaches every adopter when it touches `starter/bin/`, and otherwise
+each adopter that enables a changed bundle. For each adopter it reaches that
+has a listed file, clone its current checkout into a disposable directory,
+sync the commit that holds the release's changes into the clone with
+`bin/sync --ref <commit>`, run the listed files' tests the way the adopter
+runs them, and delete the clone. An adopter whose test fails gets a manual
+follow-up that names the test and its fix, and takes the
+[fleet sync](#sync-the-fleet) steps with checks.
 
 ## Files from another release
 
