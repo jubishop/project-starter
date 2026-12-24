@@ -39,7 +39,10 @@ class Release(Fixture):
                     {telemetry: (self.repo / telemetry).read_text() + "// Changed\n"})
         self.commit("📝 docs(telemetry): Describe hangs",
                     {"Packages/AppTelemetry/README.md": "# AppTelemetry, documented\n"})
-        result = self.run_command("bin/testflight")
+        own_sentry = self.base / "own-sentry"
+        own_sentry.write_text('#!/bin/sh\necho "$1 $2" >> "$0.calls"\nexec sentry "$@"\n')
+        own_sentry.chmod(0o755)
+        result = self.run_command("bin/testflight", env={"SENTRY_BIN": str(own_sentry)})
         head = self.git("rev-parse", "HEAD")
         # The App Store version moved to its first TestFlight version in a commit of the version file alone, pushed
         # straight to main with the adopter's trailers.
@@ -90,6 +93,9 @@ class Release(Fixture):
         self.assertEqual(commits["args"], ["release", "set-commits", "example-org/com.example.App@1.0.1+10",
                                            "--from", "v1.0b9"])
         self.assertEqual(commits["head"], head)
+        # Every one of those calls ran the CLI that SENTRY_BIN names, whose login the release checked first.
+        self.assertEqual(Path(f"{own_sentry}.calls").read_text().splitlines(),
+                         [" ".join(event["args"][:2]) for event in self.events("sentry")])
         # The tag holds the notes, origin has it, and its GitHub release does too.
         self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.1b10")
         self.assertEqual(self.git("tag", "--list", "--format=%(contents)", "v1.0.1b10").strip(), notes)

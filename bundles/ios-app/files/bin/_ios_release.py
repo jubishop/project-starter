@@ -602,7 +602,7 @@ def upload_debug_files(found, archive, folder, tag):
     extension's, since without them crash frames lack files, lines, and local function names."""
     output = folder / "sentry-upload.log"
     log(f"==> Uploading the debug files to Sentry; the log is {output}")
-    run_tool(["sentry", "debug-files", "upload", str(archive), "--wait"],
+    run_tool([_sentry.cli(), "debug-files", "upload", str(archive), "--wait"],
              "Uploading the debug files to Sentry failed",
              env={**app.environment(), "SENTRY_ORG": found.sentry_org, "SENTRY_PROJECT": found.sentry_project,
                   "SENTRY_NO_CACHE": "1"}, output=output)

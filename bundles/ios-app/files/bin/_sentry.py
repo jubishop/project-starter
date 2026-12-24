@@ -136,12 +136,18 @@ def cli_error(stderr):
     return oneline(next((line for line in lines if line.startswith("Error:")), lines[-1] if lines else ""), 300)
 
 
-def sentry(*args, raw=False):
-    """Run the sentry CLI, SENTRY_BIN or the one on PATH, and return its output; a failure names the command."""
+def cli():
+    """Return the sentry CLI to run: SENTRY_BIN or the one on PATH."""
     binary = os.environ.get("SENTRY_BIN") or shutil.which("sentry")
     if not binary:
         raise Failure("the sentry CLI is required on PATH: install it from https://cli.sentry.dev, "
                       "then run sentry auth login")
+    return binary
+
+
+def sentry(*args, raw=False):
+    """Run the sentry CLI and return its output; a failure names the command."""
+    binary = cli()
     try:
         result = subprocess.run([binary, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as error:
