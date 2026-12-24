@@ -251,6 +251,13 @@ os.execv({str(fakes / "xcodebuild")!r}, sys.argv)
         self.assert_no_simulators(report)
         self.assertTrue(self.starts_over())
 
+    def test_a_limit_stops_a_test_run_whose_log_is_gone(self):
+        process, output = self.start_tests("--test-timeout", "0.1")
+        (self.runs()[-1] / "tests-iPhone.log").unlink()
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
+        self.assertIn("Tests on iPhone: stopped after 0.1 minutes without finishing", output.read_text())
+        self.assertTrue((self.bundle() / "Info.plist").exists(), output.read_text())
+
 
 class StepStops(Stops):
     """Stop a step that starts commands in sessions of their own meanwhile, and cut a stop short."""

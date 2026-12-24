@@ -36,9 +36,10 @@ code needs a change:
 
 - **PodHaven:** have `run()` in `bin/_swift_phases.py` call
   `step.stop(keep_bundle=True)` at its time limit, so a hung My Mac test phase
-  leaves its bundle too, and have `bin/_build_warnings.py` call
-  `app.build_warning_lines()` in place of `app.warning_lines()`, or that stop
-  makes the next phase build from scratch.
+  leaves its bundle too, and read `tail(log)` before that stop, since
+  `xcodebuild` ends its log with long backtraces. Have `bin/_build_warnings.py`
+  call `app.build_warning_lines()` in place of `app.warning_lines()`, or that
+  stop makes the next phase build from scratch.
 
 Every other adopter takes the
 [sync-only](docs/releases.md#sync-only-releases) path.
