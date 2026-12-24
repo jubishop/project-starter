@@ -44,8 +44,10 @@ completion signal.
 ## Helpers
 
 Run the helpers in `.agents/scripts/sentry-cli/` from the repository root.
-Read their [contracts](../../scripts/sentry-cli/README.md) only when a
-helper's output or failure needs explaining.
+Make each call as this skill gives it, without reading the helper's help or
+source first. Read its `--help`, or the helpers'
+[contracts](../../scripts/sentry-cli/README.md), only when its output or
+failure needs explaining.
 
 ## Step 0: No reference given? List unresolved issues
 
