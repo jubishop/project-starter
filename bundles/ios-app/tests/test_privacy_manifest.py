@@ -23,7 +23,7 @@ APIS = {
         {"85F4.1", "E174.1", "7D9E.1", "B728.1"},
         ("volumeAvailableCapacityKey", "volumeAvailableCapacityForImportantUsageKey",
          "volumeAvailableCapacityForOpportunisticUsageKey", "volumeTotalCapacityKey", "systemFreeSize", "systemSize",
-         "statfs(", "statvfs(", "fstatfs(", "fstatvfs(")),
+         "statfs(", "statvfs(", "fstatfs(", "fstatvfs(", "getattrlist(", "fgetattrlist(", "getattrlistat(")),
     "ActiveKeyboards": ({"3EC4.1", "54BD.1"}, ("activeInputModes",)),
     "UserDefaults": ({"CA92.1", "1C8F.1", "AC6B.1"}, ("UserDefaults", "AppStorage")),
 }
@@ -55,6 +55,9 @@ class PrivacyManifest(unittest.TestCase):
         }.items():
             with self.subTest(category=category):
                 self.assertEqual(used_categories("  let found = " + code + "\n"), {category})
+        # Apple lists this one under two categories.
+        self.assertEqual(used_categories("  getattrlist(path, &list, &buffer, size, 0)\n"),
+                         {"FileTimestamp", "DiskSpace"})
         self.assertEqual(used_categories("  // UserDefaults keeps nothing here.\n  let state = status(of: item)\n"),
                          set())
 
