@@ -54,6 +54,8 @@ give their choices. [Its tests](tests/test_sentry.py) run an adopter's copies
 against fake `sentry`, `gh`, and `claude` commands and a fake Sentry API, and
 [the summarizer's](tests/test_metrickit.py) add a fake `atos` and synthetic
 diagnostics in both formats sentry-cocoa attaches.
+[The skills'](tests/test_sentry_skills.py) run each helper call that the two
+analysis skills give.
 
 ## AppTelemetry
 

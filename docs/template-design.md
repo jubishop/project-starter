@@ -1605,6 +1605,32 @@ gives the setup; these choices shaped it:
 - A user ID never counts as a sign-in, since an app without accounts can send
   its device's identifier as one, as PodHaven does
   ([issue #209](https://github.com/jubishop/project-starter/issues/209)).
+- The skills give each helper call whole and tell agents not to read a helper's
+  help first, since agents read it even when given the call, and every later
+  turn carries it. A test runs each call the skills give, so the two can't
+  drift ([issue #230](https://github.com/jubishop/project-starter/issues/230),
+  [issue #233](https://github.com/jubishop/project-starter/issues/233)).
+- `resolve_sentry_reference.py` does the lookup that opens a triage, which had
+  needed three fixes as commands in the skills' prose, where no test could
+  reach it
+  ([issue #231](https://github.com/jubishop/project-starter/issues/231)). An item
+  that Sentry lacks is an answer, not a failure, since its tracking issue still
+  holds its history.
+- A user count of 0 for an issue with events means that none carries a user, as
+  in an app that sets none, so the summary calls it unknown, and
+  `bin/snissue` leaves it out
+  ([issue #227](https://github.com/jubishop/project-starter/issues/227)).
+- `search_related_errors.py --bundle` prints the call that finds MetricKit's
+  reports instead of running a second search, since Sentry held no feedback for
+  any app in the 90 days before 2026-12-24, and no triage was known to have
+  missed one
+  ([issue #221](https://github.com/jubishop/project-starter/issues/221)). The call
+  covers events with the person's own ID too, since PodHaven sets one on
+  MetricKit's reports.
+- The attachment helper keeps the `sentry` CLI's reprint of a JSON attachment.
+  It changes only the spacing and integers beyond 2^53, which nothing here
+  needs exact, so a second way to download wasn't worth its code
+  ([issue #232](https://github.com/jubishop/project-starter/issues/232)).
 
 ### vps-service bundle — 2026-12-16
 
@@ -1873,6 +1899,22 @@ event lacks. These choices shaped it:
   frames match, so every summary reads outermost first and a crashed thread's
   own sample falls on the frame that crashed. It goes by kind, since a hang's
   stacks are per thread too, and reads an unknown kind as rooted outermost.
+- It names the thread to read first, since the rule is fixed and a triage
+  otherwise carried it for every error
+  ([issue #224](https://github.com/jubishop/project-starter/issues/224)): a
+  hang's main thread, which `dyld` starts, or the one MetricKit attributes a
+  crash or a memory exception to. Other kinds get none, since nothing here
+  shows one.
+- Given the event, it names system frames from Sentry's stacks, since they are
+  the diagnosis when the app did none of the work
+  ([issue #235](https://github.com/jubishop/project-starter/issues/235)). It joins
+  them by address and names nothing unless each binary that both hold was
+  loaded at the same place, which differs between launches for the app's own.
+  In one real hang and two real crashes, that named 282 of 2,741 system frames,
+  83 of 84, and 95 of 95, and one crash's event named none of the other's.
+  iOS 27's form carries the same addresses, by its MetricKit interface and by
+  sentry-cocoa 9.37.0, which builds both forms' events with the same code,
+  though no live iOS 27 report here has confirmed it yet.
 - sentry-cocoa's code flattens every kind root first into the event's stack
   trace, which Sentry lists caller first, so its own crash and memory
   exception events, which AppTelemetry's 9.37.0 doesn't send, would name the
