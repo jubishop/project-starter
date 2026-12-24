@@ -20,7 +20,7 @@ APP_HANG = "AppHang"  # The mechanism of the hangs that the SDK's own tracker re
 # A function of the Sentry SDK, such as -[SentryClientInternal captureEvent:] or closure #1 in SentrySDK.capture.
 SDK_FUNCTION = re.compile(r"(?:_*\d*[-+]\[|(?:@?[a-z0-9#]+ )+)?[Ss]entry")
 EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS = 3, 4, 12, 15
-# An event's last breadcrumbs, or those up to it and after it when they run past it, and the failed requests before them.
+# An event's last breadcrumbs, or when they run past it, those up to it and after it; and failed requests from before.
 BREADCRUMBS, UP_TO, AFTER, FAILED_REQUESTS = 15, 10, 5, 5
 FAILED_STATUS = re.compile(r"[4-9][0-9]{2}", re.ASCII)
 # The breadcrumb data to show first, since a long line is cut at its end.
@@ -95,11 +95,67 @@ def described(exception):
     return f"{oneline(exception.get('type') or 'unknown type', 100)}{value}  ({', '.join(parts)})"
 
 
-def failed_by_itself(event):
-    """Whether the SDK caught a crash or a hang, rather than the app sending the event."""
-    mechanisms = [mapping(exception.get("mechanism")) for exception in entries(event, "exception")]
-    return (any(found.get("handled") is False or found.get("type") == APP_HANG for found in mechanisms)
-            or any(thread.get("crashed") for thread in entries(event, "threads")))
+def mechanisms(event):
+    """Return what raised each of an event's exceptions."""
+    return [mapping(exception.get("mechanism")) for exception in entries(event, "exception")]
+
+
+def from_metrickit(event):
+    return any(METRICKIT.match(str(found.get("type"))) for found in mechanisms(event))
+
+
+def from_hang_tracker(event):
+    return any(found.get("type") == APP_HANG for found in mechanisms(event))
+
+
+def sent_by_app(event):
+    """Whether the app sent an event itself, rather than the SDK catching a crash or a hang."""
+    return not (from_hang_tracker(event) or any(found.get("handled") is False for found in mechanisms(event))
+                or any(thread.get("crashed") for thread in entries(event, "threads")))
+
+
+def lifecycle(event):
+    """Return what an app hang's breadcrumbs say of whether the app was in the foreground, in a list, or an empty one.
+
+    The SDK's hang tracker marks every app as active in the foreground. Its breadcrumbs start with one of the category
+    started, so while that is there, none is lost, and the app's first move to the foreground would show.
+    """
+    crumbs = entries(event, "breadcrumbs")
+    states = [mapping(crumb.get("data")).get("state") for crumb in crumbs if crumb.get("category") == "app.lifecycle"]
+    if states:
+        return [f"last app.lifecycle breadcrumb {oneline(states[-1], 20)}"]
+    if any(crumb.get("category") == "started" for crumb in crumbs):
+        return ["no app.lifecycle breadcrumb, so likely never in the foreground"]
+    return []
+
+
+def state_line(event):
+    """Return a line on the app's and the device's state, leaving out what Sentry doesn't have, or no line."""
+    contexts = mapping(event.get("contexts"))
+    app, device = mapping(contexts.get("app")), mapping(contexts.get("device"))
+    launched, created = moment(launch_time(event)), moment(event.get("dateCreated"))
+    of_app, of_device = [], []
+    if launched and created:
+        seconds = int((created - launched).total_seconds())
+        of_app.append(f"launched {abs(seconds)} s {'before' if seconds >= 0 else 'after'} the event")
+    if from_hang_tracker(event):
+        of_app += lifecycle(event)
+    else:
+        of_app += [yes if app[key] else no for key, yes, no in (
+            ("in_foreground", "foreground", "background"), ("is_active", "active", "inactive"))
+                   if isinstance(app.get(key), bool)]
+    if device.get("thermal_state"):
+        of_device.append(f"thermal {oneline(device['thermal_state'], 20)}")
+    if isinstance(device.get("low_power_mode"), bool):
+        of_device.append(f"Low Power Mode {'on' if device['low_power_mode'] else 'off'}")
+    if type(device.get("free_memory")) is int:
+        of_device.append(f"{oneline(device['free_memory'] // 10**6, 20)} MB free")
+    parts = [f"{name}: {', '.join(values)}" for name, values in (("App", of_app), ("Device", of_device)) if values]
+    if parts and after(event, launch_time(event)):
+        parts.insert(0, "From a later launch:")
+    elif parts and from_metrickit(event):
+        parts.insert(0, "From when the report was made:")
+    return ["  ".join(parts)] if parts else []
 
 
 def stack(title, found, skip_sdk):
@@ -133,13 +189,12 @@ def stack(title, found, skip_sdk):
 
 def stacks(event):
     """Return the stack of the last exception that has one, and the crashed or else the current thread's."""
-    exceptions = entries(event, "exception")
-    if any(METRICKIT.match(str(mapping(exception.get("mechanism")).get("type"))) for exception in exceptions):
+    if from_metrickit(event):
         return ["Stack: summarize the raw MetricKit diagnostic the event attaches with "
                 "summarize_metrickit_diagnostic.py"]
     # The app's own capture starts in the SDK, whose frames say nothing. A crash or hang there is at them.
-    skip_sdk = not failed_by_itself(event)
-    raised = next((found for found in map(frames, reversed(exceptions)) if found), [])
+    skip_sdk = sent_by_app(event)
+    raised = next((found for found in map(frames, reversed(entries(event, "exception"))) if found), [])
     lines = stack("Exception's stack", raised, skip_sdk) if raised else []
     threads = entries(event, "threads")
     for state in ("crashed", "current"):
@@ -208,10 +263,11 @@ def breadcrumbs(event):
 
 
 def digest(event):
-    """Return an error event's build, exceptions, stacks, app-specific contexts, and breadcrumbs, in capped lines."""
+    """Return an error event's build, state, exceptions, stacks, app-specific contexts, and breadcrumbs, in capped
+    lines."""
     found = tags(event)
     lines = [f"Dist: {oneline(event.get('dist') or found.get('dist') or 'unknown', 60)}  "
-             f"Commit: {oneline(found.get('git-commit-hash') or 'unknown', 60)}"]
+             f"Commit: {oneline(found.get('git-commit-hash') or 'unknown', 60)}", *state_line(event)]
     exceptions = entries(event, "exception")
     lines += ["Exception: " + described(exception) for exception in exceptions[-EXCEPTIONS:]]
     if len(exceptions) > EXCEPTIONS:

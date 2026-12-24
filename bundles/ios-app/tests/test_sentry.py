@@ -653,7 +653,8 @@ class HelperTests(AdopterTests):
 
     def test_a_stack_fills_its_cap_with_the_frames_nearest_the_innermost(self):
         def shown(stack):
-            digest = self.digest(event("e1", [("exception", [{"type": "Hang", "stacktrace": {"frames": stack[::-1]}}])]))
+            exception = {"type": "Hang", "stacktrace": {"frames": stack[::-1]}}
+            digest = self.digest(event("e1", [("exception", [exception])]))
             return re.findall(r"^      (#\d+\*?|\.\.\. .*)", digest, re.M)
 
         def system(count):
@@ -713,8 +714,8 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         failure = breadcrumb(0, "http", url="https://example.com/early", status_code=500)
         # Sentry cuts the event's time to a whole second, so 20.5 may be before it.
         around = shown([failure, *taps(*range(1, 40))], **launched(0))
-        self.assertEqual(around[0], "40, 1 failed request; the last 10 up to the event, after 1 earlier failed request, "
-                                    "then the first 5 after it, leaving out 10 before and 14 after")
+        self.assertEqual(around[0], "40, 1 failed request; the last 10 up to the event, after 1 earlier failed "
+                                    "request, then the first 5 after it, leaving out 10 before and 14 after")
         self.assertIn("  http  failed request  ", around[1])
         self.assertEqual(around[2:], [*rows(*range(11, 21)), "      2026-12-14T00:00:20  (the event)",
                                       *rows(*range(21, 26))])
@@ -732,6 +733,38 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         ordinary = shown(taps(*range(1, 21)), **launched(0))
         self.assertTrue(ordinary[0].endswith("; the last 15"))
         self.assertEqual(ordinary[1:], rows(*range(6, 21)))
+
+    def test_the_digest_gives_the_apps_and_devices_state(self):
+        def shown(app, device, mechanism=None, crumbs=()):
+            """Return the digest's line after the build's, for an event at 00:01:00."""
+            lines = self.digest(event("e1", [("exception", [{"type": "Failure", "mechanism": {"type": mechanism}}]),
+                                             ("breadcrumbs", crumbs)], dateCreated="2026-12-14T00:01:00Z",
+                                      contexts={"app": app, "device": device})).splitlines()
+            return lines[2].strip()
+
+        app = {"app_start_time": "2026-12-14T00:00:21Z", "in_foreground": True, "is_active": False, "app_memory": 5}
+        device = {"thermal_state": "nominal", "low_power_mode": False, "free_memory": 641056768, "model": "iPhone18,1"}
+        cool = "Device: thermal nominal, Low Power Mode off, 641 MB free"
+        normal = f"App: launched 39 s before the event, foreground, inactive  {cool}"
+        self.assertEqual(shown(app, device), normal)
+        self.assertEqual(shown({**app, "app_start_time": "2026-12-14T00:33:13Z", "in_foreground": False}, device,
+                               "MXCrashDiagnostic"),
+                         "From a later launch:  App: launched 1933 s after the event, background, inactive  " + cool)
+        self.assertEqual(shown(app, device, "mx_hang_diagnostic"), "From when the report was made:  " + normal)
+        # Sentry leaves out what it doesn't have, and a server's event has neither context.
+        self.assertEqual(shown({"app_start_time": None}, {"low_power_mode": True}), "Device: Low Power Mode on")
+        self.assertEqual(shown({"is_active": True}, None), "App: active")
+        self.assertTrue(shown({}, {}).startswith("Exception: "))
+
+        # The SDK's hang tracker always calls the app active in the foreground, so only its breadcrumbs can tell.
+        started = breadcrumb(22, "started", "Breadcrumb Tracking")
+        launch = "App: launched 39 s before the event"
+        for crumbs, lifecycle in (
+                ([started], ", no app.lifecycle breadcrumb, so likely never in the foreground"),
+                ([started, breadcrumb(23, "app.lifecycle", state="active"),
+                  breadcrumb(24, "app.lifecycle", state="background")], ", last app.lifecycle breadcrumb background"),
+                ([breadcrumb(40, "touch")], "")):  # The oldest breadcrumbs are gone.
+            self.assertEqual(shown(app, None, "AppHang", crumbs), launch + lifecycle)
 
     def test_an_events_digest_stays_short_whatever_the_event_holds(self):
         long = "x" * 5000

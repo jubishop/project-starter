@@ -16,8 +16,13 @@ device, os, and user, and each --tag KEY. Evidence it can't fetch, beyond the is
 leaves its file out, and shows as unavailable: a missing file never means zero.
 
 The summary digests each representative event, in capped lines, so its JSON seldom needs opening: its dist and commit
-tag; each exception's type, value, and mechanism; the exception's stack and the crashed or else the current thread's;
-the names of the contexts the app added; and its breadcrumbs.
+tag; the app's and the device's state; each exception's type, value, and mechanism; the exception's stack and the
+crashed or else the current thread's; the names of the contexts the app added; and its breadcrumbs.
+
+The state is when the app launched, whether it was in the foreground and active, and the device's thermal state, Low
+Power Mode, and free memory, less what Sentry doesn't have. The Sentry SDK's hang tracker, with the mechanism AppHang,
+marks every app as active in the foreground, so its events give what their app.lifecycle breadcrumbs tell instead. What
+MetricKit reported has the state from when the report was made, or from a later launch, and the summary says which.
 
 A stack is numbered from the innermost frame, and shows up to 12: the first 4, then the app's own, then the next
 innermost. When the app sent the event itself, it starts after the Sentry SDK's own frames, which only captured the
