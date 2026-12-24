@@ -47,11 +47,11 @@ Every other adopter takes the
 ### Verified
 
 `bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
-suites on macOS 27.0.1 with Python 3.15.3 and Git 2.98.0, and `bin/check-linux`
-passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.37.0's
-code, the new tests that a limit's stop leaves a bundle failed. With the bundle
-kept on every stop, those of Ctrl-C and of a check killed while it waits for a
-bundle failed.
+suites on macOS 27.0.1 with Git 2.98.0 and Python 3.15.3, in both uv's build and
+Homebrew's, which GitHub's macOS runner uses. `bin/check-linux` passed them on
+Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.37.0's code, the new tests
+that a limit's stop leaves a bundle failed. With the bundle kept on every stop,
+those of Ctrl-C and of a check killed while it waits for a bundle failed.
 
 With Xcode 27.3, the bundle's supervisor stopped a package's hung test on macOS.
 A limit's stop took 32 seconds and left a bundle that named the test. Ctrl-C's
