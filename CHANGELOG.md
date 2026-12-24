@@ -3,6 +3,81 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.40.0 — 2026-12-24
+
+### Synced
+
+In the `ios-app` bundle, the Sentry helpers do more of what the
+`analyze-sentry-issue` and `analyze-sentry-feedback` skills told an agent to
+work out, so both skills are shorter, and the helpers say more plainly what
+their evidence can't show:
+
+- **Resolving a reference.** The new `resolve_sentry_reference.py` prints an
+  error issue's or feedback item's IDs, status, and link, refuses the kind the
+  other skill analyzes, and says what the audit log shows of an item Sentry no
+  longer has. It replaces the commands in both skills' Step 1
+  ([issue #231](https://github.com/jubishop/project-starter/issues/231)).
+- **Whole calls.** The skills give each helper call with its arguments and say
+  not to read a helper's help or source first
+  ([issue #230](https://github.com/jubishop/project-starter/issues/230),
+  [issue #233](https://github.com/jubishop/project-starter/issues/233)).
+- **MetricKit summaries.** `summarize_metrickit_diagnostic.py` names the thread
+  to read first and lists the threads without frames
+  ([issue #224](https://github.com/jubishop/project-starter/issues/224)). With
+  `--event-json`, the event's own JSON, it names the system frames that Sentry's
+  stack kept, and the issue digest gives that call
+  ([issue #235](https://github.com/jubishop/project-starter/issues/235)).
+- **User counts.** For an issue whose events carry no user, the fetch summary
+  says that the count is unknown instead of 0, and gives a minimum when only
+  some carry one. `bin/snissue`'s list leaves such a count of 0 out
+  ([issue #227](https://github.com/jubishop/project-starter/issues/227)).
+- **Errors near feedback.** `search_related_errors.py --bundle` says that it can
+  miss MetricKit's report of a hang or crash, and prints the call for a wider
+  search that finds one
+  ([issue #221](https://github.com/jubishop/project-starter/issues/221)).
+- **Feedback.** The skill opens the event's JSON only for what the summary
+  leaves out
+  ([issue #225](https://github.com/jubishop/project-starter/issues/225)).
+- **Attachments.** The download helper's help and the helpers' README no longer
+  promise Sentry's exact bytes for a JSON attachment, which the `sentry` CLI
+  indents and whose largest integers it rounds
+  ([issue #232](https://github.com/jubishop/project-starter/issues/232)).
+- **AppTelemetry.** Its README says to start it from the app delegate's
+  `application(_:willFinishLaunchingWithOptions:)`, not a SwiftUI `App.init`,
+  in an app that iOS can launch in the background, where sentry-cocoa otherwise
+  reports fatal hangs that never happened
+  ([issue #237](https://github.com/jubishop/project-starter/issues/237)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. Every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file, and the only app with
+false hang reports from a background launch, Health Bridge, already starts
+AppTelemetry from its delegate.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1.
+
+With Sentry's own evidence, summaries of a real hang and two real crashes named
+the thread to read first and 282 of 2,741, 83 of 84, and 95 of 95 system frames,
+and another crash's event named none. The resolver found a real issue, refused
+it as feedback and in another app, and gave a deleted issue's date. The wider
+search, given a submission time 16 hours after a real MetricKit crash report,
+found the report. No feedback was left in Sentry, so only the tests cover
+feedback itself.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists. No test runs the files listed in Pantry Dates.
+
 ## 4.39.0 — 2026-12-24
 
 ### Synced
