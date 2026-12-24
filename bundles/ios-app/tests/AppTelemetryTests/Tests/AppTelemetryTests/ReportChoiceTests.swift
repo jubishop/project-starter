@@ -238,7 +238,8 @@ extension TelemetryTests {
       telemetry.setReportChoice(.off)
 
       try await Self.wait { !delegate.ends.isEmpty }
-      #expect(delegate.ends == [.cancelled])
+      // Once that upload ends, Sentry can try it again as it closes, which the gate refuses.
+      #expect(delegate.ends.allSatisfy { $0 == .cancelled })
       capture.setNetwork(.online)
       Self.sendFeedback(telemetry)
       _ = try await capture.items(ofType: "feedback")
