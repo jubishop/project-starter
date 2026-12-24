@@ -13,7 +13,9 @@ In the `ios-app` bundle:
   feedback, which the triage commands and helpers and the release commands
   reported in place of the error. They now report the error, such as
   `Error: Issue 1001 not found.` They ask for a login only when the CLI says
-  that there is none, and otherwise say why `sentry auth status` failed
+  that there is none, and otherwise say why `sentry auth status` failed. A
+  release checks the login of the CLI that `SENTRY_BIN` names, when set, and
+  uploads its debug files with that one too
   ([issue #212](https://github.com/jubishop/project-starter/issues/212)).
 - **Stopped steps.** A command that a `bin/check-ios` step started in a session
   of its own just as the step was stopped could run on, with the check's locks.
@@ -43,8 +45,8 @@ passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. On 4.35.0's
 code, the new tests of the errors and of what a stop leaves running failed.
 Under `sentry` 4.9.0, a missing issue and a missing login gave the messages
 above. Of steps that started a command every 20 ms in a session of its own,
-4.35.0 left one running after 27 of 28 stops, and this release after none of
-228.
+4.35.0 left one running after 13 of 13 stops, and this release after none of
+71.
 
 ## 4.35.0 — 2026-12-23
 
