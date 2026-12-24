@@ -107,7 +107,9 @@ identify people.
 `sentry api <endpoint> --json` returns an envelope with an integer `status`, a
 `statusText`, and a `body`. The helpers accept only a 2xx status and a body
 of the expected shape, and name the endpoint, never the response, when either
-is wrong. Attachment downloads bypass JSON and keep Sentry's bytes exactly.
+is wrong. An attachment downloads without that envelope and keeps its bytes,
+except one Sentry serves as JSON, such as a raw MetricKit diagnostic, which the
+CLI prints again: indented, with integers beyond 2^53 rounded.
 `sentry issue view`, `issue events`, `issue list`, and `explore` print their
 own JSON, which the helpers check before use.
 

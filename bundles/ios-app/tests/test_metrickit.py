@@ -464,6 +464,31 @@ class MetricKitTests(AdopterTests):
                               "--offline", event=symbolicated_event(("dyld", 0x1000 - 4, "start"))).stdout
         self.assertIn("System frames named from the event's stack: 1 of 2; ", hang)
 
+    def test_a_diagnostic_reads_the_same_once_the_cli_has_printed_it_again(self):
+        # The CLI indents a JSON attachment and rounds integers beyond 2^53, such as a kernel frame's address.
+        kernel = {**frame("kernel", 0x200, 100), "address": 0xFFFF_FE00_1234_5200}
+        document = payload_diagnostic((True, [frame("dyld", 0x1000, 100, frame("App", 0x2000, 100, kernel))]),
+                                      hangDuration="9.9 sec")
+        raw = json.dumps(document, separators=(",", ":")).encode()
+        attachments = f"projects/{ORG}/app-ios/events/e1/attachments/"
+        self.write_sentry({
+            "api": {attachments: [{"id": "7", "name": "MXDiagnosticPayload.json", "mimetype": "application/json",
+                                   "size": len(raw)}]},
+            "raw": {f"{attachments}7/?download=1": base64.b64encode(raw).decode()}})
+        (self.work / "issue.json").write_text(json.dumps({"project": {"slug": "app-ios"}}))
+        self.run_command(".agents/scripts/sentry-cli/download_event_attachments.py", "--event", "e1", "--issue-json",
+                         str(self.work / "issue.json"), "--all", "--dir", str(self.work / "downloaded"))
+        downloaded = (self.work / "downloaded/MXDiagnosticPayload.json").read_bytes()
+        self.assertGreater(len(downloaded), len(raw))
+        self.assertNotEqual(json.loads(downloaded), document)
+
+        event = symbolicated_event(("dyld", 0x1000 - 4, "start"))
+        event["entries"][2]["data"]["images"].append(
+            {"debug_id": binary_uuid("kernel").lower(), "image_addr": hex(0xFFFF_FE00_1234_5000)})
+        summary = self.summarize(downloaded, "--offline", event=event).stdout
+        self.assertEqual(summary, self.summarize(raw, "--offline", event=event).stdout)
+        self.assertIn("System frames named from the event's stack: 1 of 2; ", summary)
+
     def test_an_event_that_is_not_the_diagnostics_names_nothing(self):
         plain = self.summarize(payload_diagnostic(MAIN_THREAD), "--offline").stdout
         kept = (("UIKitCore", 0x3000 - 4, "wrong"), (KERNEL, 0x8000, "wrong"))

@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 SENTRY = r'''
 import base64, json, os, sys
+from decimal import Decimal
 state_path = os.environ["FAKE_SENTRY"]
 state = json.load(open(state_path))
 args = sys.argv[1:]
@@ -36,6 +37,18 @@ def issue(reference):
     sys.exit("Issue not found: " + key)
 
 
+def reprinted(endpoint, data):
+    """Return a download as the CLI prints it: JSON indented, with each integer rounded to a double, and anything else
+    as it is. An event's attachment list gives the type that Sentry serves each one as."""
+    listing, _, rest = endpoint.partition("/attachments/")
+    row = next((row for row in state.get("api", {}).get(listing + "/attachments/", [])
+                if row["id"] == rest.partition("/")[0]), {})
+    if row.get("mimetype") != "application/json":
+        return data
+    document = json.loads(data, parse_int=lambda digits: int(Decimal(repr(float(digits)))))
+    return (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode()
+
+
 # fail gives the status and standard error that a command fails with, by its first two words.
 if " ".join(args[:2]) in state.get("fail", {}):
     status, message = state["fail"][" ".join(args[:2])]
@@ -52,7 +65,7 @@ if args[0] == "api":
     if any(part in endpoint for part in state.get("api_fail", [])):
         sys.exit("synthetic failure for " + endpoint)
     if "--json" not in args:
-        sys.stdout.buffer.write(base64.b64decode(state["raw"][endpoint]))
+        sys.stdout.buffer.write(reprinted(endpoint, base64.b64decode(state["raw"][endpoint])))
         sys.exit(0)
     if endpoint not in state.get("api", {}):
         print(json.dumps({"status": 404, "statusText": "Not Found", "body": {"detail": "secret detail"}}))
