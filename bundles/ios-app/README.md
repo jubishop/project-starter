@@ -68,6 +68,9 @@ the package's tests, in `tests/AppTelemetryTests`, for iOS in the Simulator,
 and then [`tests/crash_text.py`](tests/crash_text.py), which crashes the
 program in `tests/CrashText` on the Mac and checks what a real crash sends, as
 [validation](../../docs/validation.md#swift-package-tests) describes.
+[`tests/test_privacy_manifest.py`](tests/test_privacy_manifest.py) holds
+Apple's list of required-reason APIs and fails when the package's sources use a
+category that its privacy manifest doesn't declare.
 Dependabot proposes updates to the package's `sentry-cocoa` pin, as
 [latest stable toolchains](../../docs/template-design.md#latest-stable-toolchains--2026-10-09)
 describes.
