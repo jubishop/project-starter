@@ -137,7 +137,11 @@ if tool == "dwarfdump":
 if tool == "sentry":
     found = state("SENTRY_STATE")
     if args[:2] == ["auth", "status"]:
-        finish(0 if found.get("auth", True) else 1)
+        if "auth_failure" in found:
+            status, message = found["auth_failure"]
+            print(message, file=sys.stderr)
+            finish(status)
+        finish()
     if args[:2] == ["debug-files", "upload"]:
         event["env"] = {name: os.environ.get(name) for name in ("SENTRY_ORG", "SENTRY_PROJECT", "SENTRY_NO_CACHE")}
         if not found.get("skip"):

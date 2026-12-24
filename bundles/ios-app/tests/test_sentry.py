@@ -835,7 +835,31 @@ Message:
                                                                  code=1).stderr)
         self.assertIn("full 40-character", close({}, "--commit", "abc", code=2).stderr)
         self.assertIn("one of the arguments", close({}, code=2).stderr)
-        self.assertIn("Sentry authentication is required", close({"fake": {"auth": False}}, "--next", code=1).stderr)
+
+    def test_a_failed_sentry_command_reports_the_cli_s_error_and_not_its_hint(self):
+        def failed(command, status, message):
+            """Return what the helper prints when a CLI command fails with this message, and then the CLI's hint."""
+            hint = ("If this took several tries or was hard to figure out, tell the Sentry CLI team why once you're "
+                    'done: sentry cli feedback "<what you tried and what got in the way>"\n')
+            return self.close({"fake": {"fail": {command: [status, message + hint]}}}, "--next", code=1).stderr
+
+        missing = ("Error: Issue 1001 not found.\n\nTry:\n  sentry issue view example-org/1001\n\nOr:\n"
+                   "  - If this is a short ID suffix, try: sentry issue view <project>-1001\n")
+        self.assertEqual(failed("issue view", 23, missing),
+                         "Error: sentry issue view failed: Error: Issue 1001 not found.\n")
+        # As the CLI prints it when FORCE_COLOR asks for color.
+        self.assertEqual(failed("issue view", 23, missing.replace("Error:", "\x1b[91mError:\x1b[39m")),
+                         "Error: sentry issue view failed: Error: Issue 1001 not found.\n")
+        # Some errors, such as a bad argument's, start with other words.
+        self.assertEqual(failed("issue view", 252, "Reading the issue\nIssue ID is required.\n\n"),
+                         "Error: sentry issue view failed: Issue ID is required.\n")
+        self.assertEqual(failed("issue view", 1, ""), "Error: sentry issue view failed\n")
+        # Only the CLI's own word that no one is signed in asks for a login.
+        self.assertEqual(failed("auth status", 1, "Error: Can't open the local database.\n"),
+                         "Error: sentry auth status failed: Error: Can't open the local database.\n")
+        signed_out = self.close({"fake": {"auth": False}}, "--next", code=1).stderr
+        self.assertIn("Sentry authentication is required: run sentry auth login", signed_out)
+        self.assertIn("Error: Not authenticated. Run 'sentry auth login' first.", signed_out)
 
     def test_close_sentry_issue_keeps_a_service_failure_that_returns_from_staying_resolved(self):
         def changes():

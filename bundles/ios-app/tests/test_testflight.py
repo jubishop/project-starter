@@ -268,6 +268,14 @@ class Release(Fixture):
         result = self.run_command("bin/testflight", code=1)
         self.assertRegex(result.stderr, r"HEAD [0-9a-f]{12} is not origin/main [0-9a-f]{12}\. Check out main")
         self.git("reset", "--quiet", "--hard", "origin/main")
+        # Only the sentry CLI's own word that no one is signed in asks for a login.
+        for status, message, login in ((10, "Error: Not authenticated. Run 'sentry auth login' first.", True),
+                                       (1, "Error: Can't open the local database.", False)):
+            self.write_state("sentry.json", {"auth_failure": [status, message]})
+            failure = self.run_command("bin/testflight", code=1).stderr
+            self.assertIn(message, failure)
+            self.assertEqual("Sentry authentication is required" in failure, login, failure)
+        self.write_state("sentry.json", {})
         lock = self.repo / ".git/ios-app-release.lock"
         with lock.open("a+") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)

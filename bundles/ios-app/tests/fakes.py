@@ -36,8 +36,16 @@ def issue(reference):
     sys.exit("Issue not found: " + key)
 
 
+# fail gives the status and standard error that a command fails with, by its first two words.
+if " ".join(args[:2]) in state.get("fail", {}):
+    status, message = state["fail"][" ".join(args[:2])]
+    sys.stderr.write(message)
+    sys.exit(status)
 if args[:2] == ["auth", "status"]:
-    sys.exit(0 if state.get("auth", True) else 1)
+    if state.get("auth", True):
+        sys.exit(0)
+    print("Error: Not authenticated. Run 'sentry auth login' first.", file=sys.stderr)
+    sys.exit(10)
 if args[0] == "api":
     endpoint = args[1]
     # api_fail lists parts of endpoints whose requests fail, as the CLI does, naming the request.

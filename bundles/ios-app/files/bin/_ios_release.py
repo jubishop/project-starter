@@ -180,13 +180,11 @@ def require_github():
 
 def require_sentry():
     os.environ["SENTRY_NO_CACHE"] = "1"  # The CLI's cache could answer from before this release's uploads.
-    found = signed_in("sentry", "auth", "status")
-    why = "a release uploads its debug files and lists its commits in Sentry."
-    if found is None:
-        raise asc.Failure(f"sentry is not installed, and {why} Install it from https://cli.sentry.dev, then run "
-                          "sentry auth login.")
-    if not found:
-        raise asc.Failure(f"sentry is not signed in, and {why} Run sentry auth login.")
+    try:
+        _sentry.require_auth()
+    except _sentry.Failure as error:
+        raise asc.Failure("A release uploads its debug files and lists its commits in Sentry, which needs the sentry "
+                          f"CLI: {error}") from None
 
 
 @contextmanager
