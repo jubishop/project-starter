@@ -145,8 +145,12 @@ class AppStoreConnect:
         self.reviews[identifier] = {"state": state, "items": list(items)}
         return identifier
 
-    def fail(self, method, path, status=500, detail="Apple is unavailable", times=1):
-        self.failures[(method, path)] = [(status, detail)] * times
+    def fail(self, method, path, status=500, detail="Apple is unavailable", times=1, associated=None):
+        """Refuse the next requests, with any associated errors, which Apple maps from each resource at fault."""
+        error = {"title": "Refused", "detail": detail}
+        if associated:
+            error["meta"] = {"associatedErrors": associated}
+        self.failures[(method, path)] = [(status, error)] * times
 
     def requests(self, method=None, path=None):
         return [call for call in self.calls if (method is None or call["method"] == method)
@@ -204,8 +208,8 @@ class AppStoreConnect:
                     self.hits.add((verb, pattern.pattern))
                     queued = self.failures.get((method, path))
                     if queued:
-                        status, detail = queued.pop(0)
-                        return status, {"errors": [{"title": "Refused", "detail": detail}]}
+                        status, error = queued.pop(0)
+                        return status, {"errors": [error]}
                     try:
                         return 200, handler(self, params, body, *match.groups())
                     except Refusal as refusal:

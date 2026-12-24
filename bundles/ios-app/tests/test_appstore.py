@@ -159,6 +159,31 @@ class AppStore(Fixture):
         self.assertEqual(self.git("rev-parse", "v1.2b12^{commit}"), commit)
         self.assertEqual((self.archives(), self.events("llm"), self.events("gate")), ([], [], []))
 
+    def test_release_names_each_error_behind_a_refused_review_then_resumes(self):
+        self.give_testers_head()
+        # The answer Apple gave on 2026-12-23 to an update that had never answered the age rating's newest question.
+        required = "The provided entity is missing a required attribute"
+        self.asc.fail("POST", "/v1/reviewSubmissionItems", 409, "Please check associated errors to see why.",
+                      associated={
+                          "/v1/ageRatingDeclarations/age-1": [
+                              {"code": "ENTITY_ERROR.ATTRIBUTE.REQUIRED", "title": required,
+                               "detail": "You must provide a value for the attribute 'socialMedia' with this request"},
+                              {"code": "ENTITY_ERROR.ATTRIBUTE.REQUIRED", "title": required,
+                               "detail": "You must provide a value for the attribute 'gambling' with this request"}],
+                          "/v1/appInfos/info-1": [{"title": "The app has no primary category"}]})
+        result = self.run_command("bin/appstore", code=1)
+        self.assertEqual(result.stderr.splitlines()[-1],
+                         "error: App Store Connect POST /v1/reviewSubmissionItems failed with 409: Refused: Please "
+                         "check associated errors to see why.; /v1/ageRatingDeclarations/age-1: "
+                         f"{required}: You must provide a value for the attribute 'socialMedia' with this request; "
+                         f"/v1/ageRatingDeclarations/age-1: {required}: You must provide a value for the attribute "
+                         "'gambling' with this request; /v1/appInfos/info-1: The app has no primary category")
+        # Once they are settled, repeating the command submits the same build.
+        result = self.run_command("bin/appstore")
+        self.assertIn("==> Resuming App Store 1.1, uploaded", result.stdout)
+        self.assertIn("==> App Store 1.1 (11) is WAITING_FOR_REVIEW", result.stdout)
+        self.assertEqual((len(self.uploads()), len(self.asc.reviews)), (1, 1))
+
     def test_the_first_app_store_version_takes_no_whats_new_text(self):
         self.give_testers_head()
         self.asc.versions.clear()
