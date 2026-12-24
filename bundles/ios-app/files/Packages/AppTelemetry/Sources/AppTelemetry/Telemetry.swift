@@ -56,21 +56,21 @@ public final class Telemetry: Sendable {
     if telemetry.isReporting {
       telemetry.startSentry(
         configuration.reportChoice,
-        deletingReports: configuration.reportChoice == .off
+        deletingReportsBefore: configuration.reportChoice?.deletesReportsBefore
       )
     }
     return telemetry
   }
 
   /// Applies what someone chose about the app's reports, at once, and deletes what waits to be sent,
-  /// other than feedback. The app must have passed its choice at start, so that Sentry's uploads can
-  /// be stopped. Sentry starts again, which runs `configureOptions` again. The user and environment
-  /// stay as the app last set them, but anything it has set through `SentrySDK` since launch is gone.
+  /// other than feedback. Sentry starts again, which runs `configureOptions` again. The user and
+  /// environment stay as the app last set them, but anything it has set through `SentrySDK` since
+  /// launch is gone. An app must pass its choice at start too, so a debug build that didn't stops here.
   @MainActor public func setReportChoice(_ choice: ReportChoice) {
-    precondition(
-      configuration.reportChoice != nil,
-      "Start Telemetry with a reportChoice to change it."
-    )
+    // A release build applies the choice all the same, though Sentry, whose uploads it has no gate to
+    // end, still sends what waits as it closes. Stopping would have the next launch send that crash
+    // too, just when someone had turned reports off.
+    assert(configuration.reportChoice != nil, "Start Telemetry with a reportChoice to change it.")
     let last = run.withLock { ($0.choice, $0.uploads) }
     guard isReporting, choice != last.0 else { return }
     // Sentry sends what waits as it closes, so its uploads end first.
@@ -78,7 +78,7 @@ public final class Telemetry: Sendable {
     // Sentry's crash handler keeps its copy of the scope for the next start's crash.
     SentrySDK.configureScope { $0.clear() }
     SentrySDK.close()
-    startSentry(choice, deletingReports: true)
+    startSentry(choice, deletingReportsBefore: .distantFuture)
     // The app's own initial scope can name the ones it started with.
     let environment = environment.withLock { $0 }
     if configuration.environment != .release(environment) { setEnvironment(environment) }
@@ -87,7 +87,7 @@ public final class Telemetry: Sendable {
     }
   }
 
-  private func startSentry(_ choice: ReportChoice?, deletingReports: Bool) {
+  private func startSentry(_ choice: ReportChoice?, deletingReportsBefore end: Date?) {
     let options = options(choice ?? .on(since: nil))
     var uploads: UploadGate?
     if let choice {
@@ -105,11 +105,11 @@ public final class Telemetry: Sendable {
     if !options.enableAutoSessionTracking {
       Installation(cacheDirectoryPath: options.cacheDirectoryPath).deleteSessions()
     }
-    if deletingReports {
-      // Sentry sends what waits as it starts, so the reports go first. If one stays, this start sends
-      // nothing.
+    if let end {
+      // Sentry sends what waits as it starts, with no callback to judge its date, so the reports go
+      // first. If one stays, this start sends nothing.
       do {
-        try SentryFiles(cacheDirectoryPath: options.cacheDirectoryPath).deleteReports()
+        try SentryFiles(cacheDirectoryPath: options.cacheDirectoryPath).deleteReports(before: end)
       } catch {
         Logger(subsystem: configuration.bundleID, category: "AppTelemetry")
           .error("Sending nothing, since a waiting report could not be deleted: \(error)")

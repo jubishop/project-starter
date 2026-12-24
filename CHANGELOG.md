@@ -54,16 +54,19 @@ protections of the report choice taken out in turn, its tests failed.
 
 A Release program on macOS crashed for real under each choice. With reports on,
 its next launch with them off deleted the crash and sent only feedback. After
-they were turned off, a crash left nothing. After they were turned on again, the
-next launch sent the crash with the user and environment set before, and with no
-tag from then. No iPhone has run this release yet.
+they were turned off, a crash left nothing, though the program had passed no
+choice at start. After they were turned on again, the next launch sent the crash
+with the user and environment set before, and with no tag from then. No iPhone has
+run this release yet.
 
 Disposable clones of Groceries, Pantry Dates, and Screenr passed their kits'
-tests with this package, and Health's app built with it. Clones of Groceries,
-PodHaven, and Screenr passed the tests that run managed scripts. PodHaven's app
-was not built with the package, whose public API only gains names. A clone of
-Pantry Dates that used the package's choice in place of its own code passed its
-own tests of its switch.
+tests with this package, and Health's app built with it. A clone of Pantry Dates
+that used the package's choice in place of its own code passed its own tests of
+its switch. Review then changed what a launch with reports on deletes, and what
+`setReportChoice(_:)` does in an app that passed no choice at start, without
+running those again. Clones of Groceries, PodHaven, and Screenr passed the tests
+that run managed scripts. PodHaven's app was not built with the package, whose
+public API only gains names.
 
 ## 4.35.1 — 2026-12-23
 

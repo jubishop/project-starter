@@ -10,6 +10,15 @@ public enum ReportChoice: Codable, Sendable, Equatable {
   /// Only feedback goes.
   case off
 
+  // A launch deletes the reports that earlier runs stored before this time. Turning reports on again
+  // deletes them too, but might not have been able to.
+  var deletesReportsBefore: Date? {
+    switch self {
+    case .off: .distantFuture
+    case .on(let since): since
+    }
+  }
+
   // Whether a report of this time may go.
   func sends(from time: Date?) -> Bool {
     switch self {

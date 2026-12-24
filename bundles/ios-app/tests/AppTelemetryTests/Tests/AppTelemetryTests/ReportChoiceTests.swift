@@ -346,6 +346,35 @@ extension TelemetryTests {
       #expect(try capture.items().map(\.type) == ["feedback", "attachment"])
     }
 
+    // Sentry sends the envelopes that wait as they are, with no callback to judge their dates, so the
+    // next launch tries again, though reports are on by then.
+    @Test func whatCouldNotBeDeletedStillDoesNotGoOnceReportsAreOnAgain() async throws {
+      defer { capture.close() }
+      try await leaveAnEarlierRun()
+      let reports = crashReport.deletingLastPathComponent().path(percentEncoded: false)
+      let files = FileManager.default
+      try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: reports)
+      defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: reports) }
+      let telemetry = start(.off)
+      let turnedOn = Date()
+      telemetry.setReportChoice(.on(since: turnedOn))
+      let later = TelemetryTests.earlierRunsEvent()
+      later.tags = ["run": "later"]
+      SentrySDK.capture(event: later)
+      SentrySDK.flush(timeout: 60)
+      #expect(try capture.items().isEmpty)
+      SentrySDK.close()
+      try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: reports)
+
+      _ = start(.on(since: turnedOn))
+
+      let items = try await capture.items { $0.count { $0.type == "event" } >= 1 && $0.count >= 3 }
+      #expect(items.map(\.type).sorted() == ["attachment", "event", "feedback"])
+      let events = items.filter { $0.type == "event" }
+      #expect(try events.map { TelemetryTests.tags(try $0.json) } == [["run": "later"]])
+      #expect(!files.fileExists(atPath: crashReport.path(percentEncoded: false)))
+    }
+
     // An app might check the server's certificate in a delegate of its own.
     @Test(arguments: [false, true])
     func theAppsURLSessionDelegateStillGetsItsCalls(ofItsOwnSession: Bool) async throws {

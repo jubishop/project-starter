@@ -9,22 +9,25 @@ struct SentryFiles {
     folder = URL(filePath: cacheDirectoryPath, directoryHint: .isDirectory)
   }
 
-  // Deletes each report that waits to be sent, and what Sentry gathered for the next one, but not
-  // the feedback that waits with them. The random ID Sentry keeps for the install stays, since the
-  // SDK remembers it, and Installation reads its file to keep the ID out of reports.
-  func deleteReports() throws {
-    try remove(folder.appending(path: "SentryCrash"))
+  // Deletes each report that waits to be sent, and what Sentry gathered for the next one, that it
+  // stored before a time, but not the feedback that waits with them. The random ID Sentry keeps for
+  // the install stays, since the SDK remembers it, and Installation reads its file to keep the ID out
+  // of reports.
+  func deleteReports(before end: Date) throws {
+    try remove(folder.appending(path: "SentryCrash"), before: end)
     for project in try contents(of: folder.appending(path: "io.sentry")) {
       // Each DSN has a folder. A file beside them has the next launch start with the profiler on.
       guard project.hasDirectoryPath else {
-        try remove(project)
+        try remove(project, before: end)
         continue
       }
       for item in try contents(of: project) {
         if item.lastPathComponent == "envelopes" {
-          for envelope in try contents(of: item) { try keepFeedback(in: envelope) }
+          for envelope in try contents(of: item) where Self.isStored(envelope, before: end) {
+            try keepFeedback(in: envelope)
+          }
         } else {
-          try remove(item)
+          try remove(item, before: end)
         }
       }
     }
@@ -41,7 +44,14 @@ struct SentryFiles {
     }
   }
 
-  private func remove(_ item: URL) throws {
+  // An item whose date can't be read counts as old.
+  private static func isStored(_ item: URL, before end: Date) -> Bool {
+    let stored = try? item.resourceValues(forKeys: [.creationDateKey]).creationDate
+    return stored ?? .distantPast < end
+  }
+
+  private func remove(_ item: URL, before end: Date = .distantFuture) throws {
+    guard Self.isStored(item, before: end) else { return }
     do {
       try FileManager.default.removeItem(at: item)
     } catch CocoaError.fileNoSuchFile {}

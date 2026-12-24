@@ -154,14 +154,16 @@ existed. Each choice, and what it changes for each app:
   while the feedback they send still goes, as Pantry Dates does. It stores their
   `ReportChoice`, passes it as `reportChoice` at each launch, and calls
   `setReportChoice(_:)` when they change it. The setting, its words, and the
-  privacy text stay the app's. For an app that passes none, nothing changes.
+  privacy text stay the app's. For an app that passes none, nothing changes. If it
+  calls `setReportChoice(_:)` anyway, a debug build stops, while a release applies
+  the choice until its next launch, though what waits can go as Sentry closes.
   - **Off,** Sentry gathers nothing by itself, and feedback goes without
     breadcrumbs. Telemetry checks each upload and drops one without feedback,
     such as what the app captures, or a kind that a later SDK adds.
   - **A change** holds at once: uploads under way end, and what waits to be sent
     is deleted, other than feedback and its attachments. A launch with reports
     off deletes what earlier runs left, such as a crash. If a file can't be
-    deleted, nothing goes until the next launch or change.
+    deleted, nothing goes until the next launch or change, which tries again.
   - **On again,** `.on(since:)` holds when that was. iOS can hand over its report
     of an earlier run days later, so nothing dated before then goes. MetricKit's
     metrics carry the middle of the period they cover.

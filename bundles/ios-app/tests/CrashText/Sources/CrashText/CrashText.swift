@@ -27,6 +27,9 @@ struct CrashText {
     let choice: ReportChoice? =
       switch setting {
       case "drop", "keep": nil
+      // An app that forgets to pass one still turns its reports off. Only a release build shows that,
+      // since a debug one stops to say so.
+      case "turned-off": nil
       case "off": .off
       default: .on(since: nil)
       }

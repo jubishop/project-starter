@@ -252,8 +252,9 @@ attachment. The same holds for what an earlier run left: errors and logs from
 while the device was offline, a report Sentry held back, a crash report, and
 feedback. Turning reports off ends an upload under way and keeps only the
 feedback that waits, and turning them on again keeps the user and environment
-the app last set and sends nothing dated before then. With the main protections
-taken out in turn, a test failed each time.
+the app last set and sends nothing dated before then, even at a later launch
+when it couldn't be deleted at the time. With the main protections taken out in
+turn, a test failed each time.
 
 Those tests build a crash's event by hand, so `test-swift` also makes real ones
 ([issue #201](https://github.com/jubishop/project-starter/issues/201)).
@@ -286,7 +287,9 @@ which must delete the crash and send only feedback; after they are turned off,
 which must leave no crash; and after they are turned on again, whose crash the
 next launch must send with the user and environment set before, and nothing else
 from then. Before a change cleared Sentry's scope, that crash carried a tag set
-before reports were turned off, since the crash handler keeps its own copy.
+before reports were turned off, since the crash handler keeps its own copy. The
+program that turns them off passed no choice at start, a mistake that stops a
+debug build. When it stopped a release too, the next launch sent that crash.
 
 In the sync suite, the real bundle syncs the package into a fixture adopter,
 its manifest and sources as production code, and removing the bundle
