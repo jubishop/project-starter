@@ -3,6 +3,71 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.39.0 — 2026-12-24
+
+### Synced
+
+In the `ios-app` bundle, the digest that `fetch_issue_bundle.py` prints for each
+of a Sentry issue's events holds what recent triage had to open the event's JSON
+for, and says when its evidence is weaker than it looks:
+
+- **State.** A line gives how long before the event the app launched, whether it
+  was in the foreground and active, and the device's thermal state, Low Power
+  Mode, and free memory. When MetricKit reported the event, the line says that
+  the state is from when the report was made, or from a later launch. For an app
+  hang from the SDK's own tracker, which marks every app as active in the
+  foreground, it gives what the `app.lifecycle` breadcrumbs tell instead
+  ([issue #228](https://github.com/jubishop/project-starter/issues/228)).
+- **Stack.** When the app sent the event itself, its stack starts after the
+  Sentry SDK's own frames
+  ([issue #229](https://github.com/jubishop/project-starter/issues/229)). Any
+  stack fills its 12 frames, with the next innermost after the first 4 and the
+  app's own
+  ([issue #226](https://github.com/jubishop/project-starter/issues/226)).
+- **App contexts.** Each of the first 5 contexts the app added has its values,
+  not only its name, such as the request ID of a server's failure
+  ([issue #223](https://github.com/jubishop/project-starter/issues/223)).
+- **Breadcrumbs.** When they run past the event, as MetricKit's can, the digest
+  shows the last 10 up to it and the first 5 after it, instead of the last 15,
+  and says when all of them came after it, and whether from a later launch
+  ([issue #222](https://github.com/jubishop/project-starter/issues/222)).
+- **Requests.** When no breadcrumb is a request, as in an app that keeps its
+  requests out of them, this digest and `fetch_feedback_bundle.py`'s say
+  `no requests recorded` instead of `0 failed requests`, which read as if they
+  had worked. The feedback skill says so too
+  ([issue #220](https://github.com/jubishop/project-starter/issues/220)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For Groceries: in `docs/sentry-triage.md`, end the sentence on the app's own
+requests at "leave none", since a summary no longer says `0 failed requests`
+for them.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. On 4.38.0's code, each new test failed.
+
+Digests of 14 real events of eight Sentry issues, from four apps and a server,
+showed what their triage had taken from the JSON, such as the tap right after a
+hang, the idle run loop of a false hang report, a server failure's request ID,
+and that two watchdog crashes' state and breadcrumbs came from a launch half an
+hour later. No feedback event was left in Sentry, so only the tests cover that
+digest.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists. No test runs the files listed in Pantry Dates.
+
 ## 4.38.0 — 2026-12-24
 
 ### Synced
