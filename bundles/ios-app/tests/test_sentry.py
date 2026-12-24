@@ -552,6 +552,24 @@ class HelperTests(AdopterTests):
         self.assertIn("no attachment is named gone", named)
         self.assertEqual([path.name for path in (self.work / "named").iterdir()], ["a2-evil_log.ndjson"])
 
+        # sentry api re-prints application/json attachments (indenting them and rounding integers above 2^53),
+        # while other attachments keep their bytes.
+        json_data = b'{"address":18446744073709551615,"ok":true}'
+        json_ep = f"{attachments}a4/?download=1"
+        self.write_sentry({
+            "api": {attachments: [{"id": "a4", "name": "diag.json", "size": len(json_data)},
+                                  {"id": "a2", "name": "log.ndjson", "size": len(files["a2"])}]},
+            "raw": {json_ep: base64.b64encode(json_data).decode(),
+                    f"{attachments}a2/?download=1": base64.b64encode(files["a2"]).decode()},
+            "raw_json": [json_ep]})
+        reprinted = self.work / "reprinted"
+        self.helper("download_event_attachments.py", "--event", "f1", "--issue-json", str(out / "issue.json"),
+                    "--dir", str(reprinted), "--all")
+        self.assertEqual((reprinted / "log.ndjson").read_bytes(), files["a2"])
+        diag_text = (reprinted / "diag.json").read_text()
+        self.assertIn("\n  ", diag_text)
+        self.assertNotIn("18446744073709551615", diag_text)
+
         # The person's errors near the submission: none in the narrow window, so the wider one.
         query = "project:[app-ios,app-server] user.id:u-1"
         self.write_sentry({"explore": [

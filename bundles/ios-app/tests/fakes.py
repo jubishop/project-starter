@@ -52,7 +52,14 @@ if args[0] == "api":
     if any(part in endpoint for part in state.get("api_fail", [])):
         sys.exit("synthetic failure for " + endpoint)
     if "--json" not in args:
-        sys.stdout.buffer.write(base64.b64decode(state["raw"][endpoint]))
+        data = base64.b64decode(state["raw"][endpoint])
+        if endpoint in state.get("raw_json", []):
+            # sentry api re-prints application/json responses, indenting them and rounding integers past 2^53.
+            def round_int(raw):
+                value = int(raw)
+                return float(value) if abs(value) > 2**53 else value
+            data = (json.dumps(json.loads(data, parse_int=round_int), indent=2) + "\n").encode()
+        sys.stdout.buffer.write(data)
         sys.exit(0)
     if endpoint not in state.get("api", {}):
         print(json.dumps({"status": 404, "statusText": "Not Found", "body": {"detail": "secret detail"}}))
