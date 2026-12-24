@@ -165,8 +165,11 @@ existed. Each choice, and what it changes for each app:
     off deletes what earlier runs left, such as a crash. If a file can't be
     deleted, nothing goes until the next launch or change, which tries again.
   - **On again,** `.on(since:)` holds when that was. iOS can hand over its report
-    of an earlier run days later, so nothing dated before then goes. MetricKit's
-    metrics carry the middle of the period they cover.
+    of an earlier run days later, so nothing dated before then goes. Telemetry
+    can't date what is inside a file the app attaches, so an app that attaches its
+    log to events, as PodHaven does, must leave out what it logged before then.
+    iOS doesn't date the values in MetricKit's metrics either, which no app turns
+    on, so some from a period that spans the change can go.
 
   A change restarts Sentry, so `configureOptions` and its `initialScope` run
   again. The user and environment stay as the app last set them, but the app

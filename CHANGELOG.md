@@ -14,10 +14,11 @@ In the `ios-app` bundle, the `AppTelemetry` package changes in two ways:
   `setReportChoice(_:)` when they change it. With reports off, only feedback
   goes, and what waits to be sent is deleted at once, other than feedback. When
   they are turned on again, reports carry the user and environment the app last
-  set, and nothing dated before then goes. The package's
+  set, and nothing dated before then goes, though an app that attaches its log
+  must itself leave out what it logged before then. The package's
   [report choice](bundles/ios-app/files/Packages/AppTelemetry/README.md#decisions)
-  says what the app does. An app that passes no choice sends what it did before
-  ([issue #210](https://github.com/jubishop/project-starter/issues/210)).
+  says what else the app does. An app that passes no choice sends what it did
+  before ([issue #210](https://github.com/jubishop/project-starter/issues/210)).
 - **User on earlier runs' reports.** `processEvent` no longer sees Sentry's
   installation ID as the user of an event that has none, such as MetricKit's
   report of an earlier run, so an app whose ID names the install needs only to
