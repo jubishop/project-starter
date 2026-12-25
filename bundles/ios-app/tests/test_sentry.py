@@ -726,7 +726,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
             return self.digest(event("e1", [("breadcrumbs", crumbs)], dateCreated="2026-12-14T00:00:20Z", **fields)
                                ).partition("    Breadcrumbs: ")[2].splitlines()
 
-        def launched(second):
+        def started(second):
             return {"contexts": {"app": {"app_start_time": f"2026-12-14T00:00:{second:02d}Z"}}}
 
         def taps(*seconds):
@@ -737,7 +737,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
 
         failure = breadcrumb(0, "http", url="https://example.com/early", status_code=500)
         # Sentry cuts the event's time to a whole second, so 20.5 may be before it.
-        around = shown([failure, *taps(*range(1, 40))], **launched(0))
+        around = shown([failure, *taps(*range(1, 40))], **started(0))
         self.assertEqual(around[0], "40, 1 failed request; the last 10 up to the event, after 1 earlier failed "
                                     "request, then the first 5 after it, leaving out 10 before and 14 after")
         self.assertIn("  http  failed request  ", around[1])
@@ -745,8 +745,9 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                                       *rows(*range(21, 26))])
         self.assertEqual(shown(taps(19, 22))[1:], [*rows(19), "      2026-12-14T00:00:20  (the event)", *rows(22)])
 
-        # Only the app's launch time can tell whether later breadcrumbs come from the launch that failed.
-        for fields, launch in ((launched(30), ", from a later launch"), (launched(5), ""),
+        # Sentry's start shows that later breadcrumbs come from the launch that failed only when it is before the event:
+        # one after it can be in that launch or a later one.
+        for fields, launch in ((started(30), ", perhaps from a later launch"), (started(5), ""),
                                ({}, ", perhaps from a later launch")):
             later = shown(taps(*range(31, 38)), **fields)
             self.assertIn(f", all after the event{launch}; the first 5, leaving out 2", later[0])
@@ -754,7 +755,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         self.assertTrue(shown(taps(31))[0].endswith(", all after the event, perhaps from a later launch"))
 
         # Any other event's breadcrumbs end at it.
-        ordinary = shown(taps(*range(1, 21)), **launched(0))
+        ordinary = shown(taps(*range(1, 21)), **started(0))
         self.assertTrue(ordinary[0].endswith("; the last 15"))
         self.assertEqual(ordinary[1:], rows(*range(6, 21)))
 
@@ -769,12 +770,14 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         app = {"app_start_time": "2026-12-14T00:00:21Z", "in_foreground": True, "is_active": False, "app_memory": 5}
         device = {"thermal_state": "nominal", "low_power_mode": False, "free_memory": 641056768, "model": "iPhone18,1"}
         cool = "Device: thermal nominal, Low Power Mode off, 641 MB free"
-        normal = f"App: launched 39 s before the event, foreground, inactive  {cool}"
+        normal = f"Sentry started 39 s before the event  App: foreground, inactive  {cool}"
         self.assertEqual(shown(app, device), normal)
-        self.assertEqual(shown({**app, "app_start_time": "2026-12-14T00:33:13Z", "in_foreground": False}, device,
-                               "MXCrashDiagnostic"),
-                         "From a later launch:  App: launched 1933 s after the event, background, inactive  " + cool)
         self.assertEqual(shown(app, device, "mx_hang_diagnostic"), "From when the report was made:  " + normal)
+        # A crash is never from the launch that reports it. Of anything else, a start after the event can't tell.
+        restarted = {**app, "app_start_time": "2026-12-14T00:33:13Z", "in_foreground": False}
+        after = f"Sentry started 1933 s after the event  App: background, inactive  {cool}"
+        self.assertEqual(shown(restarted, device, "MXCrashDiagnostic"), "From a later launch:  " + after)
+        self.assertEqual(shown(restarted, device), "From after the event, perhaps a later launch:  " + after)
         # From an earlier run, the SDK keeps only the Low Power Mode, which MetricKit recorded with the failure.
         self.assertEqual(shown({"app_version": "1.0"}, {"low_power_mode": True}, "mx_hang_diagnostic"),
                          "Device: Low Power Mode on")
@@ -788,46 +791,67 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
 
         # The SDK's hang tracker always calls the app active in the foreground, so only its breadcrumbs can tell.
         started = breadcrumb(22, "started", "Breadcrumb Tracking")
-        launch = "App: launched 39 s before the event"
+        start = "Sentry started 39 s before the event"
         for crumbs, lifecycle in (
-                ([started], ", no app.lifecycle breadcrumb since Sentry started, so launched in the background, hung "
-                            "before becoming active, or restarted Sentry while open"),
+                ([started], "  App: no app.lifecycle breadcrumb since Sentry started, so launched in the background, "
+                            "hung before becoming active, or restarted Sentry while open"),
                 ([started, breadcrumb(23, "app.lifecycle", state="active"),
-                  breadcrumb(24, "app.lifecycle", state="background")], ", last app.lifecycle breadcrumb background"),
+                  breadcrumb(24, "app.lifecycle", state="background")],
+                 "  App: last app.lifecycle breadcrumb background"),
                 ([breadcrumb(40, "touch")], "")):  # The oldest breadcrumbs are gone.
-            self.assertEqual(shown(app, None, "AppHang", crumbs), launch + lifecycle)
+            self.assertEqual(shown(app, None, "AppHang", crumbs), start + lifecycle)
 
-    def test_metrickits_report_of_the_launch_that_sent_it_is_never_called_a_later_launchs(self):
-        def shown(mechanism, version, launch="2026-12-14T00:00:10Z"):
-            """Return the digest of an event at 00:00:00 with breadcrumbs from 00:00:11 on, in the same launch."""
+    def test_metrickits_report_dated_before_sentry_started_says_only_that_and_shows_both_ends_of_its_breadcrumbs(self):
+        def shown(mechanism, version, start="2026-12-14T00:00:06Z", last=40):
+            """Return the digest of an event at 00:00:00, whose breadcrumbs start with Sentry, by default 6 s later."""
             return self.digest(event(
                 "e1", [("exception", [{"type": "Failure", "mechanism": {"type": mechanism}}]),
-                       ("breadcrumbs", [breadcrumb(11, "http", status_code=500),
-                                        *(breadcrumb(second, "touch") for second in range(12, 41))])],
+                       ("breadcrumbs", [breadcrumb(6, "started", "Breadcrumb Tracking"),
+                                        breadcrumb(7, "app.lifecycle", state="active"),
+                                        *(breadcrumb(second, "touch") for second in range(8, 20)),
+                                        breadcrumb(20, "http", status_code=500),
+                                        *(breadcrumb(second, "touch") for second in range(21, last + 1))])],
                 sdk={"name": "sentry.cocoa", "version": version},
-                contexts={"app": {"app_start_time": launch, "in_foreground": True}})).splitlines()
+                contexts={"app": {"app_start_time": start, "in_foreground": True}})).splitlines()
 
-        # Since 9.31.0, the SDK gives a launch time and breadcrumbs only to a report of the launch that sends it, so the
-        # period this one covers, whose start dates it, began before that launch.
-        own = shown("mx_hang_diagnostic", "9.37.0")
-        self.assertNotIn("later launch", "\n".join(own))
-        self.assertEqual(own[2:4], [
-            "    Time: from before the launch that failed, so it doesn't place the failure",
-            "    From when the report was made:  App: launched 10 s after the event, foreground"])
-        start = next(number for number, line in enumerate(own) if "Breadcrumbs: " in line)
-        self.assertEqual(own[start], "    Breadcrumbs: 30, 1 failed request, from the launch that failed, up to when "
-                                     "the report was made; the last 15, after 1 earlier failed request")
-        self.assertIn("  http  failed request  ", own[start + 1])
-        self.assertEqual(own[start + 2:], [f"      2026-12-14T00:00:{second}  touch" for second in range(26, 41)])
+        def taps(*seconds):
+            return [f"      2026-12-14T00:00:{second:02d}  touch" for second in seconds]
+
+        # Since 9.31.0, the SDK gives its start and breadcrumbs only to a report of the launch that sends it. A slow
+        # launch is dated from before the app starts Sentry, so the breadcrumbs nearest it are the first.
+        for mechanism in ("mx_app_launch_diagnostic", "mx_hang_diagnostic"):
+            with self.subTest(mechanism=mechanism):
+                own = shown(mechanism, "9.37.0")
+                self.assertEqual(own[2:4], [
+                    "    Time: from before Sentry started. The failure came before that, such as early in the launch, "
+                    "or later if the report covers a longer period; the event can't tell which",
+                    "    From when the report was made:  Sentry started 6 s after the event  App: foreground"])
+                first = next(number for number, line in enumerate(own) if "Breadcrumbs: " in line)
+                self.assertEqual(own[first:], [
+                    "    Breadcrumbs: 35, 1 failed request, from the launch that failed, up to when the report was "
+                    "made; the first 5 and the last 10, with 1 failed request from between them, leaving out 19",
+                    "      2026-12-14T00:00:06  started  Breadcrumb Tracking",
+                    "      2026-12-14T00:00:07  app.lifecycle  state=active", *taps(8, 9, 10),
+                    "      2026-12-14T00:00:20  http  failed request  status_code=500", *taps(*range(31, 41))])
+                self.assertNotRegex("\n".join(own), "later launch|launched|doesn't place")
+        few = shown("mx_app_launch_diagnostic", "9.37.0", last=20)
+        self.assertEqual(few[-16:-14], [
+            "    Breadcrumbs: 15, 1 failed request, from the launch that failed, up to when the report was made",
+            "      2026-12-14T00:00:06  started  Breadcrumb Tracking"])
         self.assertNotIn("later launch", "\n".join(shown("mx_hang_diagnostic", "9.31.0", None)))
 
-        # An app that sends a report itself, and an older SDK, add those of whatever launch sends it.
-        for mechanism, version in (("MXCrashDiagnostic", "9.37.0"), ("mx_hang_diagnostic", "9.30.3"),
-                                   ("mx_hang_diagnostic", None)):
+        # An older SDK adds those of whatever launch sends the report, as does an app that sends one itself. Only a
+        # crash's is known to be a later one.
+        for mechanism, version, state, crumbs in (
+                ("MXCrashDiagnostic", "9.37.0", "From a later launch:", "from a later launch"),
+                ("mx_hang_diagnostic", "9.30.3", "From after the event, perhaps a later launch:",
+                 "perhaps from a later launch"),
+                ("mx_hang_diagnostic", None, "From after the event, perhaps a later launch:",
+                 "perhaps from a later launch")):
             with self.subTest(mechanism=mechanism, version=version):
                 other = "\n".join(shown(mechanism, version))
-                self.assertIn("    From a later launch:  App: launched 10 s after the event, foreground\n", other)
-                self.assertIn(", all after the event, from a later launch; the first 5, leaving out 25\n", other)
+                self.assertIn(f"    {state}  Sentry started 6 s after the event  App: foreground\n", other)
+                self.assertIn(f", all after the event, {crumbs}; the first 5, leaving out 30\n", other)
                 self.assertNotIn("Time: ", other)
 
     def test_breadcrumbs_without_a_request_dont_say_that_none_failed(self):

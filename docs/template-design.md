@@ -1578,23 +1578,34 @@ gives the setup; these choices shaped it:
   MetricKit reports a failure after the fact, sometimes from the next launch,
   whose state and breadcrumbs the event then carries: two real watchdog
   crashes, which PodHaven reports itself, held only those of a launch half an
-  hour later. The digest compares the app's launch time with the event's to tell
+  hour later. The digest calls those a later launch's only for a crash, with the
+  mechanism `MXCrashDiagnostic`, which is never from the launch that reports it
   ([issue #222](https://github.com/jubishop/project-starter/issues/222),
-  [issue #228](https://github.com/jubishop/project-starter/issues/228)). An
-  event without a launch time gets no such label: since 9.35.0, sentry-cocoa
+  [issue #228](https://github.com/jubishop/project-starter/issues/228)). For any
+  other failure, it compares the event's time with `app_start_time`, which
+  sentry-cocoa sets as Sentry starts, not as the app launches, and again when
+  AppTelemetry's `setReportChoice(_:)` restarts it. When Sentry started before
+  the event, the launch that sent it is the one that failed. When it started
+  after, nothing tells, since an app can fail before it starts Sentry, as in a
+  slow launch, so the digest says only that the state is from after the event,
+  perhaps a later launch
+  ([issue #240](https://github.com/jubishop/project-starter/issues/240)). An
+  event without that time gets no label on its state: since 9.35.0, sentry-cocoa
   gives one from an earlier run only the Low Power Mode that MetricKit recorded
-  with the failure. Nor does an `mx_*` event from sentry-cocoa 9.31.0 or later,
-  which has a launch time and breadcrumbs only when the launch that sent it is
-  the one that failed. When that launch is later than the event, the digest says
-  that the event's time doesn't place the failure, and shows the last
-  breadcrumbs. The digest gives no foreground state for an `AppHang` event, since
-  sentry-cocoa 9 marks each as active in the foreground without looking, and two
-  real hangs of an app launched in the background read as if it had been open.
-  Nor does it call one without an `app.lifecycle` breadcrumb a background launch,
-  since a hang before the app becomes active, or after the app restarts Sentry,
-  has none either. It dates the free memory of a crash or a fatal hang to
-  Sentry's start: sentry-cocoa measures it again only for events the running
-  process captures, always with the thermal state, whose absence tells.
+  with the failure. Nor does an `mx_*` event from sentry-cocoa 9.31.0 or later
+  get a later launch's, since it has that time and breadcrumbs only when the
+  launch that sent it is the one that failed. When Sentry started after such an
+  event, the digest says so, and shows the first breadcrumbs as well as the
+  last: the failure came before them all or, if the report covers a longer
+  period, perhaps among them. The digest gives no foreground state for an
+  `AppHang` event, since sentry-cocoa 9 marks each as active in the foreground
+  without looking, and two real hangs of an app launched in the background read
+  as if it had been open. Nor does it call one without an `app.lifecycle`
+  breadcrumb a background launch, since a hang before the app becomes active, or
+  after the app restarts Sentry, has none either. It dates the free memory of a
+  crash or a fatal hang to Sentry's start: sentry-cocoa measures it again only
+  for events the running process captures, always with the thermal state, whose
+  absence tells.
 - MetricKit's report is dated from the start of the period that it covers. The
   helpers call that usually the time of the failure, since all three real
   reports checked on 2026-12-24 were: two crashes' periods start and end in the
