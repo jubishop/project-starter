@@ -3,6 +3,36 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.42.1 — 2026-12-25
+
+### Synced
+
+In the `ios-app` bundle, the `analyze-sentry-issue` and
+`analyze-sentry-feedback` skills search for earlier issues with the home
+`create-issue` skill's `search-issues`, not `gh issue list --search`
+([issue #247](https://github.com/jubishop/project-starter/issues/247)). The old
+command printed nothing and exited 0 for a term that GitHub misreads outside
+double quotes, such as `play()` or `don't`, so a triage could take a known
+failure for a new one. `analyze-sentry-issue` also says to put code in double
+quotes, since `search-issues` stops at a search with unquoted code that GitHub
+can't parse.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. The skills are neither
+[production](docs/releases.md#production-files-in-bundles) nor
+[checked](docs/releases.md#checked-files-in-bundles) files, so every adopter
+takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+On PodHaven's issues, each skill's command found the 4 matches for `couldn't` as
+typed and the 18 for `"play()"`, and for an unquoted `play()` it exited 1 and
+said to use double quotes. The `ios-app` suite's tests of the Sentry skills
+passed on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0.
+
 ## 4.42.0 — 2026-12-25
 
 ### Synced
