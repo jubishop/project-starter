@@ -1667,6 +1667,11 @@ gives the setup; these choices shaped it:
   ([issue #231](https://github.com/jubishop/project-starter/issues/231)). An item
   that Sentry lacks is an answer, not a failure, since its tracking issue still
   holds its history.
+- The skills search earlier issues with the home `create-issue` skill's
+  `search-issues`, not `gh issue list --search`, which prints nothing and exits
+  0 for a term GitHub misreads outside double quotes, such as `play()` or
+  `don't`, so a known failure could pass for a new one
+  ([issue #247](https://github.com/jubishop/project-starter/issues/247)).
 - A user count of 0 for an issue with events means that none carries a user, as
   in an app that sets none, so the summary calls it unknown, and
   `bin/snissue` leaves it out
