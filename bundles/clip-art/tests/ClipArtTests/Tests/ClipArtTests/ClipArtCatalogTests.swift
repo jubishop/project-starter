@@ -165,8 +165,22 @@ struct ClipArtCatalogTests {
     #expect(catalog.expiring.fallback == catalog.fallback)
   }
 
+  @Test func theRevisionIsTheSets() throws {
+    let json = #"""
+      {
+        "revision": 7, "fallback": "bag", "categories": [{"key": "other", "name": "Other"}],
+        "items": [
+          {"key": "bag", "name": "Bag", "category": "other", "expires": false, "synonyms": []}
+        ]
+      }
+      """#
+    let catalog = try ClipArtCatalog(json: Data(json.utf8))
+    #expect(catalog.revision == 7)
+    #expect(catalog.expiring.revision == 7)
+  }
+
   @Test func refusesACatalogWithoutItsFallback() {
-    let json = #"{"fallback": "bag", "categories": [], "items": []}"#
+    let json = #"{"revision": 1, "fallback": "bag", "categories": [], "items": []}"#
     #expect(throws: ClipArtCatalog.Failure.missingFallback("bag")) {
       try ClipArtCatalog(json: Data(json.utf8))
     }

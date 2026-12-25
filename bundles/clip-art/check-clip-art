@@ -3,7 +3,8 @@
 
 The catalog, catalog.json, must list its categories and then its items, grouped in the categories' order and sorted
 by key within each, every key in lowercase kebab case, say whether each expires, and name a fallback among them that
-doesn't. Apps store the keys, so every key in the latest release must stay. Each item needs a drawing,
+doesn't. Apps store the keys, so every key in the latest release must stay. They also tell a newer set by its revision,
+which must be higher than the latest release's once anything else in the catalog changed. Each item needs a drawing,
 Drawings/<key>.svg, and each drawing an item. A drawing must be an SVG on the 256-unit square canvas that uses only the
 elements and attributes the style guide allows, so CoreSVG, which draws SVGs on iOS, renders it as reviewed, and refers
 only to its own IDs. See README.md beside this script.
@@ -38,12 +39,14 @@ REFERENCE = re.compile(r"url\(#([^)]*)\)")
 def check_catalog(catalog):
     """Return the catalog's problems and its item keys."""
     problems = []
-    if not isinstance(catalog, dict) or set(catalog) != {"fallback", "categories", "items"}:
-        return ["catalog.json must be an object with exactly fallback, categories, and items"], []
+    if not isinstance(catalog, dict) or set(catalog) != {"revision", "fallback", "categories", "items"}:
+        return ["catalog.json must be an object with exactly revision, fallback, categories, and items"], []
     categories = catalog["categories"]
     items = catalog["items"]
     if not isinstance(categories, list) or not isinstance(items, list):
         return ["catalog.json's categories and items must be lists"], []
+    if type(catalog["revision"]) is not int or catalog["revision"] < 1:
+        problems.append("the revision must be a whole number from 1")
     order = {}
     for index, category in enumerate(categories):
         if not isinstance(category, dict) or set(category) != {"key", "name"}:
@@ -101,16 +104,33 @@ def check_catalog(catalog):
     return problems, keys
 
 
-def released_keys():
-    """Return the latest release's tag and the keys its catalog holds, or no keys when it has no catalog."""
+def released_catalog():
+    """Return the latest release's tag and its catalog, or None for both when it has no catalog."""
     def git(*args):
         return subprocess.run(["git", *args], cwd=BUNDLE, capture_output=True, text=True)
 
     tags = git("tag", "--list", "v[0-9]*", "--sort=-v:refname").stdout.split()
     shown = git("show", f"{tags[0]}:./{CLIP_ART.relative_to(BUNDLE)}/catalog.json") if tags else None
     if shown is None or shown.returncode:
-        return None, []
-    return tags[0], [item["key"] for item in json.loads(shown.stdout)["items"]]
+        return None, None
+    return tags[0], json.loads(shown.stdout)
+
+
+def check_release(catalog, keys):
+    """Return what in the catalog would break apps that hold the latest release's."""
+    tag, released = released_catalog()
+    if released is None:
+        return []
+    problems = [f"item {item['key']} is gone since {tag}; keep it and its key, which apps store"
+                for item in released["items"] if item["key"] not in keys]
+    # Releases before 4.41.0 had none.
+    last = released.get("revision", 0)
+    revision = catalog.get("revision")
+    if type(revision) is int and revision < last:
+        problems.append(f"the revision was {last} in {tag} and never goes down")
+    elif revision == last and catalog != released:
+        problems.append(f"the set changed since {tag}, so raise the revision to {last + 1}")
+    return problems
 
 
 def check_drawing(path):
@@ -158,9 +178,8 @@ def check():
     except (OSError, ValueError) as error:
         return [f"couldn't read catalog.json: {error}"]
     problems, keys = check_catalog(catalog)
-    tag, released = released_keys()
-    problems += [f"item {key} is gone since {tag}; keep it and its key, which apps store"
-                 for key in released if key not in keys]
+    if isinstance(catalog, dict):
+        problems += check_release(catalog, keys)
     drawings = CLIP_ART / "Drawings"
     # Skip hidden files, such as the .DS_Store Finder leaves, which Git ignores.
     files = {path.name for path in drawings.iterdir() if not path.name.startswith(".")} if drawings.is_dir() else set()

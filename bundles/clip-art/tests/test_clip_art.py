@@ -39,13 +39,13 @@ class ClipArtFixture(unittest.TestCase):
         self.work = Path(temporary.name).resolve()
         self.package = self.work / "bundle" / PACKAGE
 
-    def write_set(self, items, fallback="bag"):
+    def write_set(self, items, fallback="bag", revision=1):
         """Write a set with a drawing for each item."""
         shutil.rmtree(self.package, ignore_errors=True)
         (self.package / "Drawings").mkdir(parents=True)
         categories = [{"key": "produce", "name": "Produce"}, {"key": "other", "name": "Other"}]
-        (self.package / "catalog.json").write_text(json.dumps({"fallback": fallback, "categories": categories,
-                                                               "items": items}))
+        (self.package / "catalog.json").write_text(json.dumps({"revision": revision, "fallback": fallback,
+                                                               "categories": categories, "items": items}))
         for entry in items:
             (self.package / "Drawings" / (entry["key"] + ".svg")).write_text(DRAWING)
 
@@ -86,6 +86,10 @@ class CheckTests(ClipArtFixture):
             with self.subTest(expected):
                 self.assertEqual(problems(items), [expected])
         self.assertEqual(problems([item("apples"), bag], fallback="sack"), ["the fallback 'sack' isn't an item"])
+        for revision in (0, True, "2"):
+            with self.subTest(revision=revision):
+                self.assertEqual(problems([item("apples"), bag], revision=revision),
+                                 ["the revision must be a whole number from 1"])
 
         self.write_set([item("apples"), bag])
         drawings = self.package / "Drawings"
@@ -96,23 +100,46 @@ class CheckTests(ClipArtFixture):
             "apples.svg uses the element image, which the style guide doesn't allow",
             "apples.svg's href 'apple.png' must refer to an ID in the drawing"])
 
+    def release(self, tag, items, **options):
+        """Commit a set and tag it as a release."""
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.write_set(items, **options)
+        for args in (("init", "--quiet"), ("add", "--all"),
+                     ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet",
+                      "--message", tag), ("tag", tag)):
+            subprocess.run(["git", *args], cwd=self.work, env=env, check=True)
+
     def test_a_key_the_latest_release_has_must_stay(self):
         script = self.work / "bundle/check-clip-art"
         bag = item("bag", "other", False)
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-        for tag, items in (("v4.9.0", [item("apples"), item("pears"), bag]), ("v4.10.0", [item("apples"), bag])):
-            self.write_set(items)
-            for args in (("init", "--quiet"), ("add", "--all"),
-                         ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet",
-                          "--message", tag), ("tag", tag)):
-                subprocess.run(["git", *args], cwd=self.work, env=env, check=True)
+        self.release("v4.9.0", [item("apples"), item("pears"), bag])
+        self.release("v4.10.0", [item("apples"), bag], revision=2)
         shutil.copy2(BUNDLE / "check-clip-art", script)
-        self.write_set([item("plums"), item("red-apples"), bag])
+        self.write_set([item("plums"), item("red-apples"), bag], revision=3)
         self.assertEqual(self.check(script).stderr,
                          "clip-art: item apples is gone since v4.10.0; keep it and its key, which apps store\n")
-        self.write_set([item("apples", name="Red apples"), item("plums"), bag])
+        self.write_set([item("apples", name="Red apples"), item("plums"), bag], revision=3)
         self.assertEqual(self.check(script).stderr, "")
+
+    def test_a_set_changed_since_the_latest_release_needs_a_higher_revision(self):
+        script = self.work / "bundle/check-clip-art"
+        bag = item("bag", "other", False)
+        self.release("v4.9.0", [item("apples"), bag], revision=9)
+        self.release("v4.10.0", [item("apples"), bag], revision=10)
+        shutil.copy2(BUNDLE / "check-clip-art", script)
+        changed = "clip-art: the set changed since v4.10.0, so raise the revision to 11\n"
+        for expected, items, revision in (
+                ("", [item("apples"), bag], 10),
+                # As when only the matching gets better.
+                ("", [item("apples"), bag], 11),
+                ("clip-art: the revision was 10 in v4.10.0 and never goes down\n", [item("apples"), bag], 9),
+                (changed, [item("apples"), item("pears"), bag], 10),
+                (changed, [item("apples", synonyms=["gala"]), bag], 10),
+                ("", [item("apples"), item("pears"), bag], 11)):
+            with self.subTest(expected, revision=revision):
+                self.write_set(items, revision=revision)
+                self.assertEqual(self.check(script).stderr, expected)
 
 
 class BuildTests(ClipArtFixture):

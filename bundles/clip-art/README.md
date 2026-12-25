@@ -68,10 +68,20 @@ last made it refuse a sixth of the endings it had rightly confirmed.
 
 ## Catalog
 
-`catalog.json` names the `fallback` drawing, `grocery-bag`; lists the
-`categories`, each a `key` and a display `name`, in the order a picker shows
-them; and lists the `items`, grouped in the categories' order and sorted by
-key within each. Each item has:
+`catalog.json` gives the set's `revision`; names the `fallback` drawing,
+`grocery-bag`; lists the `categories`, each a `key` and a display `name`, in the
+order a picker shows them; and lists the `items`, grouped in the categories'
+order and sorted by key within each.
+
+The `revision` tells an app when a release brings a newer set, to pick again
+from. Two phones can hold different sets, and Groceries has the pick with the
+higher revision win on both, so the revision never goes down. `check-clip-art`
+has the first change to the catalog after a release raise it by one. Raise it too
+when a change to the [matching](files/docs/clip-art/README.md#how-matching-works)
+should reach the items that have a drawing. One drawn anew needs no other
+revision, since apps store only its key.
+
+Each item has:
 
 - `key`: the name in lowercase kebab case without accents, such as
   `jalapenos` for `Jalapeños`, naming its drawing. Apps store it, and
@@ -184,7 +194,8 @@ file. `check-clip-art` enforces these and the canvas.
 2. Add the item to `catalog.json`, in its category by key, with whether it
    expires.
 3. Draw `files/Packages/ClipArt/Drawings/<key>.svg` by the style guide.
-4. Run `bundles/clip-art/check-clip-art`.
+4. Run `bundles/clip-art/check-clip-art`, which says when the catalog needs a
+   higher `revision`.
 5. Render the new drawing beside a few existing ones on a contact sheet,
    fix any placement it reports, and check that the drawing matches them and
    reads on both backgrounds.
