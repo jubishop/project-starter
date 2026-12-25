@@ -3,6 +3,53 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.40.2 — 2026-12-24
+
+### Synced
+
+In the `ios-app` bundle, the issue digest no longer takes the time Sentry
+started, which sentry-cocoa names `app_start_time`, for the app's launch
+([issue #240](https://github.com/jubishop/project-starter/issues/240)):
+
+- **State.** It says when Sentry started, such as `Sentry started 39 s before
+  the event`, not when the app launched.
+- **Reports dated before that.** For an event that sentry-cocoa 9.31.0 or later
+  made from MetricKit's report, such as one of a slow launch, the digest says
+  that the event is from before Sentry started, and shows the first 5
+  breadcrumbs as well as the last 10. 4.40.1 said that such an event's time
+  doesn't place the failure, and left out the first ones.
+- **Later launches.** It calls the state and breadcrumbs a later launch's only
+  for a crash that MetricKit reported. For any other event from before Sentry
+  started, such as an older SDK's report of a hang, it says that they are
+  perhaps from a later launch.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. Every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed the `ios-app` suite on Ubuntu 26.04.1 with Python
+3.14.4 and Git 2.56.1. On 4.40.1's code, the new test failed.
+
+Digests of five real events read as intended: three of PodHaven's crashes keep
+a later launch's labels, and a PodHaven app hang and a Screenr hang that
+MetricKit reported are dated after Sentry started. Dated 6 seconds before that
+instead and called a slow launch, as no real event is known to be, Screenr's
+showed the breadcrumbs from both ends.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists, but for a Groceries Swift test helper and Screenr's release packaging.
+No test runs the files listed in Pantry Dates.
+
 ## 4.40.1 — 2026-12-24
 
 ### Synced
