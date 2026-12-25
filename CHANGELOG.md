@@ -3,6 +3,82 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.42.0 — 2026-12-25
+
+### Synced
+
+In the `ios-app` bundle, the Sentry triage, closeout, and daily intake improve,
+and AppTelemetry's README names more background launches:
+
+- **Issue digest.** For each event, `fetch_issue_bundle.py` prints the tags the
+  app set, without those that Sentry derives, and the event's user and trace
+  IDs, so an agent no longer opens the event's JSON for them. Like the rest of
+  the digest, they stay out of GitHub
+  ([issue #243](https://github.com/jubishop/project-starter/issues/243)).
+- **Attachments.** `download_event_attachments.py` can add to a directory that
+  an earlier download completed, so the skill's call works for a second
+  attachment of the same event. It replaces no file, and refuses a directory
+  that still holds `.incomplete`. Its help says that `--name` repeats
+  ([issue #244](https://github.com/jubishop/project-starter/issues/244)).
+- **Feedback evidence.** `analyze-sentry-feedback` no longer ranks the user's
+  triage notes above other evidence, since its opening rules call them
+  hypotheses to test
+  ([issue #245](https://github.com/jubishop/project-starter/issues/245)).
+- **Closeout.** Both skills close a stale-build recurrence with `--release`, in
+  the first release that contains the earlier fix, so that release and later
+  ones still reopen the issue. They keep `--next`, which ignores events from the
+  newest release, for a closeout with no fix at all
+  ([issue #246](https://github.com/jubishop/project-starter/issues/246)).
+- **Background launches.** AppTelemetry's README says that a notification action
+  without the `.foreground` option, and an App Intent that doesn't open the app,
+  also launch an app in the background, with no background mode
+  ([issue #241](https://github.com/jubishop/project-starter/issues/241)).
+- **Intake runner.** `sentry-intake.yml` runs on the owner's runner that a
+  private repository's `CI_TIER` variable names, so it goes on when GitHub's
+  included minutes run out. A repository without the variable, as every public
+  one is, stays on GitHub's hosted runner
+  ([issue #242](https://github.com/jubishop/project-starter/issues/242)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For two adopters, in `docs/sentry-triage.md`, which then gives only what the
+digest leaves out:
+
+- **PodHaven:** drop the `jq` call that prints each event's `log-session-id` tag
+  and user, and the sentence before it, since the digest prints both.
+- **Screenr:** say that the digest gives the user and trace IDs its searches
+  take, in place of their paths in the event's JSON.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file. Nor does the README's
+change call for one: Groceries and Screenr, which iOS launches in those two ways,
+already start Sentry from the app delegate
+([jubishop/groceries#142](https://github.com/jubishop/groceries/issues/142),
+[jubishop/screenr#1067](https://github.com/jubishop/screenr/issues/1067)).
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. The intake's tests also passed on Ubuntu 24.04 with Python 3.12.3, as the
+owner's runners have, in the image of the one that `local` picks. On 4.41.0's
+code, the new tests of the digest and of a second download failed.
+
+The digest of three real events, two of PodHaven's and one of Screenr's, gave the
+session tag, user, and trace that each has, and the skill's call downloaded a
+log and then the raw diagnostic of a fourth, which the summarizer read.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists, but for a Groceries Swift test helper and Screenr's release packaging,
+which name only files that this release leaves alone. No test runs the files
+listed in Pantry Dates.
+
 ## 4.41.0 — 2026-12-25
 
 ### Synced
