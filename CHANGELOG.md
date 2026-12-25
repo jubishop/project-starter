@@ -3,6 +3,51 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.40.1 — 2026-12-24
+
+### Synced
+
+In the `ios-app` bundle, the Sentry helpers agree on what the date of
+MetricKit's report means
+([issue #238](https://github.com/jubishop/project-starter/issues/238)):
+
+- **Issue digest.** For an event that sentry-cocoa 9.31.0 or later made from
+  MetricKit's report, the digest no longer says that the app's state and
+  breadcrumbs are from a later launch, since that SDK gives them only for the
+  launch that failed. When the event is dated from before that launch, the
+  digest says that its time doesn't place the failure, and shows the last
+  breadcrumbs instead of the first 5. An app's own `MXCrashDiagnostic` events,
+  as PodHaven sends, and those of older SDKs keep both labels.
+- **Dates.** The digest's help, and `search_related_errors.py`'s help and note,
+  say that a report is usually dated at the failure, but can be dated up to a
+  day earlier.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. Every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed the `ios-app` suite on Ubuntu 26.04.1 with Python
+3.14.4 and Git 2.56.1. On 4.40.0's code, the new test failed.
+
+Digests of three real MetricKit reports kept their labels: two of PodHaven's
+crashes have a later launch's state and breadcrumbs, and a hang of Screenr's is
+dated within its launch. Given a date from before that launch, as no real event
+is known to have, the hang's digest said that its time doesn't place the failure
+and showed the last breadcrumbs.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists. No test runs the files listed in Pantry Dates.
+
 ## 4.40.0 — 2026-12-24
 
 ### Synced
