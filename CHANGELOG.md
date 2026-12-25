@@ -3,6 +3,46 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.41.0 — 2026-12-25
+
+### Synced
+
+In the `clip-art` bundle, the catalog has a `revision`, 1 in this release, which
+`ClipArtCatalog` gives an app. It goes up with each release that changes the set,
+and never down, so an app can pick again for its items when a newer set arrives
+and tell which of two phones' picks is from the newer one, as
+[jubishop/groceries#140](https://github.com/jubishop/groceries/issues/140) needs.
+`check-clip-art` fails when the catalog changed since the latest release without a
+higher one. No drawing changed.
+
+An adopter that doesn't enable `clip-art` receives only the new version.
+
+### Manual follow-up
+
+For Groceries and Pantry Dates, which enable `clip-art`: deliver the sync as
+[production code](docs/releases.md#production-files-in-bundles). Their code and
+tests need no change for it. Pantry Dates tells a new set by a hash of the whole
+catalog, so its next build picks each food's drawing once more, unless a person
+chose it. In Groceries, the sync goes with
+[jubishop/groceries#140](https://github.com/jubishop/groceries/issues/140)'s pull
+request, which uses the revision.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, with the
+ClipArt package's tests in the iOS 27.3 Simulator with Xcode 27.3, and
+`bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. With 4.40.2's check, the new tests of the revision failed.
+
+A disposable clone of Pantry Dates synced to this release's code passed
+PantryDatesKit's tests. Groceries, synced to it with the change that uses the
+revision, passed the tests of its shared package, GroceriesKit, and two-phone
+harness.
+
 ## 4.40.2 — 2026-12-24
 
 ### Synced
