@@ -139,13 +139,12 @@ Give the user one private report, which may carry the reporter's details.
 Lead with what the person experienced, quoting the message verbatim and any
 triage notes, then the evidence with a short timeline in PT, the verdict, and
 the recommendation. Weigh the evidence roughly in this order, naming any
-disagreement between sources instead of silently picking one: the triage
-notes, unless the evidence flatly contradicts them; prior conclusions and
-shipped fixes from Step 2; Sentry notes added after the report; the person's
-errors near the report, same-user before release-wide; failed requests and
-any server evidence; the logs' timeline; the screenshots; and the message
-itself, which frames the experience but is often imprecise about cause.
-Include:
+disagreement between sources instead of silently picking one: prior
+conclusions and shipped fixes from Step 2; Sentry notes added after the
+report; the person's errors near the report, same-user before release-wide;
+failed requests and any server evidence; the logs' timeline; the screenshots;
+and the message itself, which frames the experience but is often imprecise
+about cause. Include:
 
 - What kind of feedback it is, the inferred root cause, confidence, and what
   would raise confidence.
