@@ -797,6 +797,39 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                 ([breadcrumb(40, "touch")], "")):  # The oldest breadcrumbs are gone.
             self.assertEqual(shown(app, None, "AppHang", crumbs), launch + lifecycle)
 
+    def test_metrickits_report_of_the_launch_that_sent_it_is_never_called_a_later_launchs(self):
+        def shown(mechanism, version, launch="2026-12-14T00:00:10Z"):
+            """Return the digest of an event at 00:00:00 with breadcrumbs from 00:00:11 on, in the same launch."""
+            return self.digest(event(
+                "e1", [("exception", [{"type": "Failure", "mechanism": {"type": mechanism}}]),
+                       ("breadcrumbs", [breadcrumb(11, "http", status_code=500),
+                                        *(breadcrumb(second, "touch") for second in range(12, 41))])],
+                sdk={"name": "sentry.cocoa", "version": version},
+                contexts={"app": {"app_start_time": launch, "in_foreground": True}})).splitlines()
+
+        # Since 9.31.0, the SDK gives a launch time and breadcrumbs only to a report of the launch that sends it, so the
+        # period this one covers, whose start dates it, began before that launch.
+        own = shown("mx_hang_diagnostic", "9.37.0")
+        self.assertNotIn("later launch", "\n".join(own))
+        self.assertEqual(own[2:4], [
+            "    Time: from before the launch that failed, so it doesn't place the failure",
+            "    From when the report was made:  App: launched 10 s after the event, foreground"])
+        start = next(number for number, line in enumerate(own) if "Breadcrumbs: " in line)
+        self.assertEqual(own[start], "    Breadcrumbs: 30, 1 failed request, from the launch that failed, up to when "
+                                     "the report was made; the last 15, after 1 earlier failed request")
+        self.assertIn("  http  failed request  ", own[start + 1])
+        self.assertEqual(own[start + 2:], [f"      2026-12-14T00:00:{second}  touch" for second in range(26, 41)])
+        self.assertNotIn("later launch", "\n".join(shown("mx_hang_diagnostic", "9.31.0", None)))
+
+        # An app that sends a report itself, and an older SDK, add those of whatever launch sends it.
+        for mechanism, version in (("MXCrashDiagnostic", "9.37.0"), ("mx_hang_diagnostic", "9.30.3"),
+                                   ("mx_hang_diagnostic", None)):
+            with self.subTest(mechanism=mechanism, version=version):
+                other = "\n".join(shown(mechanism, version))
+                self.assertIn("    From a later launch:  App: launched 10 s after the event, foreground\n", other)
+                self.assertIn(", all after the event, from a later launch; the first 5, leaving out 25\n", other)
+                self.assertNotIn("Time: ", other)
+
     def test_breadcrumbs_without_a_request_dont_say_that_none_failed(self):
         def title(*crumbs):
             return self.digest(event("e1", [("breadcrumbs", crumbs)], dateCreated="2026-12-14T00:00:09Z")

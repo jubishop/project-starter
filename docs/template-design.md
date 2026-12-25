@@ -1577,21 +1577,33 @@ gives the setup; these choices shaped it:
   ones ([issue #220](https://github.com/jubishop/project-starter/issues/220)).
   MetricKit reports a failure after the fact, sometimes from the next launch,
   whose state and breadcrumbs the event then carries: two real watchdog
-  crashes held only those of a launch half an hour later. The digest compares
-  the app's launch time with the event's to tell
+  crashes, which PodHaven reports itself, held only those of a launch half an
+  hour later. The digest compares the app's launch time with the event's to tell
   ([issue #222](https://github.com/jubishop/project-starter/issues/222),
   [issue #228](https://github.com/jubishop/project-starter/issues/228)). An
   event without a launch time gets no such label: since 9.35.0, sentry-cocoa
   gives one from an earlier run only the Low Power Mode that MetricKit recorded
-  with the failure. The digest gives no foreground state for an `AppHang`
-  event, since sentry-cocoa 9 marks each as active in the foreground without
-  looking, and two real hangs of an app launched in the background read as if
-  it had been open. Nor does it call one without an `app.lifecycle` breadcrumb
-  a background launch, since a hang before the app becomes active, or after the
-  app restarts Sentry, has none either. It dates the free memory of a crash or
-  a fatal hang to Sentry's start: sentry-cocoa measures it again only for
-  events the running process captures, always with the thermal state, whose
-  absence tells.
+  with the failure. Nor does an `mx_*` event from sentry-cocoa 9.31.0 or later,
+  which has a launch time and breadcrumbs only when the launch that sent it is
+  the one that failed. When that launch is later than the event, the digest says
+  that the event's time doesn't place the failure, and shows the last
+  breadcrumbs. The digest gives no foreground state for an `AppHang` event, since
+  sentry-cocoa 9 marks each as active in the foreground without looking, and two
+  real hangs of an app launched in the background read as if it had been open.
+  Nor does it call one without an `app.lifecycle` breadcrumb a background launch,
+  since a hang before the app becomes active, or after the app restarts Sentry,
+  has none either. It dates the free memory of a crash or a fatal hang to
+  Sentry's start: sentry-cocoa measures it again only for events the running
+  process captures, always with the thermal state, whose absence tells.
+- MetricKit's report is dated from the start of the period that it covers. The
+  helpers call that usually the time of the failure, since all three real
+  reports checked on 2026-12-24 were: two crashes' periods start and end in the
+  same second, and a hang's date is a second before the tap that it followed.
+  They also say that it can be up to a day earlier, since Apple's
+  `MXDiagnosticPayload.h` has a payload cover a 24-hour period. None of the
+  three has iOS 27's own form, `DiagnosticReport`, which sentry-cocoa dates from
+  the start of its time range
+  ([issue #238](https://github.com/jubishop/project-starter/issues/238)).
 - A stack the app captured itself starts after the Sentry SDK's frames, which
   carry the app's binary, so the digest tells them by function name
   ([issue #229](https://github.com/jubishop/project-starter/issues/229)). A
@@ -1625,10 +1637,12 @@ gives the setup; these choices shaped it:
   any app in the 90 days before 2026-12-24, and no triage was known to have
   missed one
   ([issue #221](https://github.com/jubishop/project-starter/issues/221)). The call
-  covers events with the person's own ID too, since PodHaven sets one on
-  MetricKit's reports, and every environment, since sentry-cocoa gives an
-  earlier run's report the one the app starts with: a real PodHaven crash has
-  `deployed`, its name until the app learns where it was installed from.
+  starts two days before the feedback, since a report can be dated up to a day
+  before its failure. It covers events with the person's own ID too, since
+  PodHaven sets one on MetricKit's reports, and every environment, since
+  sentry-cocoa gives an earlier run's report the one the app starts with: a real
+  PodHaven crash has `deployed`, its name until the app learns where it was
+  installed from.
 - The attachment helper keeps the `sentry` CLI's reprint of a JSON attachment.
   It changes only the spacing and integers beyond 2^53, which nothing here
   needs exact, so a second way to download wasn't worth its code
