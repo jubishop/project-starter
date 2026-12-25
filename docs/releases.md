@@ -9,6 +9,10 @@ into adopters, and the [changelog](../CHANGELOG.md) tells them what changed
 and what needs manual follow-up. The decisions behind this process are in the
 [template design](template-design.md#project-starter-20--2026-10-09).
 
+The commit that sets a release's version and changelog entry is part of the
+work it ships: review and land them together, so only the tag and the fleet
+sync, which commit nothing here, follow the landing.
+
 ## What sync manages
 
 | Category | Files | Sync behavior |
