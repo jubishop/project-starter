@@ -104,6 +104,20 @@ class BuildSlots(Fixture):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return lock
 
+    def wait_until_free(self, *paths):
+        """Wait until a check has given back each of these locks. They share one limit, shorter than a fake holds a step,
+        so a check that keeps a lock until that step ends fails."""
+        deadline = time.monotonic() + HANG_GUARD - 10
+        for path in paths:
+            with path.open("a") as lock:
+                while True:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        self.assertLess(time.monotonic(), deadline, f"the check still holds {path.name}")
+                        time.sleep(0.05)
+
     def taken(self):
         path = self.base / "build-slot.lock.taken"
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
@@ -156,14 +170,7 @@ class BuildSlotTests(BuildSlots):
             self.take()
         process.kill()
         process.wait()
-        deadline = time.monotonic() + HANG_GUARD
-        while True:
-            try:
-                self.take()
-                break
-            except BlockingIOError:
-                self.assertLess(time.monotonic(), deadline, "the killed check still holds its build slot")
-                time.sleep(0.05)
+        self.wait_until_free(self.slot)
 
     def test_a_run_that_builds_nothing_takes_the_validation_slot_of_a_check_that_waits_for_the_build_slot(self):
         lock = self.take()
@@ -290,13 +297,10 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
         """Hold the build slot and both lanes, start a check, wait until it stands in the wrapper's line, and return the
         check, its output, the build slot's lock, and a lane's."""
         slot, (lane, _) = self.take(), self.hold_lanes("nightly test runs", "third bin/check-ios")
-        process, output = self.start(IOS_APP_VALIDATION_SLOTS="1", **env)
+        # However long a loaded Mac takes, the check lends its validation slot only as it leaves the wrapper's line.
+        process, output = self.start(IOS_APP_VALIDATION_SLOTS="1", IOS_APP_CHECK_LEND_SECONDS=str(HANG_GUARD), **env)
         self.wait_for_text(output, "waiting for one of 1 build slots", process)
         return process, output, slot, lane
-
-    def assert_free(self, path):
-        with path.open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def report(self):
         """The report of the only run whose evidence is here."""
@@ -308,7 +312,7 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
         process, output, slot, lane = self.wait_for_both(REMOTE_FAKE_HOLD_test=str(release))
         lane.close()
         self.wait_for(f"{release}.started", "the second Mac's tests", process)
-        self.assert_free(self.validation_slot(1))
+        self.wait_until_free(self.validation_slot(1))
         # A check still in the wrapper's line would take the build slot now.
         slot.close()
         time.sleep(1)
@@ -342,8 +346,7 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
         self.wait_for(f"{self.slot}.taken", "the wrapper to take the slot", process)
         started.touch()
         self.wait_for(f"{release}.started", "the second Mac's tests", process)
-        self.take()
-        self.assert_free(self.validation_slot(1))
+        self.wait_until_free(self.slot, self.validation_slot(1))
         release.touch()
         self.finish(process, output)
         self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
