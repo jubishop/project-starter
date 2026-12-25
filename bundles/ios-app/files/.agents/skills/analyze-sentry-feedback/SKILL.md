@@ -199,10 +199,11 @@ This issue tracks [Sentry feedback `<shortId>`](<permalink>) (`<project>:<numeri
   (numeric issue ID `<related numeric-id>`) with
   `.agents/scripts/sentry-cli/close_sentry_issue.py <related numeric-id>` and
   the mode that fits: <in the app's project, the first of `sentryProjects`>
-  `--commit <merge-commit-sha>` when a merged commit fixes it, `--next` when
-  no commit does, <in a service's project, instead of those two> `--resolve`
-  once any fix is deployed, or `--archive` when it is accepted as expected
-  behavior.
+  `--commit <merge-commit-sha>` when a merged commit fixes it,
+  `--release <release>` when an earlier fix already did, with the first release
+  that contains it, `--next` when nothing does, <in a service's project,
+  instead of those three> `--resolve` once any fix is deployed, or `--archive`
+  when it is accepted as expected behavior.
 <the shared closeout handoff>
 
 What the person wrote and showed stays in Sentry.

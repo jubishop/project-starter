@@ -1542,6 +1542,15 @@ gives the setup; these choices shaped it:
   and `has_pending_commit_resolution`, read 2026-12-22). `--next` leaves an
   issue already resolved in a release alone, since a rerun would move that
   release forward and hide a failure from the ones between.
+- A stale-build recurrence closes with `--release`, in the first release that
+  contains the earlier fix, and `--next` is only for a closeout with no fix
+  ([issue #246](https://github.com/jubishop/project-starter/issues/246)). After
+  `--next`, Sentry ignores events from the newest release it knows, which
+  usually has the fix, so an incomplete fix would stay hidden until a later
+  release. After `--release`, only older releases stay quiet (its
+  `GroupResolution.has_resolution` at `d32c7ba`, read 2026-12-25). `--commit`
+  with the earlier fix was rejected, since it holds back every later event while
+  no release lists the commit.
 - Each difference took the better side. From PodHaven: leaving out
   `diagnostic-run` probe events, restoring a resolution that only probes
   regressed, the closeout's commit, release, and next-release modes, and

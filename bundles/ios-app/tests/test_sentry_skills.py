@@ -17,7 +17,7 @@ class SkillTests(AdopterTests):
 
     VALUES = {"reference": "1001", "numeric-id": "1001", "slug": "app-ios:2002", "event-id": "e1", "id": "1001",
               "attachment": "MXDiagnosticPayload.json", "query": "os:27", "key": "screen", "n": "5", "depth": "3",
-              "merge-commit-sha": SHA, "related numeric-id": "1003"}
+              "merge-commit-sha": SHA, "release": "com.example.App@1.0+8", "related numeric-id": "1003"}
 
     def calls_given(self, skill):
         """Return each helper call a skill gives, in a code span or a line of a sh block, as [helper, its arguments,

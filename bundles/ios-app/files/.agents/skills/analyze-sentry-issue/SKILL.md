@@ -194,10 +194,11 @@ This issue tracks [Sentry issue `<shortId>`](<permalink>) (numeric issue ID `<nu
   mode that fits, which fails unless Sentry recorded the closure:
   - <only in the app's project, the first of `sentryProjects`>
     `--commit <merge-commit-sha>` when a merged commit fixes it.
-  - <only in the app's project> `--next` when it closes without a fix commit,
-    such as a stale-build recurrence.
-  - <in a service's project, instead of those two> `--resolve` once any fix is
-    deployed, so its next failure reopens it.
+  - <only in the app's project> `--release <release>` for a stale-build
+    recurrence, with the first release that contains the earlier fix.
+  - <only in the app's project> `--next` when it closes with no fix at all.
+  - <in a service's project, instead of those three> `--resolve` once any fix
+    is deployed, so its next failure reopens it.
   - `--archive` when the error is accepted as expected behavior.
 <the shared closeout handoff>
 <!-- analyze-sentry-issue-findings:end -->
