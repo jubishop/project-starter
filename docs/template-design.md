@@ -1520,6 +1520,18 @@ gives the setup; these choices shaped it:
   did, so CI installs nothing; the pickers and helpers use the installed
   `sentry` CLI, which the home `track-sentry-findings` skill requires and
   which holds the user's authentication.
+- The intake runs on GitHub's hosted runner unless the `CI_TIER` repository
+  variable names one of the owner's, `nvr` or `local`
+  ([issue #242](https://github.com/jubishop/project-starter/issues/242)).
+  jubishop/home-infra's CI router sets it in each private repository, where
+  GitHub refuses hosted jobs once the account's included minutes run out, as
+  they did on 2026-10-19, and new errors and feedback would then go untracked.
+  A public repository has neither the variable nor a runner of its own, so
+  unset means hosted, unlike in the private repositories' own checks, and the
+  workflow needs no visibility check. It installs no Python: the intake's tests
+  passed on 2026-12-25 on Ubuntu 24.04's Python 3.12.3, which both of the
+  owner's runners have, with `gh`. The `sentry` environment's secret then
+  reaches those runners, which their owner trusts with it.
 - Settings are named for the whole bundle, so the release commands and the
   MetricKit summarizer share `sentryOrg` and `sentryProjects`, which lists
   the app's project first; AppTelemetry reads none, since the app passes its
