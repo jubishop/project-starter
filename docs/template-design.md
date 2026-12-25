@@ -1665,6 +1665,13 @@ gives the setup; these choices shaped it:
   It changes only the spacing and integers beyond 2^53, which nothing here
   needs exact, so a second way to download wasn't worth its code
   ([issue #232](https://github.com/jubishop/project-starter/issues/232)).
+- A later attachment download may add to the directory an earlier one completed,
+  since triage downloads an event's raw diagnostic and later its logs, with one
+  call whose directory is named for the event. It replaces no file, and refuses
+  a directory that a failed or running download left marked `.incomplete`.
+  Having the skill ask for a fresh directory each time was rejected, since the
+  skill gives its calls whole
+  ([issue #244](https://github.com/jubishop/project-starter/issues/244)).
 
 ### vps-service bundle — 2026-12-16
 

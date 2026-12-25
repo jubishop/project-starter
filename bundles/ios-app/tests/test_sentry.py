@@ -605,6 +605,46 @@ class HelperTests(AdopterTests):
         self.assertIn("must not exist yet", self.helper("search_related_errors.py", "--period", "1d", "--query", "x",
                                                    "--out", str(self.work / "related.json"), code=1).stderr)
 
+    def test_a_later_download_adds_to_the_directory_an_earlier_one_completed(self):
+        listing = f"projects/{ORG}/app-ios/events/e1/attachments/"
+        names = {"a1": "metrickit.json", "a2": "recent-log.ndjson", "a3": "widget-log.ndjson"}
+        state = {"api": {listing: [{"id": key, "name": name} for key, name in names.items()]},
+                 "raw": {f"{listing}{key}/?download=1": base64.b64encode(name.encode()).decode()
+                         for key, name in names.items()}}
+        (self.work / "issue.json").write_text(json.dumps(self.ISSUE))
+        directory = self.work / "attachments/e1"
+
+        def download(*chosen, into=directory, code=0, **fake):
+            self.write_sentry({**state, **fake})
+            result = self.helper("download_event_attachments.py", "--event", "e1", "--issue-json",
+                                 str(self.work / "issue.json"), "--dir", str(into),
+                                 *(argument for name in chosen for argument in ("--name", name)), code=code)
+            return result.stderr if code else result.stdout
+
+        def held():
+            return {path.name: path.read_text() for path in directory.iterdir()}
+
+        download("metrickit.json")
+        self.assertIn("Downloaded recent-log.ndjson\n", download("recent-log.ndjson"))
+        both = {"metrickit.json": "metrickit.json", "recent-log.ndjson": "recent-log.ndjson"}
+        self.assertEqual(held(), both)
+
+        # It replaces no file, and then downloads none of the others named either.
+        (directory / "recent-log.ndjson").write_text("the first download's")
+        both["recent-log.ndjson"] = "the first download's"
+        self.assertIn("already holds recent-log.ndjson, ", download("widget-log.ndjson", "recent-log.ndjson", code=1))
+        self.assertEqual(held(), both)
+
+        # What a failed download left stays marked, and takes no other download.
+        download("widget-log.ndjson", code=1, api_fail=["/a3/"])
+        self.assertEqual(set(held()), {*both, ".incomplete"})
+        self.assertIn("choose a fresh directory", download("widget-log.ndjson", code=1))
+        self.assertEqual(set(held()), {*both, ".incomplete"})
+        link = self.work / "link"
+        link.symlink_to(self.work)
+        for path in (link, self.work / "issue.json"):
+            self.assertIn("not a link or a file", download("widget-log.ndjson", into=path, code=1))
+
     def test_fetch_issue_bundle_digests_each_events_stack_breadcrumbs_and_build(self):
         # Sentry lists a stack's frames outermost first.
         crash = [frame("main", "App", True, 9), frame("UIApplicationMain", "UIKitCore"),
