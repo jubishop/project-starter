@@ -675,6 +675,35 @@ class HelperTests(AdopterTests):
     Breadcrumbs: none recorded
 """)
 
+    def test_the_digest_gives_the_tags_the_app_set_and_the_user_and_trace(self):
+        # Sentry adds a tag for each of these to an event of PodHaven's.
+        derived = {"app.device": "a1b2", "device": "iPhone18,1", "device.family": "iPhone", "dist": "7",
+                   "environment": "production", "handled": "no", "interface_type": "cocoa", "level": "error",
+                   "mechanism": "mach", "os": "iOS 27.3", "os.name": "iOS", "release": "com.example.App@1.0+7",
+                   "user": "id:u-1"}
+        shown = self.digest(
+            event("own", tags={**derived, "log-session-id": "6382645A", "git-commit-hash": SHA,
+                               "request_id": "r-1\nFORGED: a line", "osmosis": "on", "empty": None},
+                  user={"id": "u-1", "email": "person@example.com"}, contexts={"trace": {"trace_id": "a" * 32}}),
+            event("none", tags=derived, user=None, contexts={"trace": {"op": "ui.load"}}),
+            event("many", tags={f"tag{number}": "x" * 200 for number in range(50)}, user={"id": "y" * 5000}))
+        own, none, many = (part.partition("\n")[2] for part in re.split(r"(?m)^  - ", shown)[1:])
+        self.assertEqual(own, f"""\
+    Dist: 7  Commit: {SHA}
+    Tags: log-session-id=6382645A, request_id=r-1 FORGED: a line, osmosis=on
+    User: u-1
+    Trace: {"a" * 32}
+    Stack: none recorded
+    Breadcrumbs: none recorded
+""")
+        self.assertEqual(none, """\
+    Dist: 7  Commit: unknown
+    Stack: none recorded
+    Breadcrumbs: none recorded
+""")
+        self.assertIn(f"    Tags: tag0={'x' * 97}..., tag1=", many)
+        self.assertLess(max(map(len, many.splitlines())), 700)
+
     def test_a_stack_fills_its_cap_with_the_frames_nearest_the_innermost(self):
         def shown(stack):
             exception = {"type": "Hang", "stacktrace": {"frames": stack[::-1]}}

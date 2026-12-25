@@ -91,14 +91,15 @@ events, counts, and distributions, not from Sentry's own totals and pages,
 which include probes, and distribute any other tag the diagnosis depends on
 with `--tag <key>`.
 
-The summary digests each event's build, app and device state, exceptions,
-stacks, app-specific contexts, and breadcrumbs, so open an event's JSON only
-for what that leaves out. Fetch enough events, with `--events <n>`, to explain
-meaningful variation across time, build, device, OS, or other dominant
-clusters, and judge from the distributions and events whether the issue is
-isolated, recurring, or regressing. When a linked trace could change the
-diagnosis, fetch its span context with `--spans <depth>` and analyze only the
-relevant path; otherwise don't imply that the full trace was analyzed.
+The summary digests each event's build, app-set tags, user and trace IDs, app
+and device state, exceptions, stacks, app-specific contexts, and breadcrumbs,
+so open an event's JSON only for what that leaves out. Fetch enough events,
+with `--events <n>`, to explain meaningful variation across time, build,
+device, OS, or other dominant clusters, and judge from the distributions and
+events whether the issue is isolated, recurring, or regressing. When a linked
+trace could change the diagnosis, fetch its span context with
+`--spans <depth>` and analyze only the relevant path; otherwise don't imply
+that the full trace was analyzed.
 
 List an event's attachments before downloading any, and download only those
 that can affect the diagnosis. When the event's digest calls for the raw
