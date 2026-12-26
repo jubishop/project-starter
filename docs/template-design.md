@@ -1581,8 +1581,13 @@ gives the setup; these choices shaped it:
   closing reads no event, and only for `AppHang`: a MetricKit hang with the same
   two frames was grouped by its system frames. It reads only the main thread's
   stack, since Sentry marks the SDK's own frames on other threads as the app's.
-  `--release` with the App Store's release reopens the issue for a customer's
-  next hang, which `--next` would hide.
+  Whatever the verdict, `--release` with the App Store's release closes it, so a
+  customer's next hang reopens it, for a short triage
+  ([issue #265](https://github.com/jubishop/project-starter/issues/265)).
+  `--next` would hide that hang. So would `--commit`, or for a stale build the
+  first release with the fix, while the App Store's build lacks the fix, as it
+  does when closeout follows the merge. Once it has the fix, its release keeps
+  older builds' reports closed too, so the rule needs no exception.
 - Each difference took the better side. From PodHaven: leaving out
   `diagnostic-run` probe events, restoring a resolution that only probes
   regressed, the closeout's commit, release, and next-release modes, and
