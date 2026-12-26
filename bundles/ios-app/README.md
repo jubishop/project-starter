@@ -537,7 +537,7 @@ connection.
 
 ## TestFlight and App Store releases
 
-The bundle syncs four release commands into `bin/`, on
+The bundle syncs five release commands into `bin/`, on
 `bin/_app_store_connect.py`, a client of the App Store Connect API that
 signs its tokens with `openssl`, and `bin/_ios_release.py`, what they share.
 Each command's `--help` gives its steps and options, the adopter page gives
@@ -562,6 +562,8 @@ gives what the bundle took from PodHaven and Screenr.
   receipt in the clone's Git directory lets a repeat resume the release, and
   deleting the receipt abandons it, such as after Apple rejects its build.
 - `bin/version` prints the version, or sets it in a pushed commit.
+- `bin/refresh-testflight` releases a TestFlight-only app again before its newest
+  build expires, by [running the others](#refreshing-testflight-builds).
 
 They share these rules:
 
@@ -601,11 +603,32 @@ They share these rules:
   or when Ctrl-C, a SIGTERM, or a closed terminal stops the release. The
   archived app still holds each value its own settings use.
 
+### Refreshing TestFlight builds
+
+`bin/refresh-testflight` is the app-neutral part of the job that Health Bridge
+ran for itself
+([issue #267](https://github.com/jubishop/project-starter/issues/267)), with
+that job's choices: 15 days, a temporary worktree of `origin/main`, the next
+patch version when that commit has a TestFlight tag, and a day for Apple to
+process a newer build.
+
+- **The caller keeps the rest:** the schedule, a time limit, launchd's `PATH`,
+  the App Store Connect key, and alerts. A failure is status 1, and a build that
+  nobody has installed is status 3, so it can tell them apart.
+- **An app without any build is left alone,** since a person should decide on its
+  first.
+- **Its lock and worktree are in `~/.cache/ios-app/refresh-testflight/`,** named
+  for the bundle ID, so one refresh of an app runs at a time on a Mac and the next
+  one removes what a killed one left. The release it runs holds the lock too, so
+  nothing removes the worktree while a killed refresh's release goes on.
+- **Its notes are fixed,** since `llm` drafts them only from a build still in
+  testing, and nobody would see them first.
+
 ### Release tests
 
 `tests/release_fixture.py` syncs the bundle into a fixture adopter with a
 bare origin, fake `xcodebuild`, `dwarfdump`, `sentry`, `gh`, and `llm`, and
 `tests/asc_fake.py`, a fake App Store Connect that checks each token's
-signature. `tests/test_testflight.py` and `tests/test_appstore.py` run each
-command, and each module fails unless its tests reach every route of the
-fake that its command uses.
+signature. `tests/test_testflight.py`, `tests/test_appstore.py`, and
+`tests/test_refresh_testflight.py` run the commands, and each module fails
+unless its tests reach the fake's routes for its commands.

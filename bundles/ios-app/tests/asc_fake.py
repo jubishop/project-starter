@@ -7,6 +7,7 @@ every route of its family. The fake xcodebuild reports an upload with POST /fake
 """
 
 import base64
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
@@ -20,6 +21,8 @@ sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
 from _local_server import LocalServer  # noqa: E402
 
 PAGE = 2
+# TestFlight builds expire this long after their upload.
+LIFETIME = timedelta(days=90)
 ROUTES = []
 
 
@@ -66,6 +69,8 @@ class AppStoreConnect:
         self.calls, self.hits, self.failures, self.verified = [], set(), {}, set()
         self.lock = threading.Lock()
         self.counter = 0
+        # How many days ago the builds that the fake xcodebuild uploads arrived.
+        self.upload_age = 0
 
         fake = self
 
@@ -126,10 +131,14 @@ class AppStoreConnect:
             "version": str(number), "preRelease": version, "expired": False, "processingState": "VALID",
             "usesNonExemptEncryption": encryption, "buildAudienceType": "APP_STORE_ELIGIBLE", "external": external,
             "internal": internal, "uploaded": self.counter, "localizations": {}, "polls": polls,
-            "submitted": submitted, "group404s": 0}
+            "submitted": submitted, "group404s": 0, "age": 0, "installs": 0}
         for group in groups:
             self.groups[group]["builds"].append(identifier)
         return identifier
+
+    def age(self, build, days):
+        """Have the build's upload be this many days ago, which expires one of 90 or more."""
+        self.builds[build].update(age=days, expired=timedelta(days=days) >= LIFETIME)
 
     def add_tester(self, email, state="ACCEPTED", groups=(), first="", last="", invite="EMAIL", app="app-1"):
         """Add a tester record, which belongs to one app, so a person who tests two apps has two."""
@@ -207,6 +216,7 @@ class AppStoreConnect:
             if path == "/fake/upload":
                 self.add_build(body["version"], body["build"], polls=body["polls"],
                                external="READY_FOR_BETA_SUBMISSION", internal="READY_FOR_BETA_TESTING")
+                self.age(f"build-{body['build']}", self.upload_age)
                 return 200, {}
             if not self.authorized(authorization):
                 return 401, {"errors": [{"title": "Unauthorized", "detail": "invalid token"}]}
@@ -249,10 +259,12 @@ class AppStoreConnect:
     def build_resource(self, identifier, include=""):
         build = self.builds[identifier]
         review = f"review-{identifier}" if build["submitted"] else None
+        uploaded = datetime.now(timezone.utc) - timedelta(days=build["age"])
         found = resource("builds", identifier, {
             "version": build["version"], "expired": build["expired"], "processingState": build["processingState"],
             "usesNonExemptEncryption": build["usesNonExemptEncryption"],
-            "buildAudienceType": build["buildAudienceType"]}, {
+            "buildAudienceType": build["buildAudienceType"], "uploadedDate": uploaded.isoformat(),
+            "expirationDate": (uploaded + LIFETIME).isoformat()}, {
             "buildBetaDetail": link("buildBetaDetails", f"detail-{identifier}"),
             "preReleaseVersion": link("preReleaseVersions", f"prerelease-{identifier}"),
             "betaAppReviewSubmission": link("betaAppReviewSubmissions", review)})
@@ -391,6 +403,12 @@ def submit_for_beta_review(fake, params, body):
         raise Refusal(422, "Another build is in review")
     fake.builds[build].update(external="WAITING_FOR_BETA_REVIEW", submitted="2026-12-16T10:00:00Z")
     return {"data": resource("betaAppReviewSubmissions", f"review-{build}", {})}
+
+
+@route("refresh", "GET", r"/v1/builds/(build-\d+)/metrics/betaBuildUsages")
+def build_usage(fake, params, body, build):
+    values = {"crashCount": 0, "installCount": fake.builds[build]["installs"], "sessionCount": 0}
+    return {"data": [{"type": "betaBuildUsages", "dataPoints": [{"values": values}]}]}
 
 
 @route("testers", "GET", r"/v1/betaTesters")

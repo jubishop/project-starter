@@ -80,6 +80,8 @@ if tool == "xcodebuild" and "archive" in args:
     archive = Path(option("-archivePath"))
     build = next(arg.split("=", 1)[1] for arg in args if arg.startswith("CURRENT_PROJECT_VERSION="))
     values = []
+    derived = Path(option("-derivedDataPath"))
+    derived.mkdir()
     if "-xcconfig" in args:
         event["xcconfig"] = Path(option("-xcconfig")).read_text()
         # Like the real xcodebuild, it reads a comment from // on, drops a final semicolon, logs the settings, and
@@ -92,8 +94,6 @@ if tool == "xcodebuild" and "archive" in args:
             values.append(line.partition(" = ")[2].replace("$()", ""))
         print("    swiftc", *("-D" + re.sub(r"([^A-Za-z0-9_@%+:,./-])", r"\\\1", value) for value in values))
         print("The script read", *values)
-        derived = Path(option("-derivedDataPath"))
-        derived.mkdir()
         (derived / "manifest.json").write_text(json.dumps(values))
     if setting("ARCHIVE_HANGS"):
         # Like the real one, it stops at a SIGINT even when it inherited an ignored one, as a shell's background job does.
