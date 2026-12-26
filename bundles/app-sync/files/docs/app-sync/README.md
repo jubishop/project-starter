@@ -98,6 +98,10 @@ The rule sees a feed's name and one whole merged record, and nothing else. Then:
   writes to a record it no longer holds.
 - The server's copy goes back with a rejection only if the feed carries it, and a
   photo is served only while the feed carries a record that names it.
+- A photo that replaces another reaches the server after the rest of its edit, so
+  until it uploads, the server holds none there. Otherwise a record shared
+  meanwhile would show the photo it had while it was hidden. A photo field that
+  can change must therefore be `.optional`.
 - The server asks no one whether a member may make an edit.
 
 **Changing the rule** or adding a feed needs `Migration.applyFeedRule()` at the

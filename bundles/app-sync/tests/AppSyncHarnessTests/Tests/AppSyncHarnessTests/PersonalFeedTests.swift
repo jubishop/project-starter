@@ -2,6 +2,7 @@ import AppSync
 import AppSyncHarness
 import AppSyncPhone
 import Foundation
+import GRDB
 import SampleApps
 import Testing
 
@@ -57,6 +58,88 @@ struct PersonalFeedTests {
         #expect(try await server.feed(of: ben).removed.isEmpty)
         #expect(ann.reporter.reported.isEmpty)
         #expect(ben.reporter.reported.isEmpty)
+      }
+    }
+  }
+
+  // Puts another photo in place of the task's, in the edit that also writes `values`.
+  private func replacePhoto(
+    with other: Data,
+    _ values: [FieldName: FieldValue] = [:],
+    on phone: TestPhone
+  ) throws {
+    let address = PhotoAddress.of(other)
+    try phone.store.edit { edit in
+      try HeldPhotos.keep(other, address: address, in: edit.db)
+      edit.write(.task, gift, values.merging([.photo: .string(address)]) { $1 })
+    }
+  }
+
+  // Ann replaces a hidden task's photo and then shares the task, or does both at once. The server
+  // hears of the sharing first, since the new photo is still to upload, and must not show Ben the
+  // old one.
+  @Test(arguments: [false, true])
+  func aSharedTaskNeverShowsThePhotoItHadWhileHidden(atOnce: Bool) async throws {
+    let other = Data(jpeg(padding: 32))
+    try await withPhones(chores) { server, ann, ben in
+      try await server.session([ann, ben]) {
+        try add("Wrap the gift", isPrivate: true, on: ann)
+        #expect(try await server.settle(ann, ben) == [])
+        if atOnce {
+          try replacePhoto(with: other, [.isPrivate: .bool(false)], on: ann)
+        } else {
+          try replacePhoto(with: other, on: ann)
+          try ann.write(.task, gift, [.isPrivate: .bool(false)])
+        }
+        // A cycle alone, which moves no photo.
+        #expect(await ann.engine.sync() == .synced)
+        #expect(await ben.sync() == .synced)
+        #expect(try ben.text(.title, of: .task, gift) == "Wrap the gift")
+        #expect(try ben.record(.task, gift)?.photos == [])
+        #expect(try ben.photos().isEmpty)
+        #expect(try ann.record(.task, gift)?.photos == [PhotoAddress.of(other)])
+
+        #expect(try await server.settle(ann, ben) == [])
+        #expect(try ben.photos() == [PhotoAddress.of(other)])
+        #expect(ann.reporter.reported.isEmpty)
+      }
+    }
+  }
+
+  // A restore brings back the hidden task with its old photo, and loses the new one's file. Ann's
+  // phone may hold the new one to upload again, or never have fetched it.
+  @Test(arguments: [false, true])
+  func aRestoreNeverShowsThePhotoATaskHadWhileHidden(annHoldsTheNewOne: Bool) async throws {
+    let other = Data(jpeg(padding: 32))
+    let address = PhotoAddress.of(other)
+    try await withPhones(chores) { server, ann, ben in
+      try await server.session([ann, ben]) {
+        try add("Wrap the gift", isPrivate: true, on: ann)
+        #expect(try await server.settle(ann, ben) == [])
+      }
+      try server.backUp()
+      try await server.session([ann, ben]) {
+        try replacePhoto(with: other, [.isPrivate: .bool(false)], on: ann)
+        #expect(await ann.sync() == .synced)
+        if !annHoldsTheNewOne {
+          try await ann.store.writer.write { db in
+            try db.execute(sql: "DELETE FROM photo WHERE address = ?", arguments: [address])
+          }
+        }
+      }
+      try await server.restore()
+      try FileManager.default.removeItem(
+        at: server.directory.appending(path: "photos/\(address.prefix(2))/\(address).jpg")
+      )
+      try await server.session([ann, ben]) { () async throws in
+        #expect(await ann.engine.sync() == .synced)
+        #expect(await ben.sync() == .synced)
+        #expect(try ben.text(.title, of: .task, gift) == "Wrap the gift")
+        #expect(try ben.record(.task, gift)?.photos == [])
+        #expect(try ben.photos().isEmpty)
+        _ = await ann.sync()
+        #expect(await ben.sync() == .synced)
+        #expect(try ben.photos() == (annHoldsTheNewOne ? [address] : []))
       }
     }
   }

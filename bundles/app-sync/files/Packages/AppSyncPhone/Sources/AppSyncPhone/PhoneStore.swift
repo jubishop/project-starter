@@ -137,6 +137,8 @@ public struct PhoneStore: Sendable {
       guard let member = try member(db), var state = try SyncState.fetch(db) else {
         throw Failure.noMember
       }
+      // When feeds differ, the clock before each edit's stays unused, for `Outbox.placeholder`.
+      if definition.feeds.haveRule { _ = state.latest.next(now: now, phone: state.phoneID) }
       let clock = state.latest.next(now: now, phone: state.phoneID)
       var edit = RecordEdit(db: db, clock: clock, member: member, now: now)
       let result = try body(&edit)
@@ -146,7 +148,7 @@ public struct PhoneStore: Sendable {
         state.latest.observe(write)
       }
       if !writes.isEmpty { try state.save(db) }
-      try Outbox.append(writes, byPerson: byPerson, in: db)
+      try Outbox.append(writes, byPerson: byPerson, in: db, of: definition)
       return result
     }
   }

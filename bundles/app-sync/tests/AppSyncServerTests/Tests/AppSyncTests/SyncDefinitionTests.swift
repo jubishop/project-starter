@@ -57,8 +57,15 @@ struct SyncDefinitionTests {
     await #expect(processExitsWith: .failure) {
       _ = SyncDefinition(name: "App", members: [], types: [.task, .task])
     }
+    await #expect(processExitsWith: .failure) {
+      let type = RecordType("card", ["photo": .mutable(.photo)])
+      let feeds = SyncFeeds(readBy: [Person.ann: "ann"]) { _, _ in true }
+      _ = SyncDefinition(name: "App", members: [Person.ann], feeds: feeds, types: [type])
+    }
     await #expect(processExitsWith: .success) {
       _ = SyncDefinition(name: "App", members: [], types: [.task])
+      let type = RecordType("card", ["front": .immutable(.photo), "back": .mutable(.photo)])
+      _ = SyncDefinition(name: "App", members: [], types: [type])
     }
   }
 }

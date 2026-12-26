@@ -6,7 +6,8 @@ import GRDB
 // transaction that makes them, numbered by the edit, so the app can count the edits that wait.
 // A push removes the rows it carried once the server answers. The server refuses a record naming a
 // photo it lacks, so a write that sets a photo this phone hasn't uploaded waits in a row of its own
-// until it has, and holds up nothing else.
+// until it has, and holds up nothing else. When feeds differ, the server holds no photo there until
+// then.
 public enum Outbox {
   enum Failure: Error, Equatable {
     case unreadableRow(seq: Int64)
@@ -30,7 +31,8 @@ public enum Outbox {
   static func append(
     _ writes: [SyncRecord],
     byPerson: Bool = true,
-    in db: Database
+    in db: Database,
+    of definition: SyncDefinition
   ) throws {
     guard !writes.isEmpty else { return }
     var edit = 0
@@ -44,12 +46,31 @@ public enum Outbox {
         guard let field = write.fields[name], case .string(let address) = field.value,
           try HeldPhotos.isWaiting(address, in: db)
         else { continue }
-        rest.fields[name] = nil
+        rest.fields[name] = placeholder(for: name, in: write, definition)
         waiting.append((address, SyncRecord(type: write.type, id: write.id, fields: [name: field])))
       }
       if !rest.fields.isEmpty { try insert(rest, edit: edit, photo: nil, in: db) }
       for (address, write) in waiting { try insert(write, edit: edit, photo: address, in: db) }
     }
+  }
+
+  // What the server gets in place of a photo it lacks, until that uploads, or nil for nothing. With
+  // one feed, the photo being replaced stays, which everyone has seen. When feeds differ, the field
+  // is cleared, since the record can be shared before the new photo uploads, and the server would
+  // then show someone the photo it had while it was hidden from them. The clear's clock is the one
+  // before the photo's, which `PhoneStore.edit` leaves unused, so the photo replaces it.
+  static func placeholder(
+    for photo: FieldName,
+    in write: SyncRecord,
+    _ definition: SyncDefinition
+  ) -> SyncField? {
+    guard definition.feeds.haveRule, write.type.rule(photo)?.isImmutable == false,
+      let clock = write.fields[photo]?.clock, clock.counter > 0
+    else { return nil }
+    return SyncField(
+      .null,
+      clock: SyncClock(time: clock.time, counter: clock.counter - 1, phone: clock.phone)
+    )
   }
 
   private static func insert(

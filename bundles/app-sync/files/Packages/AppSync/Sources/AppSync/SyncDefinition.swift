@@ -42,6 +42,14 @@ public struct SyncDefinition: Sendable {
         "\(type.rawValue) has a field that sync's own columns are named for"
       )
       precondition(!Self.reserved.contains(type.rawValue), "\(type.rawValue) is sync's own table")
+      // When feeds differ, a phone clears a photo that it replaces until the new one uploads.
+      precondition(
+        !feeds.haveRule || type.isApart
+          || type.photoFields.allSatisfy {
+            type.rule($0)?.isImmutable == true || type.rule($0)?.kind != .photo
+          },
+        "\(type.rawValue) has a photo that can change but not be null"
+      )
       precondition(typesByName[type.rawValue] == nil, "Two record types are named \(type.rawValue)")
       typesByName[type.rawValue] = type
     }

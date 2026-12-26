@@ -327,8 +327,8 @@ public actor SyncEngine {
   // Settles rejected records, and returns the rejections that cost an edit, to report, and whether
   // any record is to be retried. A record naming a photo the server lacks, as after a restore, goes
   // back in the outbox to retry: its photo waits to upload again when the phone holds it, and is
-  // left out otherwise. For any other rejection, the server's copy replaces the phone's, or removes
-  // it when the server has none.
+  // left out otherwise, or cleared when feeds differ. For any other rejection, the server's copy
+  // replaces the phone's, or removes it when the server has none.
   private static func settle(
     _ rejections: [Rejection],
     of batch: PushBatch,
@@ -350,7 +350,7 @@ public actor SyncEngine {
           guard case .string(let address)? = record.fields[field]?.value,
             try !HeldPhotos.uploadAgain(address, in: db)
           else { continue }
-          record.fields[field] = nil
+          record.fields[field] = Outbox.placeholder(for: field, in: record, definition)
           isLost = true
         }
         if isLost { lost.append(rejection) }
@@ -367,7 +367,7 @@ public actor SyncEngine {
       state?.latest.observe(current)
     }
     try state?.save(db)
-    try Outbox.append(retried, in: db)
+    try Outbox.append(retried, in: db, of: definition)
     return (lost, !retried.isEmpty)
   }
 

@@ -21,7 +21,8 @@ public struct CycleReport: Sendable {
   // How many records it pushed and pulled.
   public let pushed: Int
   public let pulled: Int
-  // The person's edits it pushed, each as they made it.
+  // The person's edits it pushed, each as they made it, but one that sets a photo still to upload
+  // as two: the rest, which clears the photo when feeds differ, and then the photo.
   public let edits: [Moved]
   // What other phones' writes changed here, with only the fields that changed. A pull of
   // everything, as on a new phone or after reconciling, tells of none, since it says nothing of how

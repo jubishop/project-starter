@@ -43,6 +43,12 @@ The agent decided the rest on 2026-12-26, in
 - **A removal is repeated** for a phone that pushes a record its feed doesn't
   carry and has already pulled the removal, or it would keep the copy it made
   by writing.
+- **A photo still to upload clears its field first,** when feeds differ. The rest
+  of an edit goes ahead of its photo, so the server could otherwise learn that a
+  record is shared while it still holds the photo that the record had while it
+  was hidden. The clear takes the clock just before the edit's, which every edit
+  leaves unused. With one feed, the old photo stays until the new one is there,
+  as in Groceries.
 
 **Never change what these make or send,** since phones, servers, and shipped
 migrations hold it: the wire format, field and header names, the server's
