@@ -286,6 +286,34 @@ class AppStore(Fixture):
         self.assertFalse((self.repo / ".git/ios-app-appstore-release.json").exists())
         self.assertEqual((self.origin_git("rev-parse", "main"), self.archives(), self.writes()), (main, [], []))
 
+    def test_a_testflight_only_app_refuses_an_app_store_release_before_anything_else(self):
+        self.give_testers_head()
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"]["appStore"] = False
+        self.commit("🔧 chore: Ship only through TestFlight",
+                    {".project-starter.json": json.dumps(manifest, indent=2) + "\n"})
+        head, calls = self.git("rev-parse", "HEAD"), len(self.asc.calls)
+        for args in ((), ("--release", "2.0", "--notes", "Faster search."), ("--release", "1.1", "--build", "10")):
+            result = self.run_command("bin/appstore", *args, code=1)
+            self.assertEqual((result.stdout, result.stderr),
+                             ("", "error: This app ships only through TestFlight: appStore is false in "
+                                  ".project-starter.json's bundles.ios-app. Release it with bin/testflight.\n"))
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.origin_git("rev-parse", "main")), (head, head))
+        self.assertEqual((self.asc.calls[calls:], self.events()), ([], []))
+        self.assertFalse((self.repo / ".git/ios-app-appstore-release.json").exists())
+        # Its status, which changes nothing, still shows.
+        self.assertIn('Testers in "Everyone" have 1.0.1 (10).', self.run_command("bin/appstore", "--status").stdout)
+
+    def test_the_app_store_setting_must_say_yes_or_no(self):
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        for value, problem in (("no", ".project-starter.json's bundles.ios-app settings are wrong: appStore must be "
+                                      "true or false"),
+                               (None, ".project-starter.json lacks the ios-app bundle's setting appStore")):
+            manifest["bundles"]["ios-app"]["appStore"] = value
+            (self.repo / ".project-starter.json").write_text(json.dumps(manifest))
+            self.assertIn(problem, self.run_command("bin/appstore", code=1).stderr)
+        self.assertEqual((self.asc.calls, self.events()), ([], []))
+
     def test_status_reports_versions_reviews_uploads_and_testers(self):
         pending = self.asc.add_version("1.1", "READY_FOR_REVIEW")
         review = self.asc.add_review("READY_FOR_REVIEW", [pending])

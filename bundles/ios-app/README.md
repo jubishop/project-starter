@@ -561,6 +561,8 @@ gives what the bundle took from PodHaven and Screenr.
   that one, without a commit, unless `--release` gives a newer one. Its
   receipt in the clone's Git directory lets a repeat resume the release, and
   deleting the receipt abandons it, such as after Apple rejects its build.
+  It refuses to release an app whose `appStore` setting is `false`, before it
+  reaches Apple or drafts notes.
 - `bin/version` prints the version, or sets it in a pushed commit.
 - `bin/refresh-testflight` releases a TestFlight-only app again before its newest
   build expires, by [running the others](#refreshing-testflight-builds).

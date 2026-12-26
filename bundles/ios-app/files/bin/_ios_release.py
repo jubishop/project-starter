@@ -3,9 +3,9 @@ share.
 
 The bundle's settings in .project-starter.json name the app: its Xcode project, scheme, and binary, its bundle ID,
 the file that sets its MARKETING_VERSION, the release gate command, the release tags' prefix, its TestFlight group,
-an optional local file of build-time secrets, the trailers its version commits carry, and its Sentry organization
-and project. A release runs from a clean origin/main and holds one lock for every checkout of the clone, since two
-releases would pick the same build number from the tags. Build numbers count up from the newest
+whether it goes to the App Store, an optional local file of build-time secrets, the trailers its version commits carry,
+and its Sentry organization and project. A release runs from a clean origin/main and holds one lock for every checkout
+of the clone, since two releases would pick the same build number from the tags. Build numbers count up from the newest
 <tagPrefix><version>b<build> tag. App Store versions have zero or one dot, such as 1 or 1.1, and TestFlight versions
 two, such as 1.1.1. A version change commits the version file alone, runs the release gate, and pushes straight to
 main. Each archive and its logs go in .build/xcode/releases/<tag>/, which keeps the newest RELEASES_KEPT.
@@ -89,6 +89,7 @@ CHECKS = {
                   "a tag prefix that starts with a letter and ends with a letter, _, or -, such as v or ios-v"),
     "testflightGroup": (lambda value: isinstance(value, str) and bool(value.strip()),
                         "the name of the app's TestFlight group"),
+    "appStore": (lambda value: isinstance(value, bool), "true or false"),
     "buildSecrets": (lambda value: isinstance(value, str), 'a local file\'s path, or "" for none'),
     "versionTrailers": (lambda value: isinstance(value, dict) and all(
         isinstance(key, str) and TRAILER.fullmatch(key) and isinstance(text, str) and text.strip()
@@ -107,6 +108,7 @@ class Settings:
     binary: str
     tag_prefix: str
     group: str
+    app_store: bool
     secrets: str
     trailers: dict
     sentry_org: str
@@ -129,7 +131,8 @@ def settings(sentry=True):
         org, project = found_sentry.org, found_sentry.projects[0]
     return Settings(found["project"], found["scheme"], tuple(app.app_pathspecs(found)), raw["bundleId"],
                     raw["versionFile"], tuple(raw["releaseGate"]), raw["appBinary"], raw["tagPrefix"],
-                    raw["testflightGroup"], raw["buildSecrets"], dict(raw["versionTrailers"]), org, project)
+                    raw["testflightGroup"], raw["appStore"], raw["buildSecrets"], dict(raw["versionTrailers"]), org,
+                    project)
 
 
 def log(line):

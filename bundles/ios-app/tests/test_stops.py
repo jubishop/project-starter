@@ -450,7 +450,7 @@ if paused:
 class ReleaseStops(Stops):
     settings = {**SETTINGS, "bundleId": "com.example.App", "versionFile": VERSION_FILE, "appBinary": "App",
                 "releaseGate": ["bin/check-ios", "--reuse"], "tagPrefix": "v", "testflightGroup": "Everyone",
-                "buildSecrets": "", "versionTrailers": {}}
+                "appStore": True, "buildSecrets": "", "versionTrailers": {}}
 
     def prepare(self):
         self.write(VERSION_FILE, "MARKETING_VERSION = 1.0\n")

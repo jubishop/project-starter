@@ -29,6 +29,7 @@
     "releaseGate": "The command, as a list, that must pass on a commit before the release commands push or upload it, such as [\"bin/check-ios\", \"--reuse\"]",
     "tagPrefix": "What each release tag starts with before <version>b<build>, such as v",
     "testflightGroup": "The name of the TestFlight group bin/testflight releases to; App Store Connect says whether it is external or internal",
+    "appStore": "Whether the app goes to the App Store: true, or false for an app that ships only through TestFlight, whose releases bin/appstore then refuses",
     "buildSecrets": "A local file of NAME=value build settings that releases pass to the archive, such as ~/.config/app/build.env, kept out of the repository; \"\" for none",
     "versionTrailers": "Trailers for the release commands' version commits, such as {\"App-Deploy\": \"skip\"}; {} for none"
   },

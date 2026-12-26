@@ -1969,6 +1969,13 @@ their settings; these choices shaped them:
   not commit can set the version in a pull request, and a caller that never
   passes `--release` doesn't skip it for the next minor version
   ([issue #197](https://github.com/jubishop/project-starter/issues/197)).
+- `bin/appstore` refuses a TestFlight-only app, which the `appStore` setting
+  names. Without it, the command would have submitted such an app's first
+  App Store version for review, as the owner found on 2026-12-26 by running it
+  in Groceries and Honeydo. The setting is required, so a new app chooses
+  rather than getting App Store releases by default. What App Store Connect
+  shows can't decide it, since an app about to make its first App Store release
+  looks the same.
 - The commands release only from `main`, the default branch every app
   uses, and the release gate runs once per commit in a run.
 - A build's Sentry release lists the commits since the newest earlier tag

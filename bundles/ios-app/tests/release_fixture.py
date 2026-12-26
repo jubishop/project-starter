@@ -29,7 +29,7 @@ VERSION_FILE = "ios/Config/Version.xcconfig"
 SETTINGS = {**ios_fixture.SETTINGS, "sentryOrg": "example-org", "sentryProjects": ["app-ios", "app-server"],
             "sentryLabels": {}, "sentryIntakePriority": "p2", "bundleId": BUNDLE_ID, "versionFile": VERSION_FILE,
             "releaseGate": ["bin/release-gate", "--fast"], "appBinary": "App", "tagPrefix": "v",
-            "testflightGroup": "Everyone", "buildSecrets": "",
+            "testflightGroup": "Everyone", "appStore": True, "buildSecrets": "",
             "versionTrailers": {"App-Deploy": "skip", "App-Deploy-Reason": "Only the app's version changed."}}
 KEY_ID, ISSUER_ID = "KEY123", "issuer-1"
 SEARCH = "✨ feat(ios): Add search\n\nPeople can search their saved items."
