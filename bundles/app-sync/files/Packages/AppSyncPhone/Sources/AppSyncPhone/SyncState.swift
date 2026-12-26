@@ -55,7 +55,8 @@ public struct SyncState: Equatable, Sendable {
 }
 
 // How far sync has come, which the sync engine keeps in `syncState` beside the member: the pull
-// cursor, and whether the phone is reconciling after a feed reset.
+// cursor, and whether the phone is reconciling, as after a feed reset, or a push that no pull has
+// followed to give it a cursor.
 struct SyncProgress: Equatable {
   // Opaque to the phone; nil before the first pull and while reconciling.
   var cursor: String?

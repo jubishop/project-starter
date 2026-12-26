@@ -250,8 +250,8 @@ public actor SyncEngine {
     try await deleteUnusedPhotos()
   }
 
-  // Reconciling: pushes every record the phone holds, whole and without a cursor, and clears the
-  // mark once every batch is through. An interrupted reconcile starts over at the next cycle.
+  // Reconciling: pushes every record the phone holds, whole and without a cursor. The pull that
+  // follows clears the mark, and a cycle interrupted before then starts the reconcile over.
   private func pushEverything(_ member: UUID) async throws {
     let records = try await store.writer.read { [store] db in
       try Self.checkPerson(member, still: store, in: db)
@@ -268,13 +268,13 @@ public actor SyncEngine {
       _ = try batch.add(record)
     }
     if !batch.isEmpty { try await push(batch, rows: [], member: member) }
-    try await updateProgress(for: member) { $0.reconciling = false }
   }
 
   // Pushes the writes that wait as it begins, and those the server has the phone retry. Ones made
   // meanwhile go in the next cycle, so steady ones, such as guesses the app fills in one after
-  // another, can't put off the pull. Each batch is read only while `member` still uses the phone,
-  // so no edit goes as anyone but whoever made it.
+  // another, can't put off the pull. Each batch is read only while `member` still uses the phone.
+  // So an edit goes as whoever made it, unless the phone changed since to someone who reads the
+  // same feed, who sends what still waits.
   private func pushOutbox(_ member: UUID) async throws {
     var newest = try await store.writer.read(Outbox.newest)
     while true {
@@ -296,6 +296,10 @@ public actor SyncEngine {
 
   // Pushes a batch, then in one transaction removes `rows`, the outbox rows it carried, and settles
   // the records the server rejected. Returns the newest outbox row when it holds any to retry.
+  //
+  // Without a cursor, the phone can't tell which feed took the batch. Were the server restored
+  // before a pull gives it one, nothing would show that the batch was lost, so until then the phone
+  // is reconciling.
   @discardableResult
   private func push(_ batch: PushBatch, rows: [Int64], member: UUID) async throws -> Int64? {
     let body = try SyncJSON.encode(batch.request)
@@ -307,6 +311,10 @@ public actor SyncEngine {
     let (lost, retry) = try await store.writer.write { [store] db in
       try Self.check(member, still: store, in: db)
       try Outbox.remove(rows, in: db)
+      if batch.cursor == nil, var progress = try SyncProgress.fetch(db) {
+        progress.reconciling = true
+        try progress.save(db)
+      }
       let (lost, retried) = try Self.settle(rejections, of: batch, db, in: store.definition)
       return (lost, retried ? try Outbox.newest(db) : nil)
     }
@@ -436,7 +444,7 @@ public actor SyncEngine {
   }
 
   // Pulls pages of changes after the cursor until the last, merging each page and its cursor in
-  // one transaction.
+  // one transaction. With a cursor, the phone hears of a restore, so its reconcile is over.
   private func pull(_ member: UUID) async throws {
     while true {
       let cursor = try await store.writer.read { db in try SyncProgress.fetch(db)?.cursor }
@@ -469,6 +477,7 @@ public actor SyncEngine {
         let news = try PhoneStore.receive(records, in: db)
         for key in removed { try Self.remove(key, db, in: store.definition) }
         progress.cursor = next
+        progress.reconciling = false
         try progress.save(db)
         return (news, try SyncState.fetch(db)?.phoneID)
       }

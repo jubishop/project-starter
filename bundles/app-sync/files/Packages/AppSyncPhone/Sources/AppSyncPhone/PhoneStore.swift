@@ -109,7 +109,8 @@ public struct PhoneStore: Sendable {
   }
 
   // Whether the next sync pushes every record the phone holds and then pulls every one again, as
-  // after the server's feed restarts, or a migration that calls `SyncTables.reconcile`.
+  // after the server's feed restarts, a migration that calls `SyncTables.reconcile`, or a first
+  // push that no pull has followed.
   public func isReconciling() throws -> Bool {
     try read { db in try SyncProgress.fetch(db)?.reconciling == true }
   }

@@ -138,6 +138,53 @@ struct ConvergenceTests {
     }
   }
 
+  // A push without a cursor can't tell the server's feed, so until a pull has, a restore would lose
+  // what the server took with nothing to say so.
+  @Test func aRestoreBeforeTheFirstPullLosesNothing() async throws {
+    try await withPhones(market) { server, ann, ben in
+      try await server.session([ann, ben]) { () async throws in
+        #expect(await ben.sync() == .synced)
+      }
+      try server.backUp()
+      try await server.session([ann, ben]) { () async throws in
+        try ann.write(.item, milk, [.name: .string("Milk")])
+        ann.link.fail(nil, .lostResponse)
+        #expect(await ann.sync() == .failed)
+        #expect(try ann.outbox().isEmpty)
+      }
+      try await server.restore()
+      try await server.session([ann, ben]) { () async throws in
+        #expect(try await server.settle(ann, ben) == [])
+        #expect(try ben.text(.name, of: .item, milk) == "Milk")
+      }
+    }
+  }
+
+  @Test func aSecondRestoreLosesNothing() async throws {
+    try await withPhones(market) { server, ann, ben in
+      try await server.session([ann, ben]) { () async throws in
+        #expect(try await server.settle(ann, ben) == [])
+      }
+      try server.backUp()
+      try await server.session([ann, ben]) { () async throws in
+        try ann.write(.item, milk, [.name: .string("Milk")])
+        #expect(await ann.sync() == .synced)
+      }
+      try await server.restore()
+      try await server.session([ann, ben]) { () async throws in
+        // The reconcile gets through, but not the pull that follows it.
+        ann.link.fail(nil, nil, .lostResponse)
+        #expect(await ann.sync() == .failed)
+        #expect(try await server.feed(of: ann).records.map(\.id) == [milk])
+      }
+      try await server.restore()
+      try await server.session([ann, ben]) { () async throws in
+        #expect(try await server.settle(ann, ben) == [])
+        #expect(try ben.text(.name, of: .item, milk) == "Milk")
+      }
+    }
+  }
+
   @Test func anOldBuildWaitsForTheUpdate() async throws {
     try await withPhones(market) { server, ann, ben in
       try await server.session([ann, ben], minimumBuild: 8) {

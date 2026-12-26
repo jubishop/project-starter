@@ -7,7 +7,8 @@ import GRDB
 // after a cycle that synced.
 public protocol ApartQueue: Sendable {
   // The oldest records that wait and fit in one push, or nil when none does. It runs in a write
-  // transaction.
+  // transaction. `member` is whoever uses the phone now, whom the server hears the push from, so a
+  // record that must say who it is about carries that itself.
   func next(from member: UUID, on phone: UUID, in db: Database) throws -> ApartBatch?
 
   // Forgets a batch that the server answered, along with any record in it that the server refused.

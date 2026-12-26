@@ -36,6 +36,10 @@ The agent decided the rest on 2026-12-26, in
   older builds push. It names them in `retiredTypes`, which the server drops.
 - **A phone changes feeds only through a sync,** `SyncEngine.change`, since
   nothing on the phone shows that a restored server lacks what it holds.
+- **A phone reconciles until a pull gives it a cursor.** The server takes a push
+  without one, as on a first sync or after a restore, whatever its feed. If it
+  were restored before the pull, the phone would never learn that the push was
+  lost, so it pushes everything again.
 - **A removal is repeated** for a phone that pushes a record its feed doesn't
   carry and has already pulled the removal, or it would keep the copy it made
   by writing.
