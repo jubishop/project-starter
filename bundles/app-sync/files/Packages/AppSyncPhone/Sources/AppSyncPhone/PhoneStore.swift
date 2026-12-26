@@ -24,9 +24,10 @@ public struct PhoneStore: Sendable {
   // Opens on a database that the app's migrations have brought up to date, and throws a
   // SyncTablesMismatch when they left out something the definition needs. `device` is what
   // `UIDevice.current.identifierForVendor` gives, which no other device has. iPhone backups and
-  // phone-to-phone transfers copy the database, so when the phone's ID wasn't made on this device,
-  // or nothing tells, the phone gets a new one and keeps everything else. That is always safe, since
-  // clocks already made keep the ID they have.
+  // phone-to-phone transfers copy the database, so when the phone's ID was made on another device,
+  // or nothing recorded where, the phone gets a new one and keeps everything else. That is always
+  // safe, since clocks already made keep the ID they have. With no `device`, as before the phone's
+  // first unlock after a restart, it keeps its ID until an opening that has one.
   public init(
     _ definition: SyncDefinition,
     writer: any DatabaseWriter,
@@ -37,11 +38,11 @@ public struct PhoneStore: Sendable {
     self.writer = writer
     self.device = device
     self.time = time
-    let isOwn = try writer.read { db in
+    let needsNewID = try writer.read { db in
       try SyncTables.check(definition, in: db)
-      return try SyncState.fetch(db)?.isMade(on: device) ?? true
+      return try SyncState.fetch(db)?.needsNewPhoneID(on: device) ?? false
     }
-    if !isOwn { try writer.write { db in try SyncState.renewPhoneID(on: device, in: db) } }
+    if needsNewID { try writer.write { db in try SyncState.renewPhoneID(on: device, in: db) } }
   }
 
   // Observes a value the app reads from the database, sending it at once and again whenever it

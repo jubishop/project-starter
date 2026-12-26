@@ -73,10 +73,10 @@ struct PhoneStoreTests {
   }
 
   // A phone already in use may share its ID with a copy from before the release that tells them
-  // apart, and nothing recorded whose it is.
+  // apart, and nothing recorded whose it is. Groceries' first phones used their member's ID.
   @Test func aPhoneInUseGetsANewIDOnce() throws {
     let writer = try DatabaseQueue()
-    let old = UUID()
+    let old = Person.ben
     try writer.write { db in
       try SyncTables.create(in: db)
       try SyncTables.createRecords(
@@ -94,6 +94,8 @@ struct PhoneStoreTests {
       try SyncTables.addDevice(in: db)
     }
     let device = UUID()
+    let waiting = try PhoneStore(chores, writer: writer, device: nil)
+    #expect(try waiting.syncState()?.phoneID == old)
     let state = try #require(try PhoneStore(chores, writer: writer, device: device).syncState())
     #expect(state.phoneID != old)
     #expect(state.member == Person.ben)
@@ -103,20 +105,32 @@ struct PhoneStoreTests {
     #expect(try again.progress() == SyncProgress(cursor: "feed:5"))
   }
 
-  // iOS has no identifier to give until the phone is first unlocked after a restart.
-  @Test func aPhoneThatCannotTellItsDeviceGetsANewID() throws {
+  // iOS has no identifier to give until the phone is first unlocked after a restart. A new ID at
+  // each such launch would add up, since records such as an app's drags name every phone there was.
+  @Test(arguments: [false, true])
+  func aPhoneKeepsItsIDUntilIOSIdentifiesIt(isChosenBefore: Bool) throws {
     try withTemporaryDirectory { directory in
       let time = FakeTime()
+      let (device, other) = (UUID(), UUID())
       func open(on device: UUID?) throws -> PhoneStore {
         try SamplePhone(market, in: directory, device: device, time: time.source).store
       }
-      let device = UUID()
-      try open(on: device).choose(Person.ann)
-      var ids: Set<UUID> = []
-      for device in [device, nil, nil, device, device] {
-        ids.insert(try #require(try open(on: device).syncState()).phoneID)
+      func phoneID(on device: UUID?) throws -> UUID {
+        try #require(try open(on: device).syncState()).phoneID
       }
-      #expect(ids.count == 4)
+      try open(on: isChosenBefore ? nil : device).choose(Person.ann)
+      let first = try phoneID(on: nil)
+      #expect(try phoneID(on: nil) == first)
+      // One chosen without an identifier may have been copied since, so it gets another ID, once.
+      let own = try phoneID(on: device)
+      #expect((own != first) == isChosenBefore)
+      for device in [nil, device, nil, device] { #expect(try phoneID(on: device) == own) }
+
+      // A copy is told apart at its first launch with an identifier.
+      #expect(try phoneID(on: nil) == own)
+      let copy = try phoneID(on: other)
+      #expect(copy != own)
+      for device in [nil, other] { #expect(try phoneID(on: device) == copy) }
     }
   }
 

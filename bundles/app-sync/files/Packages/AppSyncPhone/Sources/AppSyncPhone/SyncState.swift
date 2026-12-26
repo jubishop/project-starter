@@ -45,14 +45,16 @@ public struct SyncState: Equatable, Sendable {
     )
   }
 
-  // Whether the phone ID was made on this device, as far as anything tells.
-  func isMade(on device: UUID?) -> Bool {
-    device != nil && self.device == device
+  // Whether another phone may have the phone ID, since it was made on another device or nothing
+  // recorded where. Without a device to compare, that waits: a new ID each time would add up, as
+  // records can name every phone there was.
+  func needsNewPhoneID(on device: UUID?) -> Bool {
+    device != nil && self.device != device
   }
 
   // Gives the phone a new ID, unless another opening of the database just did.
   static func renewPhoneID(on device: UUID?, in db: Database) throws {
-    guard var state = try fetch(db), !state.isMade(on: device) else { return }
+    guard var state = try fetch(db), state.needsNewPhoneID(on: device) else { return }
     state.phoneID = UUID()
     state.device = device
     try state.save(db)

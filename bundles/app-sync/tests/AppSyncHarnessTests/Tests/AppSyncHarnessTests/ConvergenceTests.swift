@@ -64,6 +64,31 @@ struct ConvergenceTests {
     }
   }
 
+  // The edits a phone made before it took a new ID still go once each, with the clocks they have, and
+  // one it makes after them still comes later.
+  @Test func editsFromBeforeANewIDStillGoInOrder() async throws {
+    try await withPhones(market) { server, ann, ben in
+      ann.time.set(10)
+      try ann.write(.item, milk, [.name: .string("Milk"), .note: .string("Whole")])
+      let before = try #require(try ann.record(.item, milk))
+      let renewed = try TestPhone(market, of: nil, from: ann)
+      #expect(try renewed.id() != ann.id())
+      #expect(try renewed.record(.item, milk) == before)
+      // Its own time is behind, so only the clocks it holds can put this edit later.
+      try renewed.write(.item, milk, [.note: .string("2%")])
+      let differences = try await server.session([renewed, ben]) {
+        try await server.settle(renewed, ben)
+      }
+      #expect(differences == [])
+      #expect(try renewed.outbox().pendingEdits == 0)
+      for phone in [renewed, ben] {
+        #expect(try phone.text(.note, of: .item, milk) == "2%")
+        #expect(try phone.record(.item, milk)?.fields[.name] == before.fields[.name])
+      }
+      try renewed.remove()
+    }
+  }
+
   @Test func aPushRepeatedAfterALostResponseChangesNothing() async throws {
     try await withPhones(market) { server, ann, ben in
       try await server.session([ann, ben]) {

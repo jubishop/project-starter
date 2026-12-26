@@ -345,13 +345,15 @@ values, and then never agree. So `PhoneStore` records the `device` that made an
 ID. When it opens on another, it gives the phone a new ID and keeps everything
 else: the member, the records, how far sync has come, and the unsent edits.
 
-It does the same when it can't tell, which is safe, since clocks already made
-keep the ID they have. That happens at the first launch with `addDevice` on each
-phone already in use, and whenever iOS has no `identifierForVendor` to give. It
-pushes and pulls nothing again, and the person sees no difference.
+It does the same when nothing recorded the device, as at the first launch with
+`addDevice` on each phone already in use. That is safe, since clocks already made
+keep the ID they have. It pushes and pulls nothing again, and the person sees no
+difference. When iOS has no `identifierForVendor` to give, as before the first
+unlock after a restart, the phone keeps its ID until a launch that has one.
 
-- **Pass `identifierForVendor` as iOS gives it,** read on the main actor. It stays
-  in the database, and nothing sends it.
+- **Pass `identifierForVendor` as iOS gives it,** nil included, read on the main
+  actor. A value made up in place of nil would look like another device. It
+  stays in the database, and nothing sends it.
 - **Never keep a phone's ID** outside the clocks that carry it. Read `edit.phone`
   each time.
 

@@ -19,10 +19,11 @@ each added offline, each kept its own for good.
   keeps beside the phone's ID and never sends. When it opens on another device, it
   makes a new ID and keeps the member, the records, how far sync has come, and
   the unsent edits.
-- **When nothing tells whose ID it is,** the phone gets a new one too. That
-  happens once on each phone already in use, since a copy may share its ID
-  already, and whenever iOS gives no identifier. Clocks already made keep the ID
-  they have, so a new one is always safe.
+- **When nothing recorded the device,** the phone gets a new ID too. That happens
+  once on each phone already in use, since a copy may share its ID already.
+  Clocks already made keep the ID they have, so a new one is always safe.
+- **When iOS gives no identifier,** as before the first unlock after a restart,
+  the phone keeps its ID until a launch that has one.
 - **`SyncTables.addDevice`** adds the column that this needs, and `PhoneStore`
   refuses a database without it.
 

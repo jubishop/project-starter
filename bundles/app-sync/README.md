@@ -87,8 +87,15 @@ decided how on 2026-12-26, in
   database.
 - **The app passes it in,** and has to, since only the main actor can read it and
   a default would let an app leave it out unnoticed.
-- **When nothing tells, the phone gets a new ID,** phones already in use included.
-  Keeping theirs would leave any two that share one sharing it for good.
+- **When nothing recorded the device, the phone gets a new ID,** as phones already
+  in use do. Keeping theirs would leave any two that share one sharing it for
+  good.
+- **When iOS gives no identifier, the phone keeps its ID,** since Apple says to
+  wait and ask again later. A new ID at each such launch would add up: a
+  Groceries drag names the latest drag of every phone ID there was. Until a
+  launch with an identifier, a copy could use the ID it shares. But the one case
+  Apple names is before the first unlock after a restart, when iOS by default
+  keeps the app from opening its database at all.
 - **A phone restored from its own backup may keep its ID,** since iOS can give it
   the same identifier back. Its edits still take new clocks. Only a guess with
   the zero clock could clash, if the phone made one after that backup, sent it,
