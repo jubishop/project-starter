@@ -3,6 +3,97 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.45.0 — 2026-12-26
+
+### Synced
+
+In the `app-sync` bundle, a phone set up from another phone's backup now gets a
+phone ID of its own
+([issue #254](https://github.com/jubishop/project-starter/issues/254)). The app's
+database held the only copy of the ID, and iPhone backups and phone-to-phone
+transfers copy that database, so both phones made clocks under one ID. When they
+wrote different values with the same clock, such as two spellings of an item that
+each added offline, each kept its own for good.
+
+- **`PhoneStore` takes a `device`,** the phone's `identifierForVendor`, which it
+  keeps beside the phone's ID and never sends. When it opens on another device, it
+  makes a new ID and keeps the member, the records, how far sync has come, and
+  the unsent edits.
+- **When nothing tells whose ID it is,** the phone gets a new one too. That
+  happens once on each phone already in use, since a copy may share its ID
+  already, and whenever iOS gives no identifier. Clocks already made keep the ID
+  they have, so a new one is always safe.
+- **`SyncTables.addDevice`** adds the column that this needs, and `PhoneStore`
+  refuses a database without it.
+
+The bundle's
+[page](bundles/app-sync/files/docs/app-sync/README.md#a-phone-set-up-from-anothers-backup)
+explains it. The server, its database, and the wire format are the same, so phones
+on older builds keep syncing. An adopter that doesn't enable `app-sync` receives
+only the new version.
+
+### Manual follow-up
+
+Only for an adopter that enables `app-sync`; every other takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles), and the app
+doesn't build until it passes `device`, so land the sync and these steps
+together. No bundle setting changes.
+
+**Groceries,** whose phones already have databases, takes this release in
+[jubishop/groceries#156](https://github.com/jubishop/groceries/issues/156), after
+[jubishop/groceries#157](https://github.com/jubishop/groceries/issues/157) takes
+4.44.0:
+
+- **Migration:** at the end of `AppDatabase.migrator`, after `fixedMembers`, add
+  one that does nothing else, and leave every shipped migration as it is:
+
+  ```swift
+  migrator.registerMigration("phoneDevice") { db in try SyncTables.addDevice(in: db) }
+  ```
+- **App:** give `Household`'s initializer a `device: UUID?` that it passes to
+  `PhoneStore(groceries, writer: database.writer, device: device, time: time)`,
+  and have `GroceriesApp` pass `UIDevice.current.identifierForVendor`.
+- **Tests:** give each phone a made-up device, and the same one when a test
+  reopens it, as the harness does to update a phone's build. `FixedMembersTests`
+  expects a phone to keep its old ID through the update, and now has to expect a
+  new one.
+- **Pages:** `docs/sync-design.md` and `docs/ios-app.md` say that a phone from
+  build 23 or earlier keeps its member ID as its phone ID, which ends here.
+- **The first launch of the new build** gives each phone in use a new phone ID,
+  once. Its member, list, order, drags, cursor, unsent edits, and waiting events
+  all stay. It pushes and pulls nothing again, and the person sees no difference.
+  New edits carry the new ID, and so do events that were waiting.
+- **Release the app.** The server needs no deployment for this, and phones on
+  older builds keep syncing.
+
+**Honeydo,** which has shipped no database yet, takes this release once
+[jubishop/honeydo#7](https://github.com/jubishop/honeydo/issues/7), which enables
+the bundle at 4.43.0, has closed:
+
+- Call `SyncTables.addDevice(in: db)` right after `SyncTables.create(in: db)` in
+  the app's first sync migration. It needs no migration of its own for this.
+- Pass `UIDevice.current.identifierForVendor` to `PhoneStore` as `device`, and a
+  made-up one for each phone in tests.
+- Delete the app from any Simulator that already ran that migration without the
+  call.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, with `app-sync`'s Swift package tests on the Mac and in the iOS 27.3
+Simulator with Xcode 27.3. `bin/check-linux` passed the suites on Ubuntu 26.04.1
+with Python 3.14.4 and Git 2.56.1. Before the fix, the new test of a phone and
+its copy left them with different names and notes for one item.
+
+A disposable clone of Groceries' `main` at f4abfb6, with the steps above, passed
+its `bin/check-ios`: every package's tests, the two-phone harness, the Release
+build, and the app's hosted and UI tests. A database with the tables it ships
+today kept everything but its phone ID through the update, and got another ID
+when it opened on another device. No real phone has been set up from another's
+backup to try this.
+
 ## 4.44.0 — 2026-12-26
 
 ### Synced
