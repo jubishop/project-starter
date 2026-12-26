@@ -17,9 +17,10 @@ from _sentry import oneline  # noqa: E402
 EVENT_RETENTION = timedelta(days=30)
 STANDARD_CONTEXTS = {"app", "culture", "device", "os", "runtime", "trace"}
 COMMIT_TAG = "git-commit-hash"
-# The keys of the tags that Sentry adds to an event from its other fields.
-DERIVED_TAG = re.compile(r"app\.device|device(?:\..+)?|dist|environment|handled|interface_type|level|mechanism|"
-                         r"os(?:\..+)?|release|user")
+# The keys of the tags that Sentry adds to an event from its other fields, and to feedback, whose user.email is the
+# contact address the person left and whose ai_categorization tags paraphrase the message.
+DERIVED_TAG = re.compile(r"ai_categorization\..+|app\.device|associated_event_id|device(?:\..+)?|dist|environment|"
+                         r"handled|has_linked_error|interface_type|level|mechanism|os(?:\..+)?|release|user(?:\..+)?")
 METRICKIT = re.compile(r"mx_|MX")  # The mechanisms of what MetricKit reports, such as mx_hang_diagnostic.
 METRICKIT_CRASH = "MXCrashDiagnostic"
 APP_HANG = "AppHang"  # The mechanism of the hangs that the SDK's own tracker reports.
