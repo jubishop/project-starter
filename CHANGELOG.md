@@ -3,6 +3,47 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.48.0 — 2026-12-26
+
+### Synced
+
+In the `ios-app` bundle, `bin/appstore` refuses to release an app that ships
+only through TestFlight, before it fetches, reaches Apple, or drafts notes. The
+new required `appStore` setting says which apps those are: `true`, or `false`
+for one that ships only through TestFlight. Before, the command took any app
+with the bundle, and would have changed such an app's version, uploaded a build,
+and submitted its first App Store version for review. `bin/appstore --status`
+still works for every app.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for the adopters that enable `ios-app`. In the sync's commit, add `appStore`
+under `bundles.ios-app` in `.project-starter.json`. Until then, each release
+command stops and names the missing setting.
+
+- **Groceries, Health, and Honeydo:** `false`. In Health's `README.md`, the
+  paragraph on TestFlight builds can say that `bin/appstore` refuses to run, in
+  place of "so never run `bin/appstore`".
+- **Pantry Dates, PodHaven, and Screenr:** `true`.
+
+Nothing here is a [production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4
+and Git 2.56.1. On 4.47.0's code, the new test of a TestFlight-only app failed:
+the command submitted it for review.
+
+In disposable clones of the six adopters, synced to this release's code with the
+follow-up applied, `bin/appstore` refused Groceries, Health, and Honeydo, and
+every app's settings loaded. The clones of Groceries, Health, and Screenr passed
+their Python tests of the scripts that use the changed files.
+
 ## 4.47.0 — 2026-12-26
 
 ### Synced
