@@ -1,5 +1,6 @@
 import AppSync
 import Foundation
+import GRDB
 import SampleApps
 import Synchronization
 import Testing
@@ -66,6 +67,21 @@ struct SyncObserverTests {
       #expect(cycles[1].edits.isEmpty)
       #expect(cycles[1].news.map(\.record) == [Self.item("Bread")])
       #expect(cycles[1].news.map(\.at) == [now])
+    }
+  }
+
+  // Two errors of one type have names of their own.
+  @Test func aCycleNamesTheErrorThatStoppedIt() async throws {
+    let observer = Observer()
+    let transport = ScriptedTransport()
+    try await withEngine(transport: transport, observer: observer) { _, engine, _ in
+      for code in [ResultCode.SQLITE_FULL, .SQLITE_CORRUPT] {
+        transport.answer { _ in throw DatabaseError(resultCode: code) }
+        #expect(await engine.sync() == .failed)
+      }
+      #expect(
+        observer.cycles.map(\.failure) == ["GRDB.DatabaseError 13", "GRDB.DatabaseError 11"]
+      )
     }
   }
 

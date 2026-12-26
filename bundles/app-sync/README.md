@@ -51,6 +51,10 @@ The agent decided the rest on 2026-12-26, in
   leaves unused. With one feed, the old photo stays until the new one is there,
   as in Groceries. A record retried because the server lost its photo takes its
   other ready writes with it, since one sent ahead could share it the same way.
+- **An error is reported by its domain and code,** `Error.reportedName`, not its
+  type, which every database error shares
+  ([issue #266](https://github.com/jubishop/project-starter/issues/266)). It is
+  public so that an app's own reports give the same error the same name.
 
 Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
 [issue #252](https://github.com/jubishop/project-starter/issues/252) moved here:
