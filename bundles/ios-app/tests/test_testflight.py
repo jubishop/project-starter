@@ -407,7 +407,7 @@ class Testers(Fixture):
         self.asc.add_tester("mia@example.com", groups=[self.group], first="Mia", last="Member")
         self.asc.add_tester("", groups=[self.group], first="Pat", invite="PUBLIC_LINK")
         self.asc.add_tester("leaver@example.com", groups=[self.group])
-        team = self.asc.add_tester("Team@Example.com", "NOT_INVITED")
+        team = self.asc.add_tester("Team@Example.com", "NOT_INVITED", app="app-2")
         result = self.run_command("bin/shipit", "--remove-tester", "leaver@example.com", "--add-tester",
                                   "New@Example.com", "--add-tester", "team@example.com", "--testers")
         self.assertEqual(result.stdout.splitlines(), [
@@ -432,6 +432,42 @@ class Testers(Fixture):
         for args in (("--add-tester", "not-an-email"), ("--testers", "--notes", "x"),
                      ("--add-tester", "a@example.com", "--remove-tester", "A@example.com")):
             self.assertEqual(self.run_command("bin/testflight", *args, code=2).stdout, "")
+
+    def test_an_internal_group_gets_people_who_test_another_app(self):
+        self.asc.groups[self.group]["isInternalGroup"] = True
+        others = [self.asc.add_tester(email, app="app-2") for email in ("ana@example.com", "ben@example.com")]
+        # Ben also tests this app, in another of its groups, so the internal group takes that record.
+        ben = self.asc.add_tester("ben@example.com", groups=[self.asc.add_group("Friends")])
+        result = self.run_command("bin/testflight", "--add-tester", "ana@example.com", "--add-tester",
+                                  "ben@example.com")
+        self.assertEqual(result.stdout.splitlines(), [
+            '==> Adding ana@example.com, already a TestFlight tester on the team, to "Everyone"',
+            "==> App Store Connect refused ana@example.com's tester record from another app, so creating one in "
+            '"Everyone"',
+            '==> ana@example.com is in "Everyone"; TestFlight lists them as INVITED.',
+            '==> Adding ben@example.com, already a TestFlight tester on the team, to "Everyone"',
+            '==> ben@example.com is in "Everyone"; TestFlight lists them as ACCEPTED.'])
+        ana = next(tester for tester, value in self.asc.testers.items()
+                   if value["email"] == "ana@example.com" and tester not in others)
+        self.assertEqual(self.asc.groups[self.group]["testers"], [ana, ben])
+
+    def test_a_refusal_to_add_a_tester_is_reported(self):
+        self.asc.groups[self.group]["isInternalGroup"] = True
+        joining = f"/v1/betaGroups/{self.group}/relationships/betaTesters"
+        # Creating a tester can't help when Apple refuses this app's own record, or refuses for another reason.
+        self.asc.add_tester("ana@example.com")
+        self.asc.fail("POST", joining, 409, "Tester(s) cannot be assigned")
+        self.assertIn("Tester(s) cannot be assigned",
+                      self.run_command("bin/testflight", "--add-tester", "ana@example.com", code=1).stderr)
+        self.asc.add_tester("ben@example.com", app="app-2")
+        self.asc.fail("POST", joining, 403, "Not allowed")
+        self.assertIn("Not allowed",
+                      self.run_command("bin/testflight", "--add-tester", "ben@example.com", code=1).stderr)
+        self.assertEqual(self.asc.requests("POST", "/v1/betaTesters"), [])
+        # Apple's reason for refusing the new record is the one that counts, such as someone not on the team.
+        self.asc.fail("POST", "/v1/betaTesters", 409, "Not an App Store Connect user")
+        self.assertIn("Not an App Store Connect user",
+                      self.run_command("bin/testflight", "--add-tester", "ben@example.com", code=1).stderr)
 
 
 class Version(Fixture):

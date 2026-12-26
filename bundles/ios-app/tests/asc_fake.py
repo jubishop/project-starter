@@ -56,6 +56,7 @@ class AppStoreConnect:
         self.public_key, self.key_id, self.issuer_id = public_key, key_id, issuer_id
         self.app = {"id": "app-1", "bundleId": bundle_id, "name": "Fixture App", "primaryLocale": "en-US"}
         self.groups, self.builds, self.testers, self.versions, self.reviews = {}, {}, {}, {}, {}
+        self.tester_apps = {}
         self.calls, self.hits, self.failures, self.verified = [], set(), {}, set()
         self.lock = threading.Lock()
         self.counter = 0
@@ -124,10 +125,12 @@ class AppStoreConnect:
             self.groups[group]["builds"].append(identifier)
         return identifier
 
-    def add_tester(self, email, state="ACCEPTED", groups=(), first="", last="", invite="EMAIL"):
+    def add_tester(self, email, state="ACCEPTED", groups=(), first="", last="", invite="EMAIL", app="app-1"):
+        """Add a tester record, which belongs to one app, so a person who tests two apps has two."""
         identifier = self.next_id("tester")
         self.testers[identifier] = {"email": email, "firstName": first, "lastName": last, "inviteType": invite,
                                     "state": state}
+        self.tester_apps[identifier] = app
         for group in groups:
             self.groups[group]["testers"].append(identifier)
         return identifier
@@ -380,6 +383,8 @@ def find_testers(fake, params, body):
         "filter[email]"].lower()]
     if "filter[betaGroups]" in params:
         found = [tester for tester in found if tester in fake.groups[params["filter[betaGroups]"]]["testers"]]
+    if "filter[apps]" in params:
+        found = [tester for tester in found if fake.tester_apps[tester] == params["filter[apps]"]]
     return fake.page("/v1/betaTesters", params, [fake.tester_resource(tester) for tester in found])
 
 
@@ -391,6 +396,11 @@ def testers_of_group(fake, params, body, group):
 
 @route("testers", "POST", r"/v1/betaGroups/(group-\d+)/relationships/betaTesters")
 def add_testers_to_group(fake, params, body, group):
+    # Apple refused an internal group another app's tester on 2026-12-25; whether an external group takes one is
+    # unverified.
+    if fake.groups[group]["isInternalGroup"] and any(fake.tester_apps[item["id"]] != fake.app["id"]
+                                                     for item in body["data"]):
+        raise Refusal(409, "Tester(s) cannot be assigned")
     for item in body["data"]:
         if item["id"] not in fake.groups[group]["testers"]:
             fake.groups[group]["testers"].append(item["id"])
