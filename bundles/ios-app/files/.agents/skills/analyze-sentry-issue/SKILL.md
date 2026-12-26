@@ -1,11 +1,9 @@
 ---
 name: analyze-sentry-issue
 description: >-
-  Diagnose one of this app's Sentry error issues and record sanitized findings
-  in its GitHub tracking issue through closeout. Use for a Sentry issue URL, a
-  short ID, or a numeric ID; to find what caused a Sentry error, listing
-  unresolved issues when given none; or when fix-issue meets its prerequisite
-  marker.
+  Diagnose one of this app's Sentry error issues and track sanitized findings
+  in GitHub. Use for a Sentry issue URL, short ID, or numeric ID, or to find
+  what caused a Sentry error or list unresolved ones.
 disable-model-invocation: false
 argument-hint: "[issue-url|short-id|id] [notes]"
 ---

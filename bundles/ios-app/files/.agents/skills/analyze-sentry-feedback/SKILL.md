@@ -1,11 +1,9 @@
 ---
 name: analyze-sentry-feedback
 description: >-
-  Diagnose one Sentry feedback item sent from this app and record sanitized
-  findings in its GitHub tracking issue through closeout. Use for a Sentry
-  feedback URL, a <project>:<id> slug, or a numeric ID; to investigate
-  feedback, listing unresolved items when given none; or when fix-issue meets
-  its prerequisite marker.
+  Diagnose one Sentry feedback item sent from this app and track sanitized
+  findings in GitHub. Use for a Sentry feedback URL, `<project>:<id>` slug, or
+  numeric ID, or to investigate or list feedback.
 disable-model-invocation: false
 argument-hint: "[feedback-url|project:id|id] [notes]"
 ---
