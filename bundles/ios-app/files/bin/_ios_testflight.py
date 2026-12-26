@@ -53,8 +53,9 @@ def arguments(prog, argv):
     parser.add_argument("--notes", metavar="TEXT", help="use TEXT as What to Test instead of drafting it")
     parser.add_argument("--distribute-only", action="store_true",
                         help="skip the build; retry the newest TestFlight tag's push, GitHub release, processing "
-                             "wait, notes, group, and Beta App Review submission, but not its Sentry commits; the "
-                             "next release lists any that the tag's Sentry release lacks")
+                             "wait, notes, group, Beta App Review submission, and invitations to testers TestFlight "
+                             "hasn't invited, but not its Sentry commits; the next release lists any that the tag's "
+                             "Sentry release lacks")
     parser.add_argument("--add-tester", action="append", default=[], metavar="EMAIL",
                         help="add EMAIL to the group; TestFlight emails them an invitation, or a later release has it "
                              "do so when the group has no build to test yet")
