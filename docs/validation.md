@@ -247,8 +247,10 @@ runners skip it, since their Xcode and iOS runtime can lag the Mac's.
 The `app-sync` bundle's server also runs on Linux, so the
 [app-sync workflow](../.github/workflows/app-sync.yml) runs the tests of its
 shared and server packages there, in Swift's own container, when a change
-touches the bundle. `bundles/app-sync/tests/test-linux` does the same in a
-container on the Mac.
+touches the bundle. It also builds two sample apps' servers as static binaries
+with the bundle's `bin/build-server` and checks them with its
+`bin/smoke-server`; in one app, each person's feed differs.
+`bundles/app-sync/tests/test-linux` does the same in a container on the Mac.
 
 The AppTelemetry tests start the global Sentry SDK through the package and read
 the envelopes it would send from a local `URLSession`. They cover a development

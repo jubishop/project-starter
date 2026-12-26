@@ -1,7 +1,7 @@
 # App sync
 
-Project Starter's `app-sync` bundle manages this page and `Packages/AppSync*/`;
-change them in
+Project Starter's `app-sync` bundle manages this page, `Packages/AppSync*/`,
+`bin/build-server`, and `bin/smoke-server`; change them in
 [Project Starter](https://github.com/jubishop/project-starter/tree/main/bundles/app-sync),
 not here. It keeps an app's records in step between the phones of a few fixed
 people and a small server of the app's own. A phone works offline on its own
@@ -21,7 +21,8 @@ server's, as long as only the harness's package depends on both.
 
 1. **Add a shared package** of the app's own that depends on `AppSync` and holds
    its [definition](#define-the-records), and depend on it from both sides.
-2. **Wire the [server](#the-server)** and **the [phone](#the-phone).**
+2. **Wire the [server](#the-server)** and **the [phone](#the-phone),** and add the
+   settings that build and check the server's [static binary](#the-static-binary).
 3. **Add a [harness](#the-harness) package** with tests of the app's own rules.
    Project Starter tests what the packages themselves guarantee.
 4. **With the `ios-app` bundle,** add `Packages/AppSync`,
@@ -160,6 +161,69 @@ has room for the rest, each off by default:
 Any code given a `Transaction` can read records with `record` and `records`, but
 only a push changes them. Code that reads rows of the app's own tables also
 imports `SQLiteNIO`, so its target depends on that package itself.
+
+### The static binary
+
+`bin/build-server` builds the server as one static binary for an x86-64 Linux
+host, and `bin/smoke-server` checks that the binary serves: it starts it on a
+temporary database, syncs one record and a photo as a phone would, holds pulls,
+stops the server during one, and rotates the feeds. Both read the bundle's
+settings in `.project-starter.json`:
+
+```json
+"app-sync": {
+  "name": "Honeydo",
+  "serverPackage": "server",
+  "serverProduct": "honeydo-server",
+  "smokeTest": {
+    "member": "1A000000-0000-4000-8000-000000000000",
+    "record": {
+      "type": "task",
+      "id": "3C000000-0000-4000-8000-000000000000",
+      "fields": {
+        "title": "Call the plumber",
+        "list": "1A000000-0000-4000-8000-000000000000",
+        "private": true
+      }
+    },
+    "photoField": "photo",
+    "environment": {"HONEYDO_OWNER_NAME": "Ann"}
+  }
+}
+```
+
+- **`name`** is the definition's, and **`serverProduct`** the executable that
+  `serverPackage`'s manifest names.
+- **`record`** is one that `member`'s phone could push and their feed carries. Its
+  ID is any UUID, unless the type's `check:` derives it. The test adds the
+  clocks.
+- **`photoField`** names the record's photo field, which the test fills in. Leave
+  it out for a type without one, and the test uploads a photo but downloads none,
+  since a server whose feeds differ serves a photo only through a record.
+- **`environment`** gives the app's own settings that the server needs to start.
+  It is tracked, so give made-up values, never a secret.
+
+The build needs an open-source Swift toolchain, not Xcode's, and installs the
+matching Static Linux SDK itself, so run both in CI, in Swift's own container:
+
+```yaml
+container: swift:latest
+steps:
+  - uses: actions/checkout@v7
+    with:
+      persist-credentials: false
+  - run: apt-get update && apt-get install --yes --no-install-recommends python3
+  # The checkout belongs to the runner's user, which Git in the container otherwise refuses.
+  - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+  - run: bin/build-server
+  - run: bin/smoke-server
+```
+
+The binary goes to `.build/server/`, beside the `REVISION` file that its reports
+name as their release; the `vps-service` bundle's
+`bin/package-release .build/server` packages both. On a Mac, build the product
+with `swift build` and give `bin/smoke-server` its path, such as in
+`bin/check-application`.
 
 ## The phone
 

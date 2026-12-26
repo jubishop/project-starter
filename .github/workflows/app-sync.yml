@@ -1,7 +1,8 @@
 name: App sync on Linux
 
-# The app-sync bundle's server runs on Linux, where bin/check's Swift tests, which need a Mac, can't show that it works.
-# bundles/app-sync/tests/test-linux runs the same tests in a container on a Mac.
+# The app-sync bundle's server runs on Linux, where bin/check's Swift tests, which need a Mac, can't show that it works,
+# nor that the bundle's commands build it as a static binary that serves. bundles/app-sync/tests/test-linux does both
+# jobs' work in a container on a Mac.
 
 on:
   pull_request:
@@ -32,3 +33,19 @@ jobs:
           persist-credentials: false
       - name: Test the shared and server packages
         run: swift test --package-path bundles/app-sync/tests/AppSyncServerTests
+
+  static:
+    runs-on: ubuntu-latest
+    container: swift:latest
+    # A run takes several minutes, nearly all of it building; the cap only stops a hung one.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Python
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: apt-get update && apt-get install --yes --no-install-recommends python3
+      - name: Build and smoke test the sample apps' static servers
+        run: bundles/app-sync/tests/smoke-samples

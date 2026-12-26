@@ -1,11 +1,17 @@
 {
-  "description": "Swift packages that keep an app's records in step between its phones and a small server of its own: the shared records and merge, the server and its change feeds, the phone's sync engine, and a harness that tests them together",
+  "description": "Swift packages that keep an app's records in step between its phones and a small server of its own: the shared records and merge, the server and its change feeds, the phone's sync engine, a harness that tests them together, and commands that build the server as a static Linux binary and smoke test it",
+  "settings": {
+    "name": "The app's name, as its SyncDefinition gives it, such as Honeydo",
+    "serverPackage": "The folder of the server's Swift package, such as server",
+    "serverProduct": "The server's executable product in that package, such as honeydo-server",
+    "smokeTest": "What bin/smoke-server syncs, as docs/app-sync/README.md#the-static-binary shows: an object of member, the ID of one member; record, one record that member's phone could push, with its type, id, and fields; photoField, the record's photo field, if it has one; and environment, the server's own settings, if it needs any, never a secret"
+  },
   "production": [
     "Packages/AppSync/*",
     "Packages/AppSyncServer/*",
     "Packages/AppSyncPhone/*"
   ],
-  "checked": ["Packages/AppSyncHarness/*"],
+  "checked": ["Packages/AppSyncHarness/*", "bin/build-server", "bin/smoke-server"],
   "gitignore": [
     ".build/",
     ".swiftpm/",

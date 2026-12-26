@@ -1859,6 +1859,10 @@ too, so both build on one copy
 - Its server runs on Linux, so a workflow of its own tests that part there, only
   when the bundle changes, rather than `bin/check`, whose every run would wait
   for the build.
+- It also syncs the commands that build that server as a static Linux binary and
+  smoke test it, so that no app copies them from Groceries
+  ([issue #252](https://github.com/jubishop/project-starter/issues/252)). An
+  app's settings give its names and one sample record.
 - The bundle's [README](../bundles/app-sync/README.md) records the rest for its
   maintainers.
 

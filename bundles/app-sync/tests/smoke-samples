@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Usage: bundles/app-sync/tests/smoke-samples [-h | --help]
+
+Build the sample apps' servers as static Linux binaries with the bundle's bin/build-server, and smoke test each with its
+bin/smoke-server, as an adopter does: the chores', whose people read different feeds, and the market's, whose people
+read one. It works in a temporary folder that holds this checkout's packages and commands, and builds everything anew,
+which takes several minutes. It needs Linux and an open-source Swift toolchain, so the app-sync workflow runs it, and on
+a Mac, test-linux.
+"""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+BUNDLE = Path(__file__).resolve().parents[1]
+STARTER = BUNDLE.parents[1] / "starter/bin"
+ANN = "1A000000-0000-4000-8000-000000000000"
+# Each app's settings, without the package, which holds both servers.
+SAMPLES = [
+    {
+        "name": "Chores", "serverProduct": "chores-server",
+        "smokeTest": {
+            "member": ANN,
+            "record": {"type": "task", "id": "3C000000-0000-4000-8000-000000000000",
+                       "fields": {"title": "Call the plumber", "list": ANN, "private": True}},
+            "photoField": "photo",
+            "environment": {"CHORES_OWNER": "Ann"},
+        },
+    },
+    {
+        "name": "Market", "serverProduct": "market-server",
+        "smokeTest": {
+            "member": ANN,
+            # A type that holds no photo.
+            "record": {"type": "store", "id": "4D000000-0000-4000-8000-000000000000",
+                       "fields": {"name": "Corner shop"}},
+        },
+    },
+]
+
+
+def main():
+    if sys.argv[1:]:
+        print(__doc__.strip())
+        return 0 if sys.argv[1:] in (["-h"], ["--help"]) else 2
+    with tempfile.TemporaryDirectory(prefix="app-sync-samples-") as directory:
+        root = Path(directory)
+        made = shutil.ignore_patterns(".build", ".swiftpm", "Package.resolved", "__pycache__")
+        # At the paths by which the samples' packages find the bundle's.
+        for folder in ("files/Packages", "tests/SampleApps", "tests/AppSyncServerTests"):
+            shutil.copytree(BUNDLE / folder, root / folder, ignore=made)
+        shutil.copytree(BUNDLE / "files/bin", root / "bin", ignore=made)
+        for module in ("_checks.py", "_knowledge.py"):
+            shutil.copy2(STARTER / module, root / "bin")
+        (root / ".gitignore").write_text(".build/\n__pycache__/\nPackage.resolved\n")
+        for settings in SAMPLES:
+            (root / ".project-starter.json").write_text(json.dumps(
+                {"bundles": {"app-sync": {**settings, "serverPackage": "tests/AppSyncServerTests"}}}))
+            # Each build names the revision it came from.
+            for command in (["git", "init", "--quiet"], ["git", "add", "."],
+                            ["git", "-c", "user.name=Samples", "-c", "user.email=samples@example.com", "commit",
+                             "--quiet", "--message", settings["name"]],
+                            ["bin/build-server"], ["bin/smoke-server"]):
+                subprocess.run(command, cwd=root, check=True)
+    print("The sample apps' static servers passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)

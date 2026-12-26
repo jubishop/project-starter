@@ -12,7 +12,8 @@ let swiftSettings: [SwiftSetting] = [
   .enableUpcomingFeature("InferIsolatedConformances"),
 ]
 
-// The tests of what runs on Linux too: the package both sides share, and the server's.
+// The tests of what runs on Linux too: the package both sides share, and the server's. Its programs
+// are the sample apps' servers, which smoke-samples builds and runs as an adopter does its own.
 let package = Package(
   name: "AppSyncServerTests",
   platforms: [.macOS(.v26)],
@@ -27,6 +28,24 @@ let package = Package(
     .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", from: "2.13.0"),
   ],
   targets: [
+    .executableTarget(
+      name: "chores-server",
+      dependencies: [
+        .product(name: "AppSync", package: "AppSync"),
+        .product(name: "AppSyncServer", package: "AppSyncServer"),
+        .product(name: "SampleApps", package: "SampleApps"),
+      ],
+      swiftSettings: swiftSettings
+    ),
+    .executableTarget(
+      name: "market-server",
+      dependencies: [
+        .product(name: "AppSync", package: "AppSync"),
+        .product(name: "AppSyncServer", package: "AppSyncServer"),
+        .product(name: "SampleApps", package: "SampleApps"),
+      ],
+      swiftSettings: swiftSettings
+    ),
     .testTarget(
       name: "AppSyncTests",
       dependencies: [

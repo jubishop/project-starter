@@ -45,7 +45,7 @@ class AppSyncTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.work = Path(temporary.name).resolve()
 
-    def test_it_syncs_each_side_as_production_code_and_the_harness_as_checked(self):
+    def test_it_syncs_each_side_as_production_code_and_the_harness_and_commands_as_checked(self):
         env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         repo = self.work / "adopter"
@@ -60,7 +60,8 @@ class AppSyncTests(unittest.TestCase):
         production = {"Packages/" + path for package in ("AppSync", "AppSyncServer", "AppSyncPhone")
                       for path in sources(package)}
         self.assertEqual(set(manifest["production"]), production)
-        self.assertEqual(set(manifest["checked"]), {"Packages/" + path for path in sources("AppSyncHarness")})
+        self.assertEqual(set(manifest["checked"]), {"Packages/" + path for path in sources("AppSyncHarness")}
+                         | {"bin/build-server", "bin/smoke-server"})
         # What building the packages in place makes stays out of the adopter's commits.
         for made in ("Packages/AppSync/Package.resolved", "Packages/AppSyncServer/.build/debug.yaml"):
             run("git", "check-ignore", "--quiet", made)
@@ -91,8 +92,10 @@ class AppSyncTests(unittest.TestCase):
         self.assertIn("--rm", call)
         with tarfile.open(fileobj=io.BytesIO(record.with_suffix(".tar").read_bytes())) as archive:
             names = {entry.name for entry in archive if entry.isfile()}
-        self.assertIn("files/Packages/AppSyncServer/Package.swift", names)
-        self.assertIn("tests/AppSyncServerTests/Package.swift", names)
+        for name in ("bundles/app-sync/files/Packages/AppSyncServer/Package.swift",
+                     "bundles/app-sync/files/bin/smoke-server", "bundles/app-sync/tests/AppSyncServerTests/Package.swift",
+                     "bundles/app-sync/tests/smoke-samples", "starter/bin/_checks.py"):
+            self.assertIn(name, names)
         self.assertFalse([name for name in names if ".build/" in name or name.endswith("Package.resolved")])
 
 

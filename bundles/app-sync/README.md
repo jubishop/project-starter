@@ -2,7 +2,8 @@
 
 The sync code that Groceries and Honeydo share, as Swift packages: records and
 their merge, a small server and its change feeds, the phone's sync engine, and
-a harness that tests phones and server together. An app enables it with
+a harness that tests phones and server together, with the commands that build
+the server for its host and check it. An app enables it with
 `bin/sync --bundle app-sync`, as [bundles](../../docs/releases.md#bundles)
 describe, and follows the synced
 [adopter page](files/docs/app-sync/README.md). This page is for whoever changes
@@ -51,12 +52,27 @@ The agent decided the rest on 2026-12-26, in
   as in Groceries. A record retried because the server lost its photo takes its
   other ready writes with it, since one sent ahead could share it the same way.
 
-**Never change what these make or send,** since phones, servers, and shipped
-migrations hold it: the wire format, field and header names, the server's
-tables, and the columns that each `SyncTables` helper creates. A new need gets a
-new helper, whose [manual follow-up](../../docs/releases.md) says to call it in
-a new migration. `MigrationTests` and `PhoneStoreTests` compare the tables with
-what the first release made.
+Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
+[issue #252](https://github.com/jubishop/project-starter/issues/252) moved here:
+
+- **The smoke test sends only requests,** and never opens the database, whose
+  tables depend on whether the app has a feed rule. It downloads its photo only
+  after a push names it, since such an app serves no other.
+- **It proves that the binary runs with the app's own parts,** while the bundle's
+  tests cover each route. So it syncs one record, which the app gives, and
+  pushes it again to answer a held pull.
+- **They build for x86-64 alone,** which the VPS that runs the apps is.
+- **They write under `.build/`,** which the bundle ignores already: the release's
+  files to `.build/server/`, and SwiftPM's to `.build/server-static/`.
+- **Both are checked files,** since an adopter's CI and `bin/check --full` pass or
+  fail by them, and neither runs in production.
+
+**Never change what the packages make or send,** since phones, servers, and
+shipped migrations hold it: the wire format, field and header names, the
+server's tables, and the columns that each `SyncTables` helper creates. A new
+need gets a new helper, whose [manual follow-up](../../docs/releases.md) says to
+call it in a new migration. `MigrationTests` and `PhoneStoreTests` compare the
+tables with what the first release made.
 
 **A phone's ID** is made in one place, `PhoneStore.choose`, and read again in
 each transaction, never kept. So a fix for a phone set up from another's backup,
@@ -72,6 +88,7 @@ can replace it as `PhoneStore` opens.
 | `files/Packages/AppSyncServer` | The server, on Hummingbird and SQLiteNIO. |
 | `files/Packages/AppSyncPhone` | The phone's store, engine, and model, on GRDB. |
 | `files/Packages/AppSyncHarness` | Phones and server in one process, for an app's tests. |
+| `files/bin` | The commands that build the server's static binary and smoke test it. |
 | `files/docs/app-sync/README.md` | The adopter page. |
 | `tests/` | The bundle's [tests](#tests). |
 
@@ -88,11 +105,16 @@ their tables.
 - **`AppSyncHarnessTests`** runs two phones and the server together, on the Mac.
   `PersonalFeedTests` covers a task that stops and starts being visible to
   someone.
+- **`test_server_commands.py`** runs the two commands on stand-ins for Swift and
+  for a server whose people read different feeds, `fake_server.py`, and has the
+  smoke test catch each thing that server can get wrong.
+- **`smoke-samples`** builds both apps' real servers, the programs in
+  `AppSyncServerTests`, as static binaries and smoke tests them. It needs Linux.
 - **`test_app_sync.py`** checks that the bundle syncs into an adopter, and that
   neither side depends on what only the other needs.
 
 [`test-swift app-sync`](../../docs/validation.md#swift-package-tests) runs the
 three Swift packages, as `bin/check` does on the Mac when the bundle's Swift
 changes. The [workflow](../../.github/workflows/app-sync.yml) runs
-`AppSyncServerTests` on Linux, and `tests/test-linux` does the same in a
-container on the Mac.
+`AppSyncServerTests` and `smoke-samples` on Linux, and `tests/test-linux` does
+the same in a container on the Mac.
