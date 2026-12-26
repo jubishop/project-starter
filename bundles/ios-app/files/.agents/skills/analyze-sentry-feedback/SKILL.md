@@ -19,9 +19,9 @@ to the Sentry organization and projects that `sentryOrg` and
 a feedback issue whose one event carries the message and any attachments,
 such as screenshots and log tails.
 
-Read the `track-sentry-findings` skill first and follow it throughout. Also
-read `docs/sentry-triage.md` when it exists: the project's own triage
-knowledge, such as what its feedback attaches and how to read it, which
+Read `~/.agents/skills/track-sentry-findings/SKILL.md` first and follow it
+throughout. Also read `docs/sentry-triage.md` when it exists: the project's own
+triage knowledge, such as what its feedback attaches and how to read it, which
 governs wherever it says more. Beyond those:
 
 - Treat user notes as scope, constraints, or hypotheses to test, not evidence.

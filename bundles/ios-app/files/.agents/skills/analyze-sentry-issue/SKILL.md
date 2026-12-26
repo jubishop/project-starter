@@ -18,10 +18,10 @@ the Sentry organization and projects that `sentryOrg` and `sentryProjects`
 name under `bundles.ios-app` in `.project-starter.json`. Use
 `analyze-sentry-feedback` for Sentry feedback.
 
-Read the `track-sentry-findings` skill first and follow it throughout: it
-holds the rules this skill shares with the other Sentry analysis skills, the
-tracking review Step 2 runs, and the GitHub tracking Step 6 hands off to.
-Also read `docs/sentry-triage.md` when it exists: the project's own triage
+Read `~/.agents/skills/track-sentry-findings/SKILL.md` first and follow it
+throughout: it holds the rules this skill shares with the other Sentry analysis
+skills, the tracking review Step 2 runs, and the GitHub tracking Step 6 hands
+off to. Also read `docs/sentry-triage.md` when it exists: the project's own triage
 knowledge, which governs wherever it says more. Beyond those:
 
 - Treat user notes as scope, constraints, or hypotheses to test, not evidence.
