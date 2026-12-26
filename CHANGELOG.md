@@ -3,6 +3,48 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.45.1 — 2026-12-26
+
+### Synced
+
+In the `app-sync` bundle, `bin/build-server` downloads the Static Linux SDK
+itself, compares it with the checksum that swift.org lists, and gives
+`swift sdk install` the file
+([issue #256](https://github.com/jubishop/project-starter/issues/256)). The Swift
+toolchain's own downloader sometimes crashes on Linux once it has the archive,
+which failed a build before it began. Any build where that SDK isn't installed,
+as in each fresh CI container, could fail so.
+
+An adopter that doesn't enable `app-sync` receives only the new version.
+
+### Manual follow-up
+
+Only for the adopters that enable `app-sync`, Groceries and Honeydo; every other
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Take 4.45.0 and
+its follow-up first. From there, this sync changes only `bin/build-server`, a
+[checked file](docs/releases.md#checked-files-in-bundles), so take those steps:
+commit it without `[skip ci]`, run `bin/check --full`, push, and confirm CI. No
+setting, app code, or CI step changes.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4
+and Git 2.56.1. On 4.45.0's code, the new tests of a missing SDK and of one whose
+checksum differs failed.
+
+In the `swift:latest` container, with Swift 6.4.4, the command downloaded and
+installed the real SDK, and both sample apps' static servers built and passed
+`bin/smoke-server`. With no network, `swift sdk install` installed the same file
+20 times out of 20, and it took a wrong `--checksum` for a file without a word,
+so only the command's own comparison counts. The crash itself was seen once, on
+GitHub, and not reproduced.
+
+A disposable clone of Groceries, synced to this release's code without its own
+copies of the two commands, passed its script tests. No test runs the files that
+`bin/sync --status` lists in Honeydo.
+
 ## 4.45.0 — 2026-12-26
 
 ### Synced
