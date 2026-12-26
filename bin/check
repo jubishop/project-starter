@@ -219,7 +219,7 @@ def main():
     swift = [] if os.environ.get("GITHUB_ACTIONS") == "true" else changed_swift_bundles()
     if swift:
         print("The Swift packages of " + ", ".join(swift) + " changed, so " + SWIFT_TESTS
-              + " tests them in the Simulator.", flush=True)
+              + " tests them.", flush=True)
         run_with_cleanup([str(root / SWIFT_TESTS), *swift])
     print("Guide, starter, and bundle checks passed on " + sys.platform + ".")
     return 0

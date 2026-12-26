@@ -34,9 +34,12 @@ public final class SharedClock: ServerClock, SyncSleeper {
   }
 
   private struct State {
-    var instant = ContinuousClock.now
+    let start = ContinuousClock.now
+    var instant: ContinuousClock.Instant
     var sleeps: [UUID: Sleep] = [:]
     var watches: [Watch] = []
+
+    init() { instant = start }
 
     func sleeping(for duration: Duration) -> Int {
       sleeps.values.count { $0.duration == duration }
@@ -50,15 +53,22 @@ public final class SharedClock: ServerClock, SyncSleeper {
     }
   }
 
+  private let date: Date
   private let state = Mutex(State())
 
-  public init() {}
+  // `date` is the server's wall-clock time as the test begins.
+  public init(at date: Date = PhoneTime.start) {
+    self.date = date
+  }
 
   // What SyncEngine's `now` reads.
   public var instant: ContinuousClock.Instant { state.withLock { $0.instant } }
 
-  // The server's wall-clock time, which nothing here depends on.
-  public var now: Date { PhoneTime.start }
+  // The server's wall-clock time, which moves along.
+  public var now: Date {
+    let passed = state.withLock { $0.instant - $0.start }
+    return date.addingTimeInterval(passed / .seconds(1))
+  }
 
   public func sleep(for duration: Duration) async throws {
     try Task.checkCancellation()

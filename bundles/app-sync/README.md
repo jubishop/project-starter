@@ -1,0 +1,87 @@
+# app-sync bundle
+
+The sync code that Groceries and Honeydo share, as Swift packages: records and
+their merge, a small server and its change feeds, the phone's sync engine, and
+a harness that tests phones and server together. An app enables it with
+`bin/sync --bundle app-sync`, as [bundles](../../docs/releases.md#bundles)
+describe, and follows the synced
+[adopter page](files/docs/app-sync/README.md). This page is for whoever changes
+the packages. Sync doesn't install it.
+
+## Decisions
+
+The code comes from Groceries, whose
+[sync design](https://github.com/jubishop/groceries/blob/main/docs/sync-design.md)
+gives the reasons for its clocks, merge, feed, held pulls, and engine. What an
+app defines comes from Honeydo's
+[list](https://github.com/jubishop/honeydo/blob/main/docs/sync-design.md#what-the-shared-code-must-let-an-app-define).
+The agent decided the rest on 2026-12-26, in
+[issue #249](https://github.com/jubishop/project-starter/issues/249):
+
+- **Four packages,** so that the server never builds GRDB and the app never
+  builds the server's. Only the harness, which ships in nothing, builds both.
+- **A type is a value the app defines,** not a Swift type generated or written
+  for each record. Merge, storage, checks, and requests then read one
+  definition, and an unknown field is a lookup that fails.
+- **The app creates and migrates the phone's tables,** with the bundle's helpers.
+  One migrator then orders every change to the database, and Groceries' phones,
+  which had already run their migrations, keep working. `PhoneStore` checks the
+  tables as it opens, so a migration that forgot something fails at once rather
+  than in a sync.
+- **The server stores an app with one feed as Groceries always has,** with each
+  record's place in its own row, and one with a feed rule in an `entries` table.
+  Groceries' production database opens unchanged, and an app with a rule pays
+  for its entries alone.
+- **What Groceries alone needs stays out,** such as the `member` records that
+  older builds push. It names them in `retiredTypes`, which the server drops.
+- **A phone changes feeds only through a sync,** `SyncEngine.change`, since
+  nothing on the phone shows that a restored server lacks what it holds.
+- **A removal is repeated** for a phone that pushes a record its feed doesn't
+  carry and has already pulled the removal, or it would keep the copy it made
+  by writing.
+
+**Never change what these make or send,** since phones, servers, and shipped
+migrations hold it: the wire format, field and header names, the server's
+tables, and the columns that each `SyncTables` helper creates. A new need gets a
+new helper, whose [manual follow-up](../../docs/releases.md) says to call it in
+a new migration. `MigrationTests` and `PhoneStoreTests` compare the tables with
+what the first release made.
+
+**A phone's ID** is made in one place, `PhoneStore.choose`, and read again in
+each transaction, never kept. So a fix for a phone set up from another's backup,
+which shares its ID
+([jubishop/groceries#156](https://github.com/jubishop/groceries/issues/156)),
+can replace it as `PhoneStore` opens.
+
+## Files
+
+| Path | Contents |
+| --- | --- |
+| `files/Packages/AppSync` | What both sides share. It depends on nothing. |
+| `files/Packages/AppSyncServer` | The server, on Hummingbird and SQLiteNIO. |
+| `files/Packages/AppSyncPhone` | The phone's store, engine, and model, on GRDB. |
+| `files/Packages/AppSyncHarness` | Phones and server in one process, for an app's tests. |
+| `files/docs/app-sync/README.md` | The adopter page. |
+| `tests/` | The bundle's [tests](#tests). |
+
+## Tests
+
+Two made-up apps cover what an app can define: the market, whose people read one
+feed, as Groceries' do, and chores, where each reads a feed of their own, as
+Honeydo's do. `tests/SampleApps` defines them, and `tests/SamplePhones` makes
+their tables.
+
+- **`AppSyncServerTests`** tests the shared package and the server, on the Mac
+  and on Linux.
+- **`AppSyncPhoneTests`** tests the phone's package, in the Simulator.
+- **`AppSyncHarnessTests`** runs two phones and the server together, on the Mac.
+  `PersonalFeedTests` covers a task that stops and starts being visible to
+  someone.
+- **`test_app_sync.py`** checks that the bundle syncs into an adopter, and that
+  neither side depends on what only the other needs.
+
+[`test-swift app-sync`](../../docs/validation.md#swift-package-tests) runs the
+three Swift packages, as `bin/check` does on the Mac when the bundle's Swift
+changes. The [workflow](../../.github/workflows/app-sync.yml) runs
+`AppSyncServerTests` on Linux, and `tests/test-linux` does the same in a
+container on the Mac.

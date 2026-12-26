@@ -1,6 +1,6 @@
 """Check that each run of test-swift tests on a Simulator of its own and leaves none behind.
 
-Copies of test-swift run in checkouts of their own against fake xcrun and xcodebuild commands, which keep the
+Copies of test-swift run in checkouts of their own against fake xcrun, xcodebuild, and swift commands, which keep the
 Simulators in a JSON file, replaced whole so the tests can read it at any time. The fake xcodebuild boots the
 Simulator it tests on and fails when another run has it booted. A fake crash_text.py crashes nothing; test_crash_text.py
 tests the real one.
@@ -145,6 +145,20 @@ sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
 '''
 
 
+# Notes the package tested on the Mac beside those tested on a Simulator.
+SWIFT = r'''
+import json, os, sys
+assert sys.argv[1] == "test", sys.argv
+path = os.environ["FAKE_SIMULATORS"]
+with open(path) as stream:
+    state = json.load(stream)
+state["tested"].append({"name": "Mac", "package": os.path.basename(os.getcwd())})
+with open(path, "w") as stream:
+    json.dump(state, stream)
+sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
+'''
+
+
 class TestSwiftTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="ios-app test-swift ")
@@ -154,6 +168,7 @@ class TestSwiftTests(unittest.TestCase):
         fake.mkdir()
         write_tool(fake, "xcrun", XCRUN)
         write_tool(fake, "xcodebuild", XCODEBUILD)
+        write_tool(fake, "swift", SWIFT)
         self.simulators = self.work / "simulators.json"
         self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
         self.env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
@@ -180,10 +195,10 @@ class TestSwiftTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, path)
 
-    def add_package(self, checkout, bundle, name):
+    def add_package(self, checkout, bundle, name, platforms=".iOS(.v26)"):
         package = self.work / checkout / "bundles" / bundle / "tests" / name / "Package.swift"
         package.parent.mkdir(parents=True)
-        package.write_text("// swift-tools-version: 6.4\n")
+        package.write_text(f"// swift-tools-version: 6.4\nplatforms: [{platforms}]\n")
 
     def start(self, checkout, command=TEST_SWIFT, *args, **env):
         """Start test-swift, or a command that runs it, from a checkout of its own that holds one test package."""
@@ -245,6 +260,21 @@ class TestSwiftTests(unittest.TestCase):
         status, output = self.finish(self.start("checkout", TEST_SWIFT, "vps-service"))
         self.assertEqual(status, 2, output)
         self.assertIn("Bundles with Swift package tests: clip-art, ios-app", output)
+
+    def test_a_package_for_the_mac_alone_runs_there_and_needs_no_simulator(self):
+        self.add_package("checkout", "app-sync", "PhoneTests", ".iOS(.v26), .macOS(.v26)")
+        self.add_package("checkout", "app-sync", "ServerTests", ".macOS(.v26)")
+        status, output = self.finish(self.start("checkout", TEST_SWIFT, "app-sync"))
+        self.assertEqual(status, 0, output)
+        self.assertEqual([(run["package"], run["name"] == "Mac") for run in self.state()["tested"]],
+                         [("ServerTests", True), ("PhoneTests", False)])
+        self.assertIn("Swift package tests passed on the Mac: ServerTests; for iOS in the Simulator: PhoneTests.", output)
+        shutil.rmtree(self.work / "checkout/bundles")
+        self.add_package("checkout", "app-sync", "ServerTests", ".macOS(.v26)")
+        status, output = self.finish(self.start("checkout", TEST_SWIFT, "app-sync", FAKE_TEST_STATUS="1"))
+        self.assertEqual(status, 1, output)
+        self.assertNotIn("Created Simulator", output)
+        self.assertNotIn("passed", output)
 
     def test_each_package_starts_without_the_packages_resolved_for_another(self):
         # A killed run leaves its packages, and this run's first package leaves its own for the second.

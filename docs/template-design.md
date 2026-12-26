@@ -1847,6 +1847,21 @@ set (the user's decision, 2026-12-22;
 - The bundle's [README](../bundles/clip-art/README.md) records the rest for its
   maintainers.
 
+### app-sync bundle — 2026-12-26
+
+The `app-sync` bundle holds the sync code that Groceries wrote and Honeydo needs
+too, so both build on one copy
+([issue #249](https://github.com/jubishop/project-starter/issues/249)).
+
+- It syncs Swift packages split so that a server never builds what only an app
+  needs, nor an app what only a server does. All but the harness, which only
+  tests use, are production code.
+- Its server runs on Linux, so a workflow of its own tests that part there, only
+  when the bundle changes, rather than `bin/check`, whose every run would wait
+  for the build.
+- The bundle's [README](../bundles/app-sync/README.md) records the rest for its
+  maintainers.
+
 ### ios-app release commands — 2026-12-16
 
 The `ios-app` bundle also carries the release commands PodHaven built on

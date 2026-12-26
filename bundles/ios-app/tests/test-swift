@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Usage: bundles/ios-app/tests/test-swift [-h | --help] [BUNDLE ...]
 
-Run the tests of each Swift package the bundles sync, or those of the bundles named, for iOS in the Simulator. Each test
-package in a bundle's tests folder, named for its own folder and ending in Tests, depends on the package it tests by
-path. Each run tests on a Simulator of its own, of the newest iPhone on the newest iOS runtime, named for its checkout
-and process ID, and deletes it afterward, so concurrent checkouts never share one; it first deletes the Simulators of
-earlier runs that have ended, such as killed ones, and the one earlier versions shared. For ios-app, it then crashes a
-small program for real, on the Mac, and checks what that sends (crash_text.py). The build and the last run's results
-stay in .cache/swift in this checkout, and the resolved packages are removed after each run. Needs Xcode with an iOS
-Simulator runtime, on Apple silicon.
+Run the tests of each Swift package the bundles sync, or those of the bundles named, for iOS in the Simulator, or on the
+Mac itself for a test package whose manifest names macOS and not iOS, such as a server's. Each test package in a
+bundle's tests folder, named for its own folder and ending in Tests, depends on the package it tests by path. Each run
+tests on a Simulator of its own, of the newest iPhone on the newest iOS runtime, named for its checkout and process ID,
+and deletes it afterward, so concurrent checkouts never share one; it first deletes the Simulators of earlier runs that
+have ended, such as killed ones, and the one earlier versions shared. For ios-app, it then crashes a small program for
+real, on the Mac, and checks what that sends (crash_text.py). The builds and the last run's results stay in .cache/swift
+in this checkout, and the packages Xcode resolved are removed after each run. Needs Xcode with an iOS Simulator runtime,
+on Apple silicon.
 """
 from contextlib import suppress
 import json
@@ -106,6 +107,18 @@ def create_simulator():
     return udid
 
 
+def runs_on_mac(package):
+    """Report whether a test package runs on the Mac rather than for iOS, by the platforms its manifest names."""
+    manifest = (package / "Package.swift").read_text(encoding="utf-8")
+    return ".macOS(" in manifest and ".iOS(" not in manifest
+
+
+def test_on_mac(package):
+    print("Testing " + package.name + " on the Mac.", flush=True)
+    subprocess.run(["swift", "test", "--quiet", "--scratch-path", str(CACHE / "macOS" / package.name)], cwd=package,
+                   check=True)
+
+
 def main():
     if sys.argv[1:] in (["-h"], ["--help"]):
         print(__doc__.strip())
@@ -119,6 +132,20 @@ def main():
         return 2
     delete_left_behind()
     packages = [package for name in names for package in tested[name]]
+    mac = [package for package in packages if runs_on_mac(package)]
+    ios = [package for package in packages if package not in mac]
+    for package in mac:
+        test_on_mac(package)
+    if ios:
+        test_in_simulator(ios, "ios-app" in names)
+    places = [place + ": " + ", ".join(package.name for package in tests)
+              for place, tests in (("on the Mac", mac), ("for iOS in the Simulator", ios)) if tests]
+    print("Swift package tests passed " + "; ".join(places) + ".")
+    return 0
+
+
+def test_in_simulator(packages, crashes):
+    """Test the packages on one new Simulator, and then, when told to, what a real crash sends."""
     udid = None
     try:
         with stops.held():
@@ -136,7 +163,7 @@ def main():
                             "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
                             "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
                             "-resultBundlePath", str(results)], cwd=package, check=True)
-        if "ios-app" in names:
+        if crashes:
             crash_text.run(HERE / "CrashText", CACHE)
     finally:
         with stops.held():
@@ -144,8 +171,6 @@ def main():
                 delete(udid)
             # sentry-cocoa's binary artifacts take over 3 GB once resolved; SwiftPM's own cache restores them next run.
             shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
-    print("Swift package tests passed for iOS in the Simulator: " + ", ".join(p.name for p in packages) + ".")
-    return 0
 
 
 if __name__ == "__main__":

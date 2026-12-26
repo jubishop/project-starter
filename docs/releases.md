@@ -75,9 +75,10 @@ enables it until `--remove-bundle` removes it. An adopter that enables no
 bundle syncs as before.
 
 Beside each bundle's Python tests, `bundles/ios-app/tests/test-swift` runs the
-tests of the bundles' Swift packages for iOS in the Simulator. Hosted runners
-skip them, so `bin/check` runs it on the Mac for each bundle whose packages a
-change touches, as [validation](validation.md#swift-package-tests) describes.
+tests of the bundles' Swift packages, for iOS in the Simulator or on the Mac.
+Hosted runners skip them, so `bin/check` runs it on the Mac for each bundle
+whose packages a change touches, as
+[validation](validation.md#swift-package-tests) describes.
 
 ### Bundle settings
 
