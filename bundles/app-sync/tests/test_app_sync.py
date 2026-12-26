@@ -93,7 +93,8 @@ class AppSyncTests(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(record.with_suffix(".tar").read_bytes())) as archive:
             names = {entry.name for entry in archive if entry.isfile()}
         for name in ("bundles/app-sync/files/Packages/AppSyncServer/Package.swift",
-                     "bundles/app-sync/files/bin/smoke-server", "bundles/app-sync/tests/AppSyncServerTests/Package.swift",
+                     "bundles/app-sync/files/bin/smoke-server",
+                     "bundles/app-sync/tests/AppSyncServerTests/Package.swift",
                      "bundles/app-sync/tests/smoke-samples", "starter/bin/_checks.py"):
             self.assertIn(name, names)
         self.assertFalse([name for name in names if ".build/" in name or name.endswith("Package.resolved")])

@@ -79,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
     def push(self, records):
         rejections = [{"type": record["type"], "id": record["id"], "reason": "INVALID_VALUE", "current": None}
                       for record in records if FAULT == "rejects records"]
-        for record in [] if rejections or FAULT == "forgets records" else records:
+        for record in [] if rejections else records:
             state["records"][record["id"]] = {"record": record, "seq": 1 + max(
                 [entry["seq"] for entry in state["records"].values()], default=0)}
         save()

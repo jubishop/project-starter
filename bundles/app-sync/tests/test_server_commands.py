@@ -40,8 +40,10 @@ SETTINGS = {
         "photoField": "photo",
     },
 }
-# What the stand-in server gets wrong, and what the smoke test says of it.
+# What the stand-in server gets wrong, and what the smoke test says of it, beginning with the two that take longest.
 FAULTS = {
+    "keeps waiting": "The server didn't stop within 10 seconds of SIGTERM.",
+    "wakes no one": "A held pull that a push should answer answered 200 after ",
     "doesn't start": "The server didn't start.\nThe server's log:\nCHORES_OWNER is required.",
     "takes any key": "GET /v1/changes answered 200, not 401",
     "takes any member": "GET /v1/changes answered 200, not 403",
@@ -50,8 +52,6 @@ FAULTS = {
     "cuts photos": "The downloaded photo differs from the upload.",
     "repeats itself": " answered 200, not 304",
     "never waits": "A pull held for a second answered 304 after ",
-    "wakes no one": "A held pull that a push should answer answered 200 after ",
-    "keeps waiting": "The server didn't stop within 10 seconds of SIGTERM.",
     "stops badly": "The server exited with status 3.",
     "can't rotate": "rotate-feed failed with status 1:\nthere is no database",
     "keeps its feeds": " answered 200, not 410",
@@ -133,7 +133,12 @@ class ServerCommandTests(unittest.TestCase):
         self.assertIn("The build reported 1 warning(s).", warned.stderr)
         self.assertFalse(output.exists())
         # Or the next build would reuse its output, say nothing, and pass.
-        self.assertFalse((self.repo / ".build/server-static").exists())
+        scratch = self.repo / ".build/server-static"
+        self.assertFalse(scratch.exists())
+        both = self.build(FAKE_SWIFT_SAYS="main.swift:1:1: warning: unused\nerror: no such module",
+                          FAKE_SWIFT_STATUS="1")
+        self.assertIn("The build failed with status 1.", both.stderr)
+        self.assertFalse(scratch.exists())
 
     def test_it_refuses_xcodes_toolchain(self):
         refused = self.build(FAKE_SWIFT_VERSION=XCODE)
@@ -169,8 +174,9 @@ class ServerCommandTests(unittest.TestCase):
             self.server(repo)
             return self.run_command("smoke-server", repo=repo)
 
-        # Each spends its time waiting, one of them half a minute.
-        with ThreadPoolExecutor(len(FAULTS)) as pool:
+        # Two take half a minute, nearly all of it waiting, and the rest fit beside them. More at once would end no
+        # sooner, and more often have two servers start at one time on the same free port.
+        with ThreadPoolExecutor(4) as pool:
             results = dict(zip(FAULTS, pool.map(smoke, FAULTS)))
         for fault, message in FAULTS.items():
             with self.subTest(fault):
