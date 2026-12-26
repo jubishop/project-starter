@@ -3,6 +3,34 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.42.2 — 2026-12-25
+
+### Synced
+
+`bin/sync` no longer names `sentryOrg`, `sentryLabels`, and
+`sentryIntakePriority` as settings that an `ios-app` adopter lacks while its
+`sentryProjects` is `[]`, as an app with no Sentry project records
+([issue #248](https://github.com/jubishop/project-starter/issues/248)). It
+still names each missing one when `sentryProjects` is unset or lists a project.
+`bundle.json` marks the three with the new
+[`unsetWhile`](docs/releases.md#bundles), and `sentryLabels`' description now
+says that such an app leaves it unset.
+
+`bundle.json` isn't synced, so every adopter receives only the new version.
+
+### Manual follow-up
+
+None, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. On 4.42.1's
+code, the new test failed only for an empty `sentryProjects`. A dry run on an
+adopter that records one named none of the three, where 4.42.1 named `sentryOrg`
+and `sentryIntakePriority`.
+
 ## 4.42.1 — 2026-12-25
 
 ### Synced
