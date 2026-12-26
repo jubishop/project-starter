@@ -85,9 +85,10 @@ class ServerCommandTests(unittest.TestCase):
         return path
 
     def server(self, repo):
-        """Put the stand-in server where bin/build-server puts the real one."""
+        """Put the stand-in server where bin/build-server puts the real one, with this repository's tests to import."""
         return self.executable(repo / ".build/server/chores-server",
-                               f"#!{sys.executable}\n" + (BUNDLE / "tests/fake_server.py").read_text())
+                               f"#!{sys.executable}\nimport sys\nsys.path.append({str(ROOT / 'tests')!r})\n"
+                               + (BUNDLE / "tests/fake_server.py").read_text())
 
     def run_command(self, name, *arguments, repo=None, **env):
         repo = repo or self.repo

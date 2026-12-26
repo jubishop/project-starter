@@ -3,7 +3,7 @@
 It keeps one JSON file in its data directory. The setting CHORES_FAULT names one thing it gets wrong, which the smoke
 test should catch. The app-sync workflow runs the smoke test on real servers.
 """
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
@@ -12,6 +12,8 @@ import sys
 import threading
 from urllib.parse import parse_qs, urlsplit
 import uuid
+
+from _local_server import LocalServer
 
 MEMBERS = {"1A000000-0000-4000-8000-000000000000": "ann", "2B000000-0000-4000-8000-000000000000": "ben"}
 FAULT = os.environ.get("CHORES_FAULT", "")
@@ -121,7 +123,7 @@ def main():
         return
     if FAULT == "doesn't start":
         sys.exit("CHORES_OWNER is required.")
-    server = ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler)
+    server = LocalServer(("127.0.0.1", int(os.environ["PORT"])), Handler)
     # So that closing the server waits for the requests it is answering.
     server.daemon_threads = False
 

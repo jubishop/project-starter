@@ -23,6 +23,9 @@ import threading
 import unittest
 
 PROJECT = Path(__file__).resolve().parents[3]
+sys.path.append(str(PROJECT / 'tests'))
+from _local_server import LocalServer  # noqa: E402
+
 # How many seconds the bundle's tests give a command that only a hang would keep from ending. A passing test never waits
 # this long, so it leaves room for a Mac busy with other sessions' tests.
 HANG_GUARD = 300
@@ -483,7 +486,7 @@ def settings(runtime, port, service=SERVICE):
     }
 
 
-class AppServer(http.server.ThreadingHTTPServer):
+class AppServer(LocalServer):
     """An app's web unit: healthy while its units are active and the current release isn't broken."""
 
     def __init__(self, port, base, service):

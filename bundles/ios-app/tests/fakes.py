@@ -5,9 +5,14 @@ Nothing here reaches the network.
 """
 
 import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+import sys
 import threading
 from urllib.parse import parse_qsl, urlsplit
+
+sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
+from _local_server import LocalServer  # noqa: E402
 
 SENTRY = r'''
 import base64, json, os, sys
@@ -241,7 +246,7 @@ class SentryApi:
             def log_message(handler, *args):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LocalServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 

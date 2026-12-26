@@ -7,12 +7,17 @@ every route of its family. The fake xcodebuild reports an upload with POST /fake
 """
 
 import base64
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
+from pathlib import Path
 import re
 import subprocess
+import sys
 import threading
 from urllib.parse import parse_qsl, urlencode, urlsplit
+
+sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
+from _local_server import LocalServer  # noqa: E402
 
 PAGE = 2
 ROUTES = []
@@ -93,7 +98,7 @@ class AppStoreConnect:
             def log_message(handler, *args):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LocalServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
