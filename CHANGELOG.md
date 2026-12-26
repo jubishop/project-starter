@@ -3,6 +3,85 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.47.0 — 2026-12-26
+
+### Synced
+
+In the `app-sync` bundle, sync names an error on the phone by its domain and
+code, such as `GRDB.DatabaseError 13`, in what it reports and in each
+`CycleReport`
+([issue #266](https://github.com/jubishop/project-starter/issues/266)). It gave
+only the error's type, which every database error shares, so after a first one,
+such as a full disk, a second kind that launch, such as a damaged file, went
+unreported. The public `Error.reportedName` gives the name, so an app's own
+reports can use the same one.
+
+In the `ios-app` bundle, the new `bin/refresh-testflight` releases a
+TestFlight-only app again before its newest build expires, 90 days after its
+upload, for a schedule to run
+([issue #267](https://github.com/jubishop/project-starter/issues/267)). Once 15
+days or fewer are left, it releases `origin/main` with `bin/testflight` from a
+temporary worktree, moving to the next patch version first when that commit
+already has a TestFlight tag. `--dry-run` only reports the newest build, its
+expiry, and whether it would release. Exit status 3 says that the newest build
+still has no install three days after its upload. The release commands also say
+who has to accept Apple's agreement when App Store Connect refuses a request for
+lack of one.
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the adopters that enable `app-sync`, Groceries and Honeydo. The sync
+changes [production files](docs/releases.md#production-files-in-bundles) of the
+phone's package, so it goes through a pull request with these steps. Sentry then
+gets sync's failures under their new names, and an open issue under an old one,
+such as `SyncFailure: GRDB.DatabaseError`, gets no more events from builds with
+this release.
+
+- **Honeydo:** delete `ios/HoneydoKit/Sources/HoneydoKit/ReportedName.swift`,
+  whose callers then get the package's `reportedName`. In the Sentry section of
+  `docs/ios-app.md`, drop the exception for the sync engine: every error goes by
+  its domain and code.
+- **Groceries:** use `error.reportedName` in place of its own
+  `"\(error.domain) \(error.code)"`: in `reportLaunchFailure` in
+  `SentryReporter.swift`, in `JSONValue.failure` in `EventLog.swift`, and in the
+  log lines of `EventLog.swift`, `ArtGuesser.swift`, `ItemImages.swift`, and
+  `StoreFinder.swift`. `ScreenTrail.swift` keeps the two apart, as its events
+  do. In `docs/sentry-triage.md`, give `SyncFailure`'s value as the domain and
+  code of an error on the phone itself.
+
+Both apps' `SentryReporterTests` report a sample `GRDB.DatabaseError`. Give it a
+code, such as 13, as sync now does.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing in the `ios-app`
+bundle here is a production or a
+[checked](docs/releases.md#checked-files-in-bundles) file. Scheduling the new
+command for the TestFlight-only apps is a job of the owner's Mac, not of an
+adopter.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, with `app-sync`'s Swift package tests on the Mac and in the iOS 27.3
+Simulator with Xcode 27.3, and `bin/check-linux` passed them on Ubuntu 26.04.1
+with Python 3.14.4 and Git 2.56.1. On 4.46.1's code, the new tests of sync's error
+names failed.
+
+In disposable clones of the adopters, synced to this release's code,
+`bin/refresh-testflight --dry-run` read App Store Connect and gave the right
+newest build and expiry for Groceries, Honeydo, Health, Pantry Dates, PodHaven,
+and Screenr, none of them due. No build was released to try the command: the
+tests release through the bundle's own `bin/version` and `bin/testflight` against
+fakes of Apple, Xcode, Sentry, and GitHub.
+
+The same clones of Groceries, Health, PodHaven, and Screenr passed the Python
+tests behind the files that `bin/sync --status` lists, and the other files it
+lists name only what this release leaves alone. With this release's follow-up,
+Groceries' and Honeydo's Swift packages built, and their tests passed on the Mac.
+
 ## 4.46.1 — 2026-12-26
 
 ### Synced
