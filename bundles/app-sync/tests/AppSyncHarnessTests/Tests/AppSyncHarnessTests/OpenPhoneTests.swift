@@ -51,6 +51,10 @@ struct OpenPhoneTests {
           [.title: .string("Rake"), .list: .id(Person.ann), .isPrivate: .bool(isPrivate)]
         )
         await clock.sleeping(for: .milliseconds(500), by: 1)
+        // The edit dropped the request that the server held for Ann, which may take it a moment to
+        // notice. Counted below, that one would pass for her next, and the next edit would come
+        // during a cycle, which it follows without a wait.
+        await clock.sleeping(for: .seconds(25), by: 1)
         clock.advance(by: .milliseconds(500))
         if isPrivate {
           // Ann's phone waits on the server again once her edit is through.
