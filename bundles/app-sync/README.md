@@ -48,7 +48,8 @@ The agent decided the rest on 2026-12-26, in
   record is shared while it still holds the photo that the record had while it
   was hidden. The clear takes the clock just before the edit's, which every edit
   leaves unused. With one feed, the old photo stays until the new one is there,
-  as in Groceries.
+  as in Groceries. A record retried because the server lost its photo takes its
+  other ready writes with it, since one sent ahead could share it the same way.
 
 **Never change what these make or send,** since phones, servers, and shipped
 migrations hold it: the wire format, field and header names, the server's

@@ -178,6 +178,28 @@ public enum Outbox {
     for seq in rows { try delete.execute(arguments: [seq]) }
   }
 
+  // Removes a record's writes that wait for no photo, and returns them merged into one.
+  static func takeReady(
+    for key: RecordKey,
+    _ db: Database,
+    in definition: SyncDefinition
+  ) throws -> SyncRecord {
+    let rows = try Row.fetchAll(
+      db,
+      sql: """
+        SELECT seq, record FROM outbox
+        WHERE (photo IS NULL OR photo NOT IN \(waitingPhotos))
+          AND json_extract(record, '$.type') = ? AND json_extract(record, '$.id') = ?
+        ORDER BY seq
+        """,
+      arguments: [key.type.rawValue, key.id.uuidString]
+    )
+    var taken = SyncRecord(type: key.type, id: key.id)
+    for row in rows { taken.merge(try write(row, in: definition).fields) }
+    try remove(rows.map { $0["seq"] }, in: db)
+    return taken
+  }
+
   // Removes the writes that set a record's photos.
   static func removePhotos(of key: RecordKey, in db: Database) throws {
     try db.execute(

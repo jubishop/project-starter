@@ -144,6 +144,45 @@ struct PersonalFeedTests {
     }
   }
 
+  // Ann shares the task offline, with more edits than one push carries, and the restored server lacks
+  // its new photo. The write that shares it must not go ahead of the one that clears the old photo.
+  @Test func aRetryInALaterPushNeverShowsThePhotoATaskHadWhileHidden() async throws {
+    let other = Data(jpeg(padding: 32))
+    let address = PhotoAddress.of(other)
+    try await withPhones(chores) { server, ann, ben in
+      try await server.session([ann, ben]) {
+        try add("Wrap the gift", isPrivate: true, on: ann)
+        #expect(try await server.settle(ann, ben) == [])
+      }
+      try server.backUp()
+      try await server.session([ann, ben]) {
+        try replacePhoto(with: other, on: ann)
+        #expect(await ann.sync() == .synced)
+      }
+      try ann.write(.task, gift, [.isPrivate: .bool(false)])
+      try ann.store.edit { edit in
+        for index in 0..<SyncLimits.pushRecords {
+          edit.write(.task, UUID(), [.title: .string("Task \(index)"), .list: .id(Person.ann)])
+        }
+      }
+      try await server.restore()
+      try FileManager.default.removeItem(
+        at: server.directory.appending(path: "photos/\(address.prefix(2))/\(address).jpg")
+      )
+      try await server.session([ann, ben]) { () async throws in
+        // The feed reset, the reconcile's two pushes, and one of the outbox's get through.
+        ann.link.fail(nil, nil, nil, nil, .status(503))
+        #expect(await ann.engine.sync() == .failed)
+        #expect(await ben.sync() == .synced)
+        #expect(try ben.records().count >= SyncLimits.pushRecords)
+        #expect(try ben.photos().isEmpty)
+        #expect(try await server.settle(ann, ben) == [])
+        #expect(try ben.text(.title, of: .task, gift) == "Wrap the gift")
+        #expect(try ben.photos() == [address])
+      }
+    }
+  }
+
   // Ben edits the task offline before his phone hears that Ann hid it.
   @Test func anEditToATaskHiddenMeanwhileStillCounts() async throws {
     try await withPhones(chores) { server, ann, ben in

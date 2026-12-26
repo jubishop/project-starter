@@ -105,8 +105,10 @@ The rule sees a feed's name and one whole merged record, and nothing else. Then:
 - The server asks no one whether a member may make an edit.
 
 **Changing the rule** or adding a feed needs `Migration.applyFeedRule()` at the
-end of the server's migrations, which adds the entries that differ. Never rename
-a feed.
+end of the server's migrations, which adds the entries that differ. If a
+deployment that ran it is rolled back, the next one needs it again in a new
+migration, since the release before it went on with its own rule. Never rename a
+feed.
 An app that began with one feed can't add a rule without moving its stored feed
 itself, since the two keep it in different tables.
 

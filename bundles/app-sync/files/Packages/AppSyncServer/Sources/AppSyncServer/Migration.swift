@@ -23,7 +23,8 @@ public struct Migration: Sendable {
 
   // Applies the feeds' rule to every stored record and adds the entries that differ, which an app
   // needs when it changes its rule or adds a feed. A change also needs a new migration if an
-  // earlier one did this.
+  // earlier one did this, even one whose deployment was rolled back, since the release before it
+  // went on adding entries by its own rule.
   public static func applyFeedRule() -> Migration {
     Migration { transaction in try await transaction.applyFeedRule() }
   }
