@@ -132,9 +132,7 @@ MAIN_SUMMARY = (
     "      App  70 own, 100 on the stack\n"
     "      libsystem_kernel.dylib  25 own, 25 on the stack\n"
     "      CoreFoundation  5 own, 30 on the stack\n"
-    "      UIKitCore  0 own, 100 on the stack\n"
-    "      dyld  0 own, 100 on the stack\n"
-    "      SwiftUI  0 own, 70 on the stack\n"
+    "      3 more binaries on the stack, with no samples of their own\n"
     "    Heaviest path, outermost first, 6 frames:\n"
     "        0  dyld  0x1000  100\n"
     "        1  App  0x2000  100{main}\n"
@@ -152,7 +150,7 @@ WAITING_SUMMARY = (
     ": 40 samples, 2 frames\n"
     "    Samples by binary, in its own frames and anywhere on the stack:\n"
     "      libsystem_kernel.dylib  40 own, 40 on the stack\n"
-    "      libsystem_pthread.dylib  0 own, 40 on the stack\n"
+    "      1 more binary on the stack, with no samples of its own\n"
     "    Heaviest path, outermost first, 2 frames:\n"
     "        0  libsystem_pthread.dylib  0x100  40\n"
     "        1  libsystem_kernel.dylib  0x200  40\n"
@@ -170,9 +168,7 @@ CRASH_SUMMARY = (
     "  Thread 0, attributed: 1 sample, 5 frames\n"
     "    Samples by binary, in its own frames and anywhere on the stack:\n"
     "      App  1 own, 1 on the stack\n"
-    "      SwiftUI  0 own, 1 on the stack\n"
-    "      UIKitCore  0 own, 1 on the stack\n"
-    "      dyld  0 own, 1 on the stack\n"
+    "      3 more binaries on the stack, with no samples of their own\n"
     "    Heaviest path, outermost first, 5 frames:\n"
     "        0  dyld  0x1000  1\n"
     "        1  App  0x2000  1{main}\n"
@@ -185,7 +181,7 @@ CRASH_SUMMARY = (
     "  Thread 1: 1 sample, 2 frames\n"
     "    Samples by binary, in its own frames and anywhere on the stack:\n"
     "      libsystem_kernel.dylib  1 own, 1 on the stack\n"
-    "      libsystem_pthread.dylib  0 own, 1 on the stack\n"
+    "      1 more binary on the stack, with no samples of its own\n"
     "    Heaviest path, outermost first, 2 frames:\n"
     "        0  libsystem_pthread.dylib  0x100  1\n"
     "        1  libsystem_kernel.dylib  0x200  1\n"
@@ -524,9 +520,7 @@ class MetricKitTests(AdopterTests):
             "  Thread 0, attributed: 2 samples, 5 frames\n"
             "    Samples by binary, in its own frames and anywhere on the stack:\n"
             "      App  2 own, 2 on the stack\n"
-            "      dyld  0 own, 2 on the stack\n"
-            "      SwiftUI  0 own, 1 on the stack\n"
-            "      UIKitCore  0 own, 1 on the stack\n"
+            "      3 more binaries on the stack, with no samples of their own\n"
             "    Heaviest path, outermost first, 3 frames:\n"
             "        0  dyld  0x1000  2\n"
             "        1  SwiftUI  0x5000  1\n"
@@ -536,7 +530,7 @@ class MetricKitTests(AdopterTests):
             "  Thread 1: 0 samples, 2 frames\n"
             "    Samples by binary, in its own frames and anywhere on the stack:\n"
             "      App  0 own, 0 on the stack\n"
-            "      dyld  0 own, 0 on the stack\n"
+            "      1 more binary on the stack, with no samples of its own\n"
             "    Heaviest path, outermost first, 2 frames:\n"
             "        0  dyld  0x1000  0\n"
             "        1  App  0x6000  0\n"
@@ -549,6 +543,17 @@ class MetricKitTests(AdopterTests):
             "        0  App  0x2000  1\n"
             "    App frames, 1 offset, most samples on the stack first:\n"
             "      0x2000  1 on the stack, 1 own\n"))
+
+    def test_binaries_without_samples_of_their_own_are_counted_unless_the_apps(self):
+        # An idle main thread: the app only started it, and the kernel holds every sample.
+        idle = (True, [frame("dyld", 0x1000, 9, frame("App", 0x2000, 9, frame("SwiftUI", 0x5000, 9, frame(
+            "UIKitCore", 0x3000, 9, frame(KERNEL, 0x8000, 9)))))])
+        result = self.summarize(payload_diagnostic(idle, hangDuration="1 sec"), "--offline").stdout
+        self.assertIn("    Samples by binary, in its own frames and anywhere on the stack:\n"
+                      "      libsystem_kernel.dylib  9 own, 9 on the stack\n"
+                      "      App  0 own, 9 on the stack\n"
+                      "      3 more binaries on the stack, with no samples of their own\n"
+                      "    Heaviest path, outermost first, 5 frames:\n", result)
 
     def test_malformed_frames_are_counted_and_untrusted_names_neutralized(self):
         document = payload_diagnostic((True, [frame("dyld", 0x1, 5, frame("Hostile\x1b[2J", 0x10, 5),
