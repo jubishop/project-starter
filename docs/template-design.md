@@ -1596,7 +1596,10 @@ gives the setup; these choices shaped it:
   `bin/_sentry_events.py` caps every value and list, and leaves a MetricKit
   stack to its summarizer, since Sentry marks frames without a binary or name
   there as the app's. A failed request counts by its level too, because
-  sentry-cocoa records one that got no response without a status.
+  sentry-cocoa records one that got no response without a status. It drops what
+  sentry-cocoa records of every screen's window, which filled the line and cut
+  the screen's title off its end
+  ([issue #260](https://github.com/jubishop/project-starter/issues/260)).
 - The digest gives the tags the app set, and the event's user and trace IDs,
   since they tie the event to other evidence: PodHaven's `log-session-id` names
   the launch whose logs to read, and Screenr's searches take the IDs

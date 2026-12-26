@@ -938,6 +938,28 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         self.assertEqual(title(breadcrumb(1, "touch"), fine), "2, 0 failed requests")
         self.assertEqual(title({**fine, "category": "sync", "type": "http"}), "1, 0 failed requests")
 
+    def test_a_screens_breadcrumb_gives_its_title_and_not_its_window(self):
+        # Sentry's SDK adds these to every screen, as strings, the title last.
+        screen = {"screen": "NavigationStackHostingController<AnyView>", "beingPresented": "false",
+                  "is_window_rootViewController": "false", "parentViewController": "UIKitNavigationController",
+                  "window": "<UIWindow: 0x0000000105954000; opaque = true>", "window_isKeyWindow": "true",
+                  "window_windowLevel": "0.000000", "title": "Up Next"}
+        shown = self.digest(event("e1", [("breadcrumbs", [
+            breadcrumb(1, "ui.lifecycle", **screen),
+            breadcrumb(2, "ui.lifecycle", **{**screen, "beingPresented": "true", "parentViewController": None,
+                                             "is_window_rootViewController": "true"}),
+            breadcrumb(3, "app.window", window="main", beingPresented="false")])],
+            dateCreated="2026-12-14T00:00:09Z"))
+        self.assertEqual(shown.partition("no requests recorded\n")[2], """\
+      2026-12-14T00:00:01  ui.lifecycle  screen=NavigationStackHostingController<AnyView> \
+parentViewController=UIKitNavigationController title=Up Next
+      2026-12-14T00:00:02  ui.lifecycle  screen=NavigationStackHostingController<AnyView> beingPresented=true \
+is_window_rootViewController=true title=Up Next
+      2026-12-14T00:00:03  app.window  window=main beingPresented=false
+""")
+        saved = json.loads((self.digested / "event_e1.json").read_text())
+        self.assertEqual(saved["entries"][0]["data"]["values"][0]["data"], screen)
+
     def test_the_digest_gives_the_values_of_the_contexts_the_app_added(self):
         shown = self.digest(event("e1", contexts={
             "failure": {"error": "TimeoutError", "event": "catalog request\nfailed", "folded": 2, "retried": False,

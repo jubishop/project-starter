@@ -34,6 +34,8 @@ BREADCRUMBS, UP_TO, AFTER, FAILED_REQUESTS = 15, 10, 5, 5
 FAILED_STATUS = re.compile(r"[4-9][0-9]{2}", re.ASCII)
 # The breadcrumb data to show first, since a long line is cut at its end.
 FIRST_DATA = ("method", "status_code", "reason", "route", "url", "screen", "action", "state")
+SCREEN = "ui.lifecycle"  # The category of the breadcrumbs that the SDK records as screens appear.
+SCREEN_FLAGS = ("beingPresented", "is_window_rootViewController")  # What it says of every screen, usually "false".
 
 
 def mapping(value):
@@ -286,8 +288,15 @@ def failed_request(crumb):
     return bool(FAILED_STATUS.fullmatch(status)) or crumb.get("level") in ("error", "fatal")
 
 
+def noise(crumb, key, value):
+    """Whether a breadcrumb's value says nothing of a failure, as what the SDK records of every screen's window, which
+    would push the screen's title past the cut."""
+    return crumb.get("category") == SCREEN and (
+        key.startswith("window") or (key in SCREEN_FLAGS and str(value).lower() == "false"))
+
+
 def breadcrumb(crumb):
-    data = mapping(crumb.get("data"))
+    data = {key: value for key, value in mapping(crumb.get("data")).items() if not noise(crumb, key, value)}
     keys = [key for key in FIRST_DATA if key in data] + [key for key in data if key not in FIRST_DATA]
     level = "failed request" if failed_request(crumb) else crumb.get("level")
     values = " ".join(f"{oneline(key, 40)}={oneline(data[key], 100)}" for key in keys if data[key] is not None)
