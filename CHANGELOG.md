@@ -90,10 +90,12 @@ its copy left them with different names and notes for one item.
 
 A disposable clone of Groceries' `main` at f4abfb6, with the steps above, passed
 its `bin/check-ios`: every package's tests, the two-phone harness, the Release
-build, and the app's hosted and UI tests. A database with the tables it ships
-today kept everything but its phone ID through the update, and got another ID
-when it opened on another device. No real phone has been set up from another's
-backup to try this.
+build, and the app's hosted and UI tests. Databases that its shipped builds 23
+and 25 wrote, with unsent drags, an unsent note, and waiting events, kept
+everything but the phone ID through the update. Synced with another phone, with
+some answers lost on the way, they left both with one list in the order the
+drags gave it, and the server with each event once. No real phone has been set
+up from another's backup to try this.
 
 ## 4.44.0 — 2026-12-26
 
