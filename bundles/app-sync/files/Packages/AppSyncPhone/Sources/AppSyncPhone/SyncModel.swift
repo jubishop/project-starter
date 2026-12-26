@@ -50,10 +50,10 @@ public final class SyncModel {
   @ObservationIgnored private var paths: Task<Void, Never>?
   @ObservationIgnored private var upcoming = Upcoming.nothing
   // The last push with the background time iOS allows, which tests wait on.
-  @ObservationIgnored private(set) var background: Task<Void, Never>?
+  @ObservationIgnored public private(set) var background: Task<Void, Never>?
   @ObservationIgnored private var photos: [PhotoDirection: Photos] = [:]
   // Sends records kept apart from the feeds, one push after another, which tests wait on.
-  @ObservationIgnored private(set) var apart: Task<Void, Never>?
+  @ObservationIgnored public private(set) var apart: Task<Void, Never>?
   // How many times photos have been let off their backoff.
   @ObservationIgnored private var freshStarts = 0
   @ObservationIgnored private var running = false

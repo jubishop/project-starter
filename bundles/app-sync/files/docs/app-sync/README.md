@@ -144,7 +144,8 @@ has room for the rest, each off by default:
 - **`services`** run as long as the server does. Through `Server` they read and
   write in transactions, wait for the next commit with `commits()`, and tell the
   time by a clock that tests replace. `ServerService.daily` runs work at startup
-  and then once a day.
+  and then once a day, as the server's own sweep of unused photos does, which
+  sleeps by the same clock.
 - **`keep`** takes records [kept apart](#records-kept-apart), and
   **`retiredTypes`** names types that older builds still push, which the server
   drops without a rejection.
@@ -254,8 +255,18 @@ The app's own step runs after that sync, and throwing there stops the change.
 
 An app with a type marked `isApart`, such as a log of what happens in it, keeps
 those records in a table of its own and gives the engine an `ApartQueue` that
-reads and removes them. `SyncObserver` tells it what each cycle and photo came
-to.
+reads and removes them. Give each `PushBatch` a limit that a weak signal gets
+through before the push times out, such as 64 KB. `SyncObserver` tells the app
+what each cycle and photo came to.
+
+### The app's own tests
+
+- **`store.receive`** merges records as if another phone's had arrived, and
+  **`store.isReconciling()`** tells whether a migration has the phone reconcile.
+- **`SyncModel`** takes doubles for its waits, the network, and the time iOS
+  allows. Its `background` and `apart` tasks end once their pushes have.
+- **`FakeServerTransport`** stands in for the server in UI tests: one that holds
+  given records, can't be reached, or requires an update.
 
 ## The harness
 

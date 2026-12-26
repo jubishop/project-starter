@@ -465,21 +465,12 @@ public actor SyncEngine {
       let next = page.cursor
       let (news, phone) = try await store.writer.write { [store, records] db in
         try Self.check(member, still: store, in: db)
-        guard var progress = try SyncProgress.fetch(db), progress.cursor == cursor else {
-          // The phone's person changed and changed back, so this page follows on nothing it holds.
-          throw Interruption.personChanged
-        }
-        var state = try SyncState.fetch(db)
-        var news: [SyncRecord] = []
-        for record in records {
-          if let changed = try RecordColumns.merge(record, in: db) { news.append(changed) }
-          state?.latest.observe(record)
-        }
+        guard var progress = try SyncProgress.fetch(db) else { throw Interruption.personChanged }
+        let news = try PhoneStore.receive(records, in: db)
         for key in removed { try Self.remove(key, db, in: store.definition) }
-        try state?.save(db)
         progress.cursor = next
         try progress.save(db)
-        return (news, state?.phoneID)
+        return (news, try SyncState.fetch(db)?.phoneID)
       }
       if !records.isEmpty || !removed.isEmpty { changes += 1 }
       traffic.pulled += records.count + removed.count

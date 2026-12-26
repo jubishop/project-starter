@@ -88,6 +88,32 @@ public struct PhoneStore: Sendable {
     try state.save(db)
   }
 
+  // Merges records as sync does those it pulls, which nothing sends back. An app's tests and
+  // samples use it to have another phone's records arrive.
+  public func receive(_ records: [SyncRecord]) throws {
+    _ = try writer.write { db in try Self.receive(records, in: db) }
+  }
+
+  // Merges pulled records and raises `latest` past them, and returns those that changed anything,
+  // with only the fields that did.
+  @discardableResult
+  static func receive(_ records: [SyncRecord], in db: Database) throws -> [SyncRecord] {
+    var state = try SyncState.fetch(db)
+    var news: [SyncRecord] = []
+    for record in records {
+      if let changed = try RecordColumns.merge(record, in: db) { news.append(changed) }
+      state?.latest.observe(record)
+    }
+    try state?.save(db)
+    return news
+  }
+
+  // Whether the next sync pushes every record the phone holds and then pulls every one again, as
+  // after the server's feed restarts, or a migration that calls `SyncTables.reconcile`.
+  public func isReconciling() throws -> Bool {
+    try read { db in try SyncProgress.fetch(db)?.reconciling == true }
+  }
+
   // Whether no write or photo waits to be sent, and neither does the whole copy that a reconcile
   // pushes, which the outbox doesn't show.
   func hasSentEverything(_ db: Database) throws -> Bool {

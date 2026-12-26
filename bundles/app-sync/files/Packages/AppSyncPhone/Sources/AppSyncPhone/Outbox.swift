@@ -180,9 +180,10 @@ public struct PushBatch: Sendable {
   // The encoded request's size so far.
   private var bytes: Int
 
-  // A batch of records kept apart from the feeds, which no cursor bears on.
-  public init() throws {
-    try self.init(cursor: nil)
+  // A batch of records kept apart from the feeds, which no cursor bears on. A smaller limit than
+  // the server's lets a weak signal get the push through before it times out.
+  public init(bytes byteLimit: Int = SyncLimits.pushBytes) throws {
+    try self.init(cursor: nil, bytes: byteLimit)
   }
 
   init(cursor: String?, bytes byteLimit: Int = SyncLimits.pushBytes) throws {

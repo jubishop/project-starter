@@ -100,17 +100,7 @@ extension PhoneStore {
     }
   }
 
-  // Merges records as if another phone's writes had arrived, raising `latest` as sync does.
-  func receive(_ records: SyncRecord...) throws {
-    try writer.write { db in
-      var state = try SyncState.fetch(db)
-      for record in records {
-        try RecordColumns.merge(record, in: db)
-        state?.latest.observe(record)
-      }
-      try state?.save(db)
-    }
-  }
+  func receive(_ records: SyncRecord...) throws { try receive(records) }
 
   func record(_ type: RecordType, _ id: UUID) throws -> SyncRecord? {
     try read { db in try RecordColumns.fetch(type, id: id, in: db) }
