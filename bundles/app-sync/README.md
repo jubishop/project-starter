@@ -64,6 +64,11 @@ Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
 - **They build for x86-64 alone,** which the VPS that runs the apps is.
 - **They write under `.build/`,** which the bundle ignores already: the release's
   files to `.build/server/`, and SwiftPM's to `.build/server-static/`.
+- **The build downloads the Static Linux SDK itself,** and `swift sdk install`
+  gets a file. Given a URL, the toolchain's downloader sometimes crashed on Linux
+  ([issue #256](https://github.com/jubishop/project-starter/issues/256)). Given a
+  file, it ignores `--checksum` without a word, so the build compares the
+  checksum.
 - **Both are checked files,** since an adopter's CI and `bin/check --full` pass or
   fail by them, and neither runs in production.
 

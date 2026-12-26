@@ -1,7 +1,8 @@
-"""Run bin/build-server with a stand-in for Swift, and bin/smoke-server on a stand-in for an app's server. The app-sync
-workflow runs both on real ones, as smoke-samples says."""
+"""Run bin/build-server with stand-ins for Swift and the network, and bin/smoke-server on a stand-in for an app's server.
+The app-sync workflow runs both on real ones, as smoke-samples says."""
 
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,10 +19,14 @@ XCODE = "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)\nTarge
 SWIFT = """#!{python}
 import json, os, pathlib, sys
 arguments, scratch = sys.argv[1:], pathlib.Path(".build/server-static")
+installed = pathlib.Path(__file__).with_name("installed.json")
 if arguments == ["--version"]:
     print(os.environ["FAKE_SWIFT_VERSION"], end="")
 elif arguments == ["sdk", "list"]:
-    print("swift-6.4.4-RELEASE_static-linux-0.1.0")
+    print(os.environ.get("FAKE_SWIFT_SDKS", "swift-6.4.4-RELEASE_static-linux-0.1.0"))
+elif arguments[:2] == ["sdk", "install"]:
+    # It can't download, so a URL fails here.
+    installed.write_text(json.dumps([arguments[2], pathlib.Path(arguments[2]).read_text()]))
 elif "--show-bin-path" in arguments:
     print(scratch.resolve() / "release")
 else:
@@ -30,6 +35,18 @@ else:
     print(os.environ.get("FAKE_SWIFT_SAYS", "Build complete!"))
     sys.exit(int(os.environ.get("FAKE_SWIFT_STATUS", 0)))
 """
+# Python loads this as it starts, so that build-server gets the replies of network.json, by URL, and nothing else.
+NETWORK = """import io, json, pathlib, urllib.error, urllib.request
+
+def urlopen(url, timeout=None):
+    replies = json.loads(pathlib.Path(__file__).with_name("network.json").read_text())
+    if url not in replies:
+        raise urllib.error.URLError("the test has no reply for " + url)
+    return io.BytesIO(replies[url].encode())
+
+urllib.request.urlopen = urlopen
+"""
+SDK = "swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz"
 SETTINGS = {
     "name": "Chores", "serverPackage": "backend", "serverProduct": "chores-server",
     "smokeTest": {
@@ -95,19 +112,35 @@ class ServerCommandTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(repo / "bin" / name), *arguments], cwd=self.work,
                               env={**self.env, **env}, text=True, capture_output=True)
 
-    def build(self, **env):
+    def git(self, *arguments):
+        return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *arguments],
+                              cwd=self.repo, env=self.env, check=True, text=True, capture_output=True).stdout
+
+    def commit(self):
+        """Give the adopter's checkout the revision that a finished build names."""
+        self.git("init", "--quiet")
+        (self.repo / ".gitignore").write_text(".build/\n")
+        self.git("add", ".")
+        self.git("commit", "--quiet", "--message", "Start")
+
+    def build(self, network=None, **env):
         self.executable(self.work / "swift", SWIFT.format(python=sys.executable))
-        return self.run_command("build-server", **env)
+        python = self.work / "python"
+        python.mkdir(exist_ok=True)
+        (python / "sitecustomize.py").write_text(NETWORK)
+        (python / "network.json").write_text(json.dumps(network or {}))
+        return self.run_command("build-server", PYTHONPATH=str(python), **env)
+
+    def build_without_sdk(self, archive):
+        """Build with no SDK installed, where swift.org lists one whose archive holds "the SDK" and serves `archive`."""
+        release = {"tag": "swift-6.4.4-RELEASE", "platforms": [
+            {"platform": "static-sdk", "version": "0.1.0", "checksum": hashlib.sha256(b"the SDK").hexdigest()}]}
+        return self.build(FAKE_SWIFT_SDKS="swift-6.4.3-RELEASE_static-linux-0.1.0", network={
+            "https://www.swift.org/api/v1/install/releases.json": json.dumps([release]),
+            f"https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/{SDK}": archive})
 
     def test_it_builds_the_settings_product_and_names_its_revision(self):
-        def git(*arguments):
-            return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *arguments],
-                                  cwd=self.repo, env=self.env, check=True, text=True, capture_output=True).stdout
-
-        git("init", "--quiet")
-        (self.repo / ".gitignore").write_text(".build/\n")
-        git("add", ".")
-        git("commit", "--quiet", "--message", "Start")
+        self.commit()
         built = self.build()
         self.assertEqual(built.returncode, 0, built.stderr)
         output = self.repo / ".build/server"
@@ -116,7 +149,7 @@ class ServerCommandTests(unittest.TestCase):
         for option, value in (("--package-path", "backend"), ("--swift-sdk", "x86_64-swift-linux-musl"),
                               ("--configuration", "release")):
             self.assertEqual(arguments[arguments.index(option) + 1], value)
-        revision = git("rev-parse", "HEAD")
+        revision = self.git("rev-parse", "HEAD")
         self.assertEqual((output / "REVISION").read_text(), revision)
         (self.repo / "backend").mkdir()
         (self.repo / "backend/new.swift").touch()
@@ -140,6 +173,22 @@ class ServerCommandTests(unittest.TestCase):
                           FAKE_SWIFT_STATUS="1")
         self.assertIn("The build failed with status 1.", both.stderr)
         self.assertFalse(scratch.exists())
+
+    def test_it_downloads_a_missing_sdk_for_swift_to_install(self):
+        self.commit()
+        built = self.build_without_sdk("the SDK")
+        self.assertEqual(built.returncode, 0, built.stderr)
+        path, archive = json.loads((self.work / "installed.json").read_text())
+        # Swift unpacks it by its name.
+        self.assertEqual((Path(path).name, archive), (SDK, "the SDK"))
+        self.assertFalse(Path(path).exists())
+        self.assertTrue((self.repo / ".build/server/chores-server").exists())
+
+    def test_it_refuses_an_sdk_whose_checksum_differs(self):
+        refused = self.build_without_sdk("half the S")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn(f"not the {hashlib.sha256(b'the SDK').hexdigest()} that swift.org lists", refused.stderr)
+        self.assertFalse((self.work / "installed.json").exists())
 
     def test_it_refuses_xcodes_toolchain(self):
         refused = self.build(FAKE_SWIFT_VERSION=XCODE)
