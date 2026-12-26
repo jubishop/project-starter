@@ -58,9 +58,11 @@ An adopter that enables neither bundle receives only the new version.
 For two adopters, in text that this release makes stale:
 
 - **Screenr:**
-  - In `docs/sentry-triage.md`, replace the Closeout section's list, which would
-    override the skill's and still archives a shared hang issue, with a link to
-    the closeout decision.
+  - In `docs/sentry-triage.md`, cut the Closeout section to its link to the
+    closeout decision, since the skill now gives the rest. In that decision, in
+    `docs/development-workflow.md`, give `--resolve` only to an app issue that a
+    server fix ends. Both give it to any that no app build fixes, which would
+    override the skill's `--release` for a shared hang issue.
   - In `docs/sentry-feedback-triage.md`, say that the feedback summary gives the
     user and trace IDs, in place of their paths in the event's JSON.
 - **PodHaven,** in `docs/sentry-triage.md`: under Apple-internal devices, say that
