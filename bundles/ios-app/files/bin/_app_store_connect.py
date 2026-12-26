@@ -3,10 +3,10 @@
 Each request carries an ES256 token signed with the API key that ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID name,
 through openssl, so the client needs nothing beyond Python's standard library; no request uses an Apple ID. A token
 goes only to Apple's origin, or to the loopback origin ASC_API_URL names, as for a local fake. The functions below
-find the build a TestFlight group's testers have, list an app's builds with their expiry and installs, clear the way
-for Beta App Review, wait for an upload to finish processing, set What to Test, add a build to its group, submit it for
-Beta App Review, manage and invite the group's testers, and bring an App Store version to App Review. Each step can run again safely, which is how a rerun of a
-release resumes.
+find the build a TestFlight group's testers have, list an app's builds with their expiry and installs, clear the way for
+Beta App Review, wait for an upload to finish processing, set What to Test, add a build to its group, submit it for Beta
+App Review, manage and invite the group's testers, and bring an App Store version to App Review. Each step can run again
+safely, which is how a rerun of a release resumes.
 """
 
 import base64

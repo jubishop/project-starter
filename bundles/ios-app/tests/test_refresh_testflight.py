@@ -78,9 +78,10 @@ class Refresh(Fixture):
         main = self.origin_git("rev-parse", "main")
         self.git("switch", "--quiet", "--create", "work", "HEAD^")
         (self.repo / "ios/App/App.swift").write_text("unfinished\n")
-        # A run that was killed leaves its worktree.
+        # A run that was killed leaves its worktree, which Git keeps locked when that was while creating it.
         self.checkout.parent.mkdir(parents=True)
-        self.git("worktree", "add", "--quiet", "--detach", str(self.checkout), "HEAD")
+        self.git("worktree", "add", "--quiet", "--detach", "--lock", "--reason", "initializing", str(self.checkout),
+                 "HEAD")
         (self.checkout / "left").write_text("behind\n")
         result = self.run_command(COMMAND)
         self.assertRegex(result.stdout, r"==> Fixture App 1\.0 \(9\) expires .+, in 14\.0 days\. A new build is due\.\n")

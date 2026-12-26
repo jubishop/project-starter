@@ -67,8 +67,8 @@ adopter.
 `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
 2.98.0, with `app-sync`'s Swift package tests on the Mac and in the iOS 27.3
 Simulator with Xcode 27.3, and `bin/check-linux` passed them on Ubuntu 26.04.1
-with Python 3.14.4 and Git 2.56.1. On 4.46.1's code, the new tests of sync's error
-names failed.
+with Python 3.14.4 and Git 2.56.1. On 4.46.1's code, the new tests of sync's
+error names failed.
 
 In disposable clones of the adopters, synced to this release's code,
 `bin/refresh-testflight --dry-run` read App Store Connect and gave the right

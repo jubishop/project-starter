@@ -113,7 +113,8 @@ def without_install(client, name, build, now):
 def remove(checkout):
     shutil.rmtree(checkout, ignore_errors=True)
     if f"worktree {checkout}" in rel.git("worktree", "list", "--porcelain").splitlines():
-        rel.git("worktree", "remove", "--force", str(checkout))
+        # Twice, since Git locks a worktree while creating it, so a run killed then leaves it locked.
+        rel.git("worktree", "remove", "--force", "--force", str(checkout))
 
 
 @contextmanager
