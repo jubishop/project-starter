@@ -124,6 +124,8 @@ await ServerCommand.run(sync, help: ["HONEYDO_OWNER_NAME: …"]) { settings in
 That is the whole program. It serves until stopped, and `rotate-feed` gives
 every feed a new ID, which a restore runs before starting on a restored
 database, so that phones push what the backup lost and pull everything again.
+Both make the app from its settings, so give `rotate-feed` the service's whole
+environment, its secrets file included.
 `--help` lists its settings. The database is `<data directory>/<name>.sqlite`,
 with `photos/` beside it.
 
@@ -148,7 +150,8 @@ has room for the rest, each off by default:
   drops without a rejection.
 
 Any code given a `Transaction` can read records with `record` and `records`, but
-only a push changes them.
+only a push changes them. Code that reads rows of the app's own tables also
+imports `SQLiteNIO`, so its target depends on that package itself.
 
 ## The phone
 
@@ -217,20 +220,35 @@ try store.edit { edit in
 ### Edits while the app isn't active
 
 `pushWhileInactive()` starts sending an edit made through Siri with the
-background time iOS allows, and returns at once. `await sendEverything()` tries
-until nothing waits, the calling task is cancelled, or that time runs out, and
-returns whether everything went, as for a notification's button or a background
-task.
+background time iOS allows, and returns at once. `await sendEverything()`, as
+for a notification's button, tries until nothing waits, the calling task is
+cancelled, or that time runs out. It returns whether a sync got through and left
+nothing to send.
+
+iOS allows about half a minute, and counts it apart from a background task's own
+time, so it can end the call while a processing task still has minutes. From a
+background task, call `sendEverything(inBackgroundTask: true)`, and cancel it in
+the task's expiration handler.
 
 ### Who uses the phone
 
-`store.choose` sets the member. The first choice gives this install its own ID,
-which its clocks carry, apart from the member's.
+`store.choose` makes the first choice, which gives this install its own ID. Its
+clocks carry that, apart from the member's. `choose` also changes between
+members who read one feed, which keeps everything.
 
 Changing to someone who reads another feed deletes every record and photo and
-starts over as them. It throws `editsWaiting` while anything waits in the
-outbox, so call `sendEverything()` first. The app clears its own tables. Between
-members of one feed, a change keeps everything.
+starts over as them:
+
+```swift
+try await engine.change(to: member) {
+  // As the person before: drop the push token, clear the app's own tables.
+}
+```
+
+It syncs first, and throws `unsynced`, changing nothing, unless that succeeds
+and leaves nothing to send: no edit, no photo, and none of the copy that a phone
+pushes after a restore. `SyncModel` goes on sending, so the person can try again.
+The app's own step runs after that sync, and throwing there stops the change.
 
 ### Records kept apart
 
@@ -260,7 +278,8 @@ try await server.session([ann, ben]) {
   or hides types and fields as from an older build.
 - **`PhoneTime`** sets a phone's clock, and **`SharedClock`** moves the time that
   the server and open apps wait by, for tests of held pulls and services.
-- **`backUp()`** and **`restore()`** act on the stopped server's database.
+- **`backUp()`** and **`restore(clock:)`** act on the stopped server's database. A
+  restore rotates its feeds, at that clock's time.
 
 A phone's engine needs `link` as its transport and `SyncServer.harness` as its
 server.

@@ -70,8 +70,8 @@ public struct HarnessServer<App: ServerApp>: Sendable {
   }
 
   // Restores the stopped server's database from the backup and gives its feeds new IDs, as a
-  // restore does.
-  public func restore() async throws {
+  // restore does, at the time `clock` tells the app's `feedsRotated`.
+  public func restore(clock: any ServerClock = SystemClock()) async throws {
     let backup = directory.appending(path: "backup")
     for name in databaseFiles {
       let file = directory.appending(path: name)
@@ -84,7 +84,7 @@ public struct HarnessServer<App: ServerApp>: Sendable {
       }
       try FileManager.default.copyItem(at: saved, to: file)
     }
-    _ = try await rotateFeeds(of: app, databasePath: databasePath)
+    _ = try await rotateFeeds(of: app, databasePath: databasePath, clock: clock)
   }
 
   // Deletes the server's files, at the end of a test.

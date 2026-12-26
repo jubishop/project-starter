@@ -11,8 +11,9 @@ public struct PhoneStore: Sendable {
     case noMember
     // The ID isn't one of the app's members.
     case unknownMember
-    // The phone can't change to a member who reads another feed while its edits wait to sync.
-    case editsWaiting
+    // The phone can't change to a member who reads another feed before a sync has sent everything
+    // it holds that the server may lack.
+    case unsynced
   }
 
   public let definition: SyncDefinition
@@ -62,26 +63,36 @@ public struct PhoneStore: Sendable {
   }
 
   // Sets who uses this phone, whom its edits from then on credit. The first choice gives the phone
-  // its ID, which it keeps. A change to someone who reads the same feed keeps everything. To
-  // someone who reads another, it deletes every record and photo, since they may not see them, and
-  // the next sync pulls their own from the beginning. That can't happen while edits wait, which
-  // would then go as theirs: `SyncModel.sendEverything` sends them first.
+  // its ID, which it keeps. A change to someone who reads the same feed keeps everything. One to
+  // someone who reads another throws `unsynced`, since `SyncEngine.change` has to sync first.
   public func choose(_ member: UUID) throws {
+    try writer.write { db in try choose(member, in: db) }
+  }
+
+  // Sets who uses this phone, once a sync as `synced` has got through. Someone who reads another
+  // feed may not see what the phone holds, so it deletes every record and photo, and the next sync
+  // pulls their own from the beginning.
+  func choose(_ member: UUID, synced: UUID? = nil, in db: Database) throws {
     guard definition.members.contains(member) else { throw Failure.unknownMember }
-    try writer.write { db in
-      var state =
-        try SyncState.fetch(db) ?? SyncState(phoneID: UUID(), member: nil, latest: LatestClock())
-      if let current = state.member,
-        definition.feeds.name(for: current) != definition.feeds.name(for: member)
-      {
-        guard try Outbox.newest(db) == 0 else { throw Failure.editsWaiting }
-        for type in definition.typesInFeeds { try RecordColumns.deleteAll(type, in: db) }
-        try HeldPhotos.deleteAll(in: db)
-        try SyncProgress().save(db)
-      }
-      state.member = member
-      try state.save(db)
+    var state =
+      try SyncState.fetch(db) ?? SyncState(phoneID: UUID(), member: nil, latest: LatestClock())
+    if let current = state.member,
+      definition.feeds.name(for: current) != definition.feeds.name(for: member)
+    {
+      guard current == synced, try hasSentEverything(db) else { throw Failure.unsynced }
+      for type in definition.typesInFeeds { try RecordColumns.deleteAll(type, in: db) }
+      try HeldPhotos.deleteAll(in: db)
+      try SyncProgress().save(db)
     }
+    state.member = member
+    try state.save(db)
+  }
+
+  // Whether no write or photo waits to be sent, and neither does the whole copy that a reconcile
+  // pushes, which the outbox doesn't show.
+  func hasSentEverything(_ db: Database) throws -> Bool {
+    guard try Outbox.newest(db) == 0 else { return false }
+    return try SyncProgress.fetch(db)?.reconciling != true
   }
 
   // Runs one user action in one transaction: it stamps a new clock, lets `body` read the database

@@ -7,23 +7,37 @@ import ServiceLifecycle
 public enum ServerCommand {
   // Serves the app until the process is told to stop, or with the argument rotate-feed, gives each
   // feed of its database a new ID. `help` describes the app's own settings, one line each, for the
-  // usage text. `app` makes the app from its settings, for either.
+  // usage text. `app` makes the app from its settings for either, since a rotation runs the app's
+  // migrations and its `feedsRotated`.
   public static func run<App: ServerApp>(
     _ definition: SyncDefinition,
     help: [String] = [],
     _ app: (ServerSettings) throws -> App
   ) async -> Never {
-    let program = "\(definition.identifier)-server"
-    let settings = ServerSettings(
-      prefix: definition.name.uppercased(),
-      environment: ProcessInfo.processInfo.environment
+    await run(
+      definition,
+      help: help,
+      arguments: Array(CommandLine.arguments.dropFirst()),
+      environment: ProcessInfo.processInfo.environment,
+      app
     )
+  }
+
+  // Tests give the arguments and environment.
+  static func run<App: ServerApp>(
+    _ definition: SyncDefinition,
+    help: [String],
+    arguments: [String],
+    environment: [String: String],
+    _ app: (ServerSettings) throws -> App
+  ) async -> Never {
+    let program = "\(definition.identifier)-server"
+    let settings = ServerSettings(prefix: definition.name.uppercased(), environment: environment)
     func fail(_ message: String) -> Never {
       FileHandle.standardError.write(Data("\(program): \(message)\n".utf8))
       exit(1)
     }
 
-    let arguments = Array(CommandLine.arguments.dropFirst())
     if arguments == ["-h"] || arguments == ["--help"] {
       print(usage(definition, program: program, prefix: settings.prefix, help: help))
       exit(0)
@@ -90,6 +104,7 @@ public enum ServerCommand {
 
       Serves the \(definition.name) sync API, or with rotate-feed, gives the database new feed IDs so
       every phone reconciles, which a restore runs before starting the server on a restored database.
+      Both read the app's own settings, so run either with the service's whole environment.
 
       Environment:
         \(prefix)_DATA_DIRECTORY

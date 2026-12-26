@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Usage: bundles/app-sync/tests/test-linux [-h | --help]
+
+Run the tests of app-sync's shared and server packages on Linux, as the app-sync workflow does, in a Docker container of
+the newest Swift release. The container gets this checkout's packages and tests, uncommitted changes included, on its
+standard input rather than through a mount, so the checkout can be anywhere Docker's virtual machine can't see. It
+resolves and builds everything anew, which takes several minutes, and leaves only Docker's swift:latest image behind.
+"""
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+
+BUNDLE = Path(__file__).resolve().parents[1]
+# What SwiftPM makes in each package, which this platform's build can't share with Linux's.
+MADE = {".build", ".swiftpm", "Package.resolved"}
+RUN = "mkdir /bundle && cd /bundle && tar -x && exec swift test --package-path tests/AppSyncServerTests"
+
+
+def sources():
+    """Return an archive of the packages and their tests, without what SwiftPM makes."""
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w") as tar:
+        for name in ("files/Packages", "tests"):
+            tar.add(BUNDLE / name, name, filter=lambda entry: None if Path(entry.name).name in MADE else entry)
+    return archive.getvalue()
+
+
+def main():
+    if sys.argv[1:]:
+        print(__doc__.strip())
+        return 0 if sys.argv[1:] in (["-h"], ["--help"]) else 2
+    return subprocess.run(["docker", "run", "--rm", "--interactive", "--init", "--pull", "always", "swift:latest", "sh",
+                           "-c", RUN], input=sources()).returncode
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as error:
+        print("test-linux couldn't run Docker: " + str(error), file=sys.stderr)
+        sys.exit(1)

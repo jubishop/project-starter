@@ -166,6 +166,25 @@ public actor SyncEngine {
     return await cycle.value
   }
 
+  // Changes who uses the phone to someone who may read another feed. It syncs first, and throws
+  // `PhoneStore.Failure.unsynced`, changing nothing, unless that gets through and leaves nothing to
+  // send. `beforehand` then runs as the person before, for what the app still has to do as them,
+  // such as having the server drop a push token, and changes nothing either if it throws. An edit
+  // made meanwhile stops the change too.
+  public func change(
+    to member: UUID,
+    beforehand: @Sendable () async throws -> Void = {}
+  ) async throws {
+    let current = try await person()
+    guard await sync() == .synced,
+      try await store.writer.read({ [store] db in try store.hasSentEverything(db) })
+    else { throw PhoneStore.Failure.unsynced }
+    try await beforehand()
+    try await store.writer.write { [store] db in
+      try store.choose(member, synced: current, in: db)
+    }
+  }
+
   // Runs a cycle and reports it.
   private func recorded(for cause: SyncCause) async -> SyncOutcome {
     traffic = Traffic()
@@ -205,8 +224,8 @@ public actor SyncEngine {
             progress.reconciling = true
           }
         }
-      } catch Interruption.feedChanged {
-        // The phone changed to someone who reads another feed, so the cycle starts over as theirs.
+      } catch Interruption.personChanged {
+        // Someone else uses the phone now, so the cycle starts over as theirs.
         continue
       } catch let interruption as Interruption {
         return (interruption.outcome, interruption.failure)
@@ -235,7 +254,8 @@ public actor SyncEngine {
   // mark once every batch is through. An interrupted reconcile starts over at the next cycle.
   private func pushEverything(_ member: UUID) async throws {
     let records = try await store.writer.read { [store] db in
-      try store.definition.typesInFeeds.flatMap { type in
+      try Self.checkPerson(member, still: store, in: db)
+      return try store.definition.typesInFeeds.flatMap { type in
         try RecordColumns.fetchAll(type, in: db)
       }
     }
@@ -253,12 +273,14 @@ public actor SyncEngine {
 
   // Pushes the writes that wait as it begins, and those the server has the phone retry. Ones made
   // meanwhile go in the next cycle, so steady ones, such as guesses the app fills in one after
-  // another, can't put off the pull.
+  // another, can't put off the pull. Each batch is read only while `member` still uses the phone,
+  // so no edit goes as anyone but whoever made it.
   private func pushOutbox(_ member: UUID) async throws {
     var newest = try await store.writer.read(Outbox.newest)
     while true {
       let next = try await store.writer.read { [store, newest] db in
-        try Outbox.nextBatch(
+        try Self.checkPerson(member, still: store, in: db)
+        return try Outbox.nextBatch(
           db,
           in: store.definition,
           through: newest,
@@ -341,6 +363,15 @@ public actor SyncEngine {
     return (lost, !retried.isEmpty)
   }
 
+  // Throws unless `member` still uses the phone.
+  private static func checkPerson(
+    _ member: UUID,
+    still store: PhoneStore,
+    in db: Database
+  ) throws {
+    guard try store.member(db) == member else { throw Interruption.personChanged }
+  }
+
   // Throws unless the phone's person still reads the feed that `member` did when the request went.
   // An answer to someone who reads another says nothing of what the phone now holds.
   private static func check(
@@ -350,7 +381,7 @@ public actor SyncEngine {
   ) throws {
     let feeds = store.definition.feeds
     guard let now = try store.member(db), feeds.name(for: now) == feeds.name(for: member) else {
-      throw Interruption.feedChanged
+      throw Interruption.personChanged
     }
   }
 
@@ -375,7 +406,7 @@ public actor SyncEngine {
     } catch let interruption as Interruption {
       switch interruption {
       case .failed: return .failed
-      case .offline, .feedReset, .feedChanged, .updateRequired: return .changed
+      case .offline, .feedReset, .personChanged, .updateRequired: return .changed
       }
     } catch {
       if !Task.isCancelled { report(.failure(String(reflecting: type(of: error)))) }
@@ -436,7 +467,7 @@ public actor SyncEngine {
         try Self.check(member, still: store, in: db)
         guard var progress = try SyncProgress.fetch(db), progress.cursor == cursor else {
           // The phone's person changed and changed back, so this page follows on nothing it holds.
-          throw Interruption.feedChanged
+          throw Interruption.personChanged
         }
         var state = try SyncState.fetch(db)
         var news: [SyncRecord] = []
@@ -765,14 +796,14 @@ public actor SyncEngine {
     case offline(String)
     case failed(String)
     case feedReset
-    // The phone changed to someone who reads another feed than the one the request was for.
-    case feedChanged
+    // Someone else uses the phone than the person the cycle or the request was for.
+    case personChanged
     case updateRequired(minimumBuild: Int?)
 
     var outcome: SyncOutcome {
       switch self {
       case .offline: .offline
-      case .failed, .feedReset, .feedChanged: .failed
+      case .failed, .feedReset, .personChanged: .failed
       case .updateRequired(let minimumBuild): .updateRequired(minimumBuild: minimumBuild)
       }
     }
@@ -781,7 +812,7 @@ public actor SyncEngine {
       switch self {
       case .offline(let name), .failed(let name): name
       case .feedReset: "status 410"
-      case .feedChanged: "feed changed"
+      case .personChanged: "person changed"
       case .updateRequired: "status 426"
       }
     }

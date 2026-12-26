@@ -274,51 +274,57 @@ public final class SyncModel {
     }
   }
 
-  // Sends every write and photo that waits, whether or not the app is active, or has been on screen
-  // since iOS launched it, trying again after each failure until nothing waits, the calling task is
-  // cancelled, or the background time iOS allows runs out. It returns whether everything went: a
-  // background task asks iOS for another when it didn't, and the phone changes to a member who
-  // reads another feed only once it did.
-  public func sendEverything() async -> Bool {
+  // Sends every write and photo that waits, and finishes a reconcile, whether or not the app is
+  // active, or has been on screen since iOS launched it. It tries again after each failure while
+  // anything waits, until the calling task is cancelled or its time runs out, and returns whether a
+  // sync got through and left nothing to send. Unless it runs `inBackgroundTask`, that time is what
+  // iOS allows any app that leaves the screen, about half a minute. A background task has time of
+  // its own, often longer, so it cancels this call instead when iOS says that time is up.
+  public func sendEverything(inBackgroundTask: Bool = false) async -> Bool {
     start()
     if !schedule.active { skipWritesSoFar() }
-    let (ends, end) = AsyncStream.makeStream(of: Void.self)
+    let (results, ended) = AsyncStream.makeStream(of: Bool.self)
     let work = Task { [weak self] in
-      await self?.pushUntilNothingWaits()
-      end.finish()
+      ended.yield(await self?.pushUntilNothingWaits() ?? false)
+      ended.finish()
     }
-    await withTaskCancellationHandler {
-      await activity.keepRunning(reason, onExpiry: { end.finish() }) {
-        for await _ in ends {}
-      }
+    // A cycle under way goes on after this returns, and says nothing more here.
+    defer { work.cancel() }
+    func result() async -> Bool {
+      for await sent in results { return sent }
+      return false
+    }
+    return await withTaskCancellationHandler {
+      if inBackgroundTask { return await result() }
+      return await activity.keepRunning(reason, onExpiry: { ended.finish() }) { await result() }
     } onCancel: {
-      end.finish()
+      ended.finish()
     }
-    // A cycle under way goes on, and what it gets through is gone from the outbox at the next look.
-    work.cancel()
-    return !hasWaitingWrites()
   }
 
-  private func pushUntilNothingWaits() async {
+  // Returns whether a sync got through and left nothing to send.
+  private func pushUntilNothingWaits() async -> Bool {
     var failures = 0
     while !Task.isCancelled {
-      await pushWaitingEdits()
-      guard hasWaitingWrites(), !schedule.stopped else { return }
+      let synced = await pushWaitingEdits()
+      if hasSentEverything() { return synced }
+      guard !schedule.stopped else { return false }
       failures += 1
       do {
         try await sleeper.sleep(for: SyncSchedule.backoff(after: failures))
       } catch {
-        return
+        return false
       }
     }
+    return false
   }
 
-  // A database that can't be read may hold some, so this says it does.
-  private func hasWaitingWrites() -> Bool {
+  // A database that can't be read may hold something to send, so this says it does.
+  private func hasSentEverything() -> Bool {
     do {
-      return try store.read(Outbox.newest) > 0
+      return try store.read(store.hasSentEverything)
     } catch {
-      return true
+      return false
     }
   }
 
@@ -328,14 +334,15 @@ public final class SyncModel {
   private func pushInBackground() {
     let (activity, reason) = (activity, reason)
     background = Task { [weak self] in
-      await activity.keepRunning(reason, onExpiry: {}) { await self?.pushWaitingEdits() }
+      await activity.keepRunning(reason, onExpiry: {}) { _ = await self?.pushWaitingEdits() }
     }
   }
 
   // Runs a cycle, then uploads each photo that edits wait for and runs another to push them. A
   // cycle follows the last try too, whatever that came to, since an upload that ends during a cycle
   // may ready its write too late for that cycle's push. Records kept apart from the feeds go last.
-  private func pushWaitingEdits() async {
+  // It returns whether the last cycle synced.
+  private func pushWaitingEdits() async -> Bool {
     let photosWaited = waitingPhotos > 0
     var outcome = await cycle(for: .background)
     if outcome == .synced, photosWaited || waitingPhotos > 0 {
@@ -348,9 +355,10 @@ public final class SyncModel {
       // failure this shows.
       if status != .current, case .onChange = upcoming { request(after: .zero, for: .retry) }
     }
-    guard outcome == .synced else { return }
+    guard outcome == .synced else { return false }
     startApart()
     await apart?.value
+    return true
   }
 
   // Runs one cycle and shows what it came to.
