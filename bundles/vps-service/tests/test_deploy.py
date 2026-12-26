@@ -163,14 +163,36 @@ class DeployTests(Fixture):
             self.assertIn(f'DEPLOY SUCCEEDED: {revision}', result.stdout)
             first = revision
 
+        health = f'https://{SERVICE}.example.com/health'
         with self.subTest('a failed public health check skips cleanup'):
             revision = app.commit('Change the app')
             app.build_release(revision)
+            self.clear_calls()
             result = app.deploy(revision, check=False, PUBLIC_DOWN='1')
-            self.assertIn(f'DEPLOY FAILED: Public health check failed: https://{SERVICE}.example.com/health',
-                          result.stderr)
+            self.assertIn(f'DEPLOY FAILED: Public health check failed: {health}: '
+                          'curl: (22) The requested URL returned error: 502\n', result.stderr)
             self.assertEqual(app.active_revision(), revision)
             self.assertTrue(app.path('releases', revision, '.deployment-pending').exists())
+            # An answer is never asked for again.
+            self.assertEqual(len(self.calls('curl')), 1)
+
+        with self.subTest('a public health check that never connects fails after a few more requests'):
+            self.clear_calls()
+            result = app.deploy(revision, check=False, PUBLIC_DROPPED='100')
+            self.assertIn(f'DEPLOY FAILED: Public health check failed: {health}: '
+                          'curl: (35) Recv failure: Connection reset by peer\n', result.stderr)
+            self.assertEqual(len(self.calls('curl')), 6)
+            self.assertFalse([call for call in self.calls('ssh') if call[1].startswith('finalize ')])
+            self.assertTrue(app.path('releases', revision, '.deployment-pending').exists())
+
+        with self.subTest('a public health check whose connection drops once passes, and cleanup runs'):
+            self.clear_calls()
+            result = app.deploy(revision, PUBLIC_DROPPED='1')
+            self.assertIn(f'{health} gave no answer, so requesting it again in 0 seconds: '
+                          'curl: (35) Recv failure: Connection reset by peer\n', result.stdout)
+            self.assertIn(f'DEPLOY SUCCEEDED: {revision}', result.stdout)
+            self.assertIn(['ssh', f'finalize {revision}'], self.calls('ssh'))
+            self.assertTrue(app.path('releases', revision, '.deployment-success').exists())
 
         with self.subTest('a rollback restarts units installed by hand before the app adopted the bundle'):
             unit = self.host / f'etc/systemd/system/{SERVICE}-web.service'

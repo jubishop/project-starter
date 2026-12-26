@@ -376,7 +376,7 @@ elif program == 'psql':
 
 # CI-side fakes. ssh runs the installed receiver as the forced command, or the installer's root script against the
 # host directory. gh answers from the adopter's Git history and the fixture's artifact. curl answers the public checks,
-# printing state/public-pages.json's page, or else state/pages.json's.
+# printing state/public-pages.json's page, or else state/pages.json's, once it has dropped PUBLIC_DROPPED connections.
 FAKE_SSH = r'''
 import json, os, shlex, subprocess, sys
 from pathlib import Path
@@ -443,10 +443,16 @@ else:
 FAKE_CURL = r'''
 import json, os, sys
 from pathlib import Path
-with (Path(os.environ['FIXTURE_STATE']) / 'calls.jsonl').open('a') as log:
+calls = Path(os.environ['FIXTURE_STATE']) / 'calls.jsonl'
+with calls.open('a') as log:
     log.write(json.dumps(['curl', *sys.argv[1:]]) + '\n')
 if os.environ.get('PUBLIC_DOWN'):
+    print('curl: (22) The requested URL returned error: 502', file=sys.stderr)
     sys.exit(22)
+requests = sum(json.loads(line)[0] == 'curl' for line in calls.read_text().splitlines())
+if requests <= int(os.environ.get('PUBLIC_DROPPED', 0)):
+    print('curl: (35) Recv failure: Connection reset by peer', file=sys.stderr)
+    sys.exit(35)
 path = '/' + sys.argv[-1].split('/', 3)[3]
 redirects = Path(os.environ['FIXTURE_STATE']) / 'public-redirects.json'
 redirected = redirects.exists() and path in json.loads(redirects.read_text())
@@ -686,7 +692,7 @@ class Fixture(unittest.TestCase):
         for name, source in (('ssh', FAKE_SSH), ('gh', FAKE_GH), ('curl', FAKE_CURL)):
             executable(fakes / name, source)
         self.env.update(PATH=f'{fakes}{os.pathsep}{self.env["PATH"]}', FIXTURE_STATE=str(self.state),
-                        VPS_DEPLOY_CHECK_WAIT='0', VPS_DEPLOY_CHECK_POLL='0')
+                        VPS_DEPLOY_CHECK_WAIT='0', VPS_DEPLOY_CHECK_POLL='0', VPS_DEPLOY_PUBLIC_PAUSE='0')
         for name, source in (('systemctl', FAKE_SYSTEMCTL), ('systemd-run', FAKE_SYSTEMD_RUN),
                              ('journalctl', FAKE_JOURNALCTL)):
             executable(self.host / 'usr/bin' / name, source)

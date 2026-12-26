@@ -41,6 +41,16 @@ deployment, so a list change reaches every app's units without deploying
 them. Units assert their drop-in exists, so a missing or unreadable list, or
 one that omits the app, stops the app instead of running it unisolated.
 
+## Public checks
+
+`bin/deploy-ci` retries a public check only when its connection failed
+([issue #253](https://github.com/jubishop/project-starter/issues/253)): a reset
+between the runner and Cloudflare once failed a good deployment of Screenr's,
+whose artifact was already gone. Any answer still decides at once, even a 502 or
+503, since none is known to have failed a good deployment. The checks share the
+retries, so a long `healthChecks` list can't outlast the job, and the retries are
+in Python, since curl's `--retry` doesn't count a reset as transient.
+
 ## Backups
 
 `host-job` generalizes Screenr's PostgreSQL backup, restore check, backup
