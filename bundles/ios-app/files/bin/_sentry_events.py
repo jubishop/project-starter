@@ -31,6 +31,8 @@ EXCEPTIONS, INNERMOST, FRAMES, CONTEXTS = 3, 4, 12, 5
 # An event's last breadcrumbs, or when they run past it, those up to it and after it, or when nothing tells which end is
 # nearest the failure, the last and the first; and the failed requests from before the last.
 BREADCRUMBS, UP_TO, AFTER, FAILED_REQUESTS = 15, 10, 5, 5
+# In an iOS kernel's version, the build that only Apple's own devices run, such as App Review's or a test fleet's.
+DEVELOPMENT_KERNEL = "/DEVELOPMENT_"
 FAILED_STATUS = re.compile(r"[4-9][0-9]{2}", re.ASCII)
 # The breadcrumb data to show first, since a long line is cut at its end.
 FIRST_DATA = ("method", "status_code", "reason", "route", "url", "screen", "action", "state")
@@ -201,6 +203,8 @@ def state_line(event):
         yes if app[key] else no for key, yes, no in (
             ("in_foreground", "foreground", "background"), ("is_active", "active", "inactive"))
         if isinstance(app.get(key), bool)]
+    if DEVELOPMENT_KERNEL in str(mapping(contexts.get("os")).get("kernel_version")):
+        of_device.append("development kernel, so a device inside Apple")
     if device.get("thermal_state"):
         of_device.append(f"thermal {oneline(device['thermal_state'], 20)}")
     if isinstance(device.get("low_power_mode"), bool):

@@ -23,12 +23,14 @@ when it has them; the app's and the device's state; each exception's type, value
 and the crashed or else the current thread's; the contexts the app added; and its breadcrumbs.
 
 The state is when Sentry started, whether the app was in the foreground and active, and the device's thermal state, Low
-Power Mode, and free memory, less what Sentry doesn't have. Sentry can start well after the app launches, and again
-whenever the app restarts it. For a crash or a fatal hang, Sentry has only the free memory from when it started, and
-the summary says so. The Sentry SDK's hang tracker, with the mechanism AppHang, marks every app as active in the
-foreground, so its events give what their app.lifecycle breadcrumbs tell instead. What MetricKit reported can have the
-state from when the report was made, or from a later launch than the one that failed, and the summary says which, or
-"perhaps a later launch" when nothing tells. Otherwise it has only the Low Power Mode, from the failure itself.
+Power Mode, and free memory, less what Sentry doesn't have. It also says when the device runs a development kernel,
+which only Apple's own devices do, such as App Review's or a test fleet's, so the failure there affected no
+customer. Sentry can start well after the app launches, and again whenever the app restarts it. For a crash or a fatal
+hang, Sentry has only the free memory from when it started, and the summary says so. The Sentry SDK's hang tracker, with
+the mechanism AppHang, marks every app as active in the foreground, so its events give what their app.lifecycle
+breadcrumbs tell instead. What MetricKit reported can have the state from when the report was made, or from a later
+launch than the one that failed, and the summary says which, or "perhaps a later launch" when nothing tells. Otherwise
+it has only the Low Power Mode, from the failure itself.
 
 A stack is numbered from the innermost frame, and shows up to 12: the first 4, then the app's own, then the next
 innermost. When the app sent the event itself, it starts after the Sentry SDK's own frames, which only captured the

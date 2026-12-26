@@ -875,6 +875,17 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                 ([breadcrumb(40, "touch")], "")):  # The oldest breadcrumbs are gone.
             self.assertEqual(shown(app, None, "AppHang", crumbs), start + lifecycle)
 
+    def test_the_digest_says_when_a_development_kernel_places_the_device_inside_apple(self):
+        def shown(**system):
+            return self.digest(event("e1", contexts={"device": {"low_power_mode": False}, "os": system}))
+
+        version = "Darwin Kernel Version 27.3.0: Sat Nov 14 17:59:20 PST 2026; root:"
+        self.assertIn("    Device: development kernel, so a device inside Apple, Low Power Mode off\n",
+                      shown(kernel_version=version + "xnu_development-13432.62.1~10/DEVELOPMENT_ARM64_T8030"))
+        for system in ({"kernel_version": version + "xnu-13432.42.3~28/RELEASE_ARM64_T8140"}, {"name": "iOS"},
+                       {"kernel_version": None}):
+            self.assertIn("    Device: Low Power Mode off\n", shown(**system))
+
     def test_metrickits_report_dated_before_sentry_started_says_only_that_and_shows_both_ends_of_its_breadcrumbs(self):
         def shown(mechanism, version, start="2026-12-14T00:00:06Z", last=40):
             """Return the digest of an event at 00:00:00, whose breadcrumbs start with Sentry, by default 6 s later."""

@@ -1642,6 +1642,10 @@ gives the setup; these choices shaped it:
   crash or a fatal hang to Sentry's start: sentry-cocoa measures it again only
   for events the running process captures, always with the thermal state, whose
   absence tells.
+- The digest says when an event's device runs a development kernel, which only
+  Apple's own devices do, since triage has to say who a failure affects, and four
+  of PodHaven's had read that from the event's JSON
+  ([issue #261](https://github.com/jubishop/project-starter/issues/261)).
 - MetricKit's report is dated from the start of the period that it covers. The
   helpers call that usually the time of the failure, since all three real
   reports checked on 2026-12-24 were: two crashes' periods start and end in the
