@@ -3,6 +3,56 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.42.4 — 2026-12-26
+
+### Synced
+
+In the `ios-app` bundle, `bin/testflight --add-tester`, and its alias
+`bin/shipit`, add a person to a TestFlight group that has no build to test yet,
+and a later release invites them
+([issue #251](https://github.com/jubishop/project-starter/issues/251)). Apple
+refuses to invite a tester who has no build to install, as before the app's
+first build, after every build expired, or, in an external group, until Beta
+App Review approves one. The command stopped with that refusal after adding the
+person, and nothing invited them later.
+
+Once a release, or `--distribute-only`, puts its build in the group, it now
+invites each of the group's testers whom App Store Connect lists as
+`NOT_INVITED`, so the first release with this version may email testers who
+have waited since an earlier one. It never invites those listed as `REVOKED`,
+who left or were removed. A refused invitation is logged and doesn't fail the
+release.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. `bin/_app_store_connect.py` and `bin/_ios_testflight.py` are neither
+[production](docs/releases.md#production-files-in-bundles) nor
+[checked](docs/releases.md#checked-files-in-bundles) files, and the names
+adopters import from the first behave as before, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed the `ios-app` suite on Ubuntu 26.04.1 with Python
+3.14.4 and Git 2.56.1. On 4.42.3's code, the new test of a person added before
+a build failed with Apple's refusal.
+
+No real tester was invited, since that emails them. The fake App Store Connect
+refuses the invitation as other clients of Apple's API record that Apple does;
+the refusal hasn't been seen from this command. A read of the real one on
+2026-12-26 found `NOT_INVITED` testers only in Honeydo, whose app has no build
+yet, so no other app's next release emails anyone who was waiting.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists, but for a Groceries Swift test helper and Screenr's release packaging,
+which name only files that this release leaves alone. No test runs the files
+listed in Honeydo and Pantry Dates.
+
 ## 4.42.3 — 2026-12-25
 
 ### Synced
