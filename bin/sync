@@ -124,11 +124,35 @@ def release(ref):
     return label, files, checked_bundles(raw, files)
 
 
+def checked_settings(settings, problem):
+    """Return a bundle's settings as {name: (description, unset while)}, raising problem(text) for a malformed one.
+
+    A setting's "unset while" maps other settings to the values that together leave it unneeded, and is empty for one
+    the bundle always needs.
+    """
+    if not isinstance(settings, dict):
+        raise problem("settings must map each setting to its description")
+    result = {}
+    for name, value in settings.items():
+        description, unset_while = value, {}
+        if isinstance(value, dict) and set(value) == {"description", "unsetWhile"}:
+            description, unset_while = value["description"], value["unsetWhile"]
+            if (not isinstance(unset_while, dict) or not unset_while or None in unset_while.values()
+                    or not set(unset_while) <= set(settings) - {name}):
+                raise problem(name + "'s unsetWhile must map other settings the bundle lists to the values that leave "
+                              + name + " unset")
+        if not isinstance(description, str) or not description.strip():
+            raise problem("settings must map each setting to its description, or to an object of its description and"
+                          " unsetWhile")
+        result[name] = (description, unset_while)
+    return result
+
+
 def checked_bundles(raw, foundation):
     """Check each bundle's bundle.json and files, refusing a release with any bundle that could not sync safely.
 
-    Return {name: {"description", "settings": {name: description}, "production": [patterns], "checked": [patterns],
-    "gitignore": [lines], "files"}}.
+    Return {name: {"description", "settings": as checked_settings returns them, "production": [patterns],
+    "checked": [patterns], "gitignore": [lines], "files"}}.
     """
     result, owners = {}, {}
     taken = set(foundation) | PROJECT_OWNED | set(BLOCKS) | {MANIFEST}
@@ -153,9 +177,7 @@ def checked_bundles(raw, foundation):
         gitignore = details.get("gitignore", [])
         if not isinstance(description, str) or not description.strip() or len(description.splitlines()) != 1:
             raise problem("needs a one-line description")
-        if not isinstance(settings, dict) or not all(isinstance(text, str) and text.strip()
-                                                     for text in settings.values()):
-            raise problem("settings must map each setting to its description")
+        settings = checked_settings(settings, problem)
         for field, listed in patterns.items():
             if not isinstance(listed, list) or not all(isinstance(pattern, str) for pattern in listed):
                 raise problem(field + " must list patterns of its files")
@@ -252,7 +274,9 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
             sources[relative] = BUNDLES + "/" + name + "/files/" + relative
         for field, paths in listed.items():
             paths.update(relative for relative in bundle["files"] if matches(relative, bundle[field]))
-        missing = [key + " (" + text + ")" for key, text in bundle["settings"].items() if settings.get(key) is None]
+        missing = [key + " (" + text + ")" for key, (text, unset_while) in bundle["settings"].items()
+                   if settings.get(key) is None
+                   and not (unset_while and all(settings.get(other) == value for other, value in unset_while.items()))]
         if missing:
             result.notes.append("the " + name + " bundle needs settings that " + MANIFEST + " lacks under "
                                 + BUNDLES + "." + name + ": " + ", ".join(missing))

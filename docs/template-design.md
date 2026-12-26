@@ -1468,7 +1468,11 @@ choices shaped it:
   `bundle_settings` in the managed `_checks.py`, serves every bundle's
   scripts with the same message for a missing setting, where a reader in
   each bundle would repeat it. Sync names missing settings but doesn't
-  refuse them, since `--init` runs before anyone has filled them in.
+  refuse them, since `--init` runs before anyone has filled them in. Since
+  2026-12-25, `bundle.json` can say which values of other settings leave one
+  unneeded, and sync then leaves it out: naming the Sentry settings of an app
+  with no Sentry project at every sync hid the ones it still lacked
+  ([issue #248](https://github.com/jubishop/project-starter/issues/248)).
 - `bundle.json` marks production files by pattern, and the adopter's
   manifest records them, so removing a bundle, or a release dropping one,
   still counts what it removes. A sync that touches one gives the production

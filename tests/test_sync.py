@@ -578,12 +578,21 @@ class SyncTests(unittest.TestCase):
             ("needs a one-line description", {"bin/broken": "# broken\n"}, {"settings": {}}),
             ("settings must map each setting to its description",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": 8080}}),
+            ("settings must map each setting to its description",
+             {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": {"unsetWhile": {"name": ""}}}}),
             ("syncs no files or .gitignore lines", {}, {"description": "Broken", "gitignore": []}),
         ]
         cases += [("gitignore must list one-line patterns, with no comments or Project Starter markers",
                    {}, {"description": "Broken", "gitignore": lines})
                   for lines in (".build/", [""], [" .build/"], [".build/\nxcuserdata/"], ["# Swift"],
                                 ["# project-starter:end"], ["project-starter:begin/"], [1])]
+        # A condition that always holds would hide a setting the adopter needs, and one that never can would ask for a
+        # setting it was told to leave unset.
+        cases += [("port's unsetWhile must map other settings the bundle lists to the values that leave port unset",
+                   {"bin/broken": "# broken\n"},
+                   {"description": "Broken", "settings": {"name": "The service's name", "port": {
+                       "description": "Its port", "unsetWhile": condition}}})
+                  for condition in ({}, "name", {"nmae": ""}, {"port": 0}, {"name": None})]
         for message, files, details in cases:
             with self.subTest(message=message, details=details):
                 self.add_bundle(source, "broken", files, details)
@@ -684,6 +693,23 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.manifest(repo)["checked"], [".swift-format", "bin/_ios_app.py", "bin/_ios_simulators.py",
                                                           "bin/check-ios", "bin/check-swift-results",
                                                           "bin/format-swift"])
+
+    def test_a_sync_asks_for_no_other_sentry_setting_while_sentry_projects_is_empty(self):
+        repo = self.target()
+        self.sync("--init", "--bundle", "ios-app", "--ref", "WORKTREE", str(repo))
+        manifest = self.manifest(repo)
+        others = {"sentryOrg", "sentryLabels", "sentryIntakePriority"}
+        for settings, named in (({}, others | {"sentryProjects"}),
+                                ({"sentryProjects": None}, others | {"sentryProjects"}),
+                                ({"sentryProjects": ["app-ios"]}, others),
+                                ({"sentryProjects": ["app-ios"], "sentryOrg": "example-org"}, others - {"sentryOrg"}),
+                                ({"sentryProjects": []}, set())):
+            with self.subTest(settings=settings):
+                manifest["bundles"]["ios-app"] = settings
+                self.write_manifest(repo, manifest, "Configure the ios-app bundle")
+                synced = self.sync("--dry-run", "--ref", "WORKTREE", str(repo)).stdout
+                self.assertEqual(set(re.findall(r"\b(sentry\w+) \(", synced)), named)
+                self.assertIn(" scheme (The app's shared Xcode scheme", synced)
 
     def test_the_ios_app_bundle_syncs_its_telemetry_package_as_production_code(self):
         package = ROOT / "bundles/ios-app/files/Packages/AppTelemetry"

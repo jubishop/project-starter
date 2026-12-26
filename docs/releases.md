@@ -44,7 +44,9 @@ choices for maintainers, such as where its commands write output.
 
 - `description`: one line, which `bin/sync --list-bundles` prints.
 - `settings`: each [setting](#bundle-settings) the bundle needs, mapped to a
-  one-line description.
+  one-line description, or to an object of its `description` and `unsetWhile`,
+  the values of other settings that together leave it unneeded, such as
+  `{"sentryProjects": []}`.
 - `production`: patterns, such as `Packages/Telemetry/*`, where `*` also
   matches `/`, for its [production files](#production-files-in-bundles).
 - `checked`: patterns, as for `production`, for its
@@ -91,8 +93,8 @@ bundle's settings, such as an app's names:
 Settings are tracked, so they never hold secrets; a setting may name an
 untracked file that does. Sync keeps them, and each sync and dry run,
 `--init` included, names each setting the bundle's `bundle.json` lists that
-the adopter lacks. A bundle's scripts read them through the managed
-`bin/_checks.py`:
+the adopter lacks, except one whose `unsetWhile` the adopter's other settings
+match. A bundle's scripts read them through the managed `bin/_checks.py`:
 `bundle_settings("ios-app", "scheme")` returns the bundle's settings, or
 exits with a message naming each listed setting that is missing or null.
 
