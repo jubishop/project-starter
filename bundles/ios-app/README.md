@@ -549,7 +549,11 @@ gives what the bundle took from PodHaven and Screenr.
 - `bin/testflight`, and its alias `bin/shipit`, releases the next build to
   the TestFlight group, submitting it for Beta App Review when the group is
   external, and with `--add-tester`, `--remove-tester`, or `--testers`
-  changes or lists the group's testers instead.
+  changes or lists the group's testers instead. While the group has no
+  build its testers can install, `--add-tester` adds a person without an
+  invitation, since Apple refuses to send one. Each release then invites the
+  testers App Store Connect lists as `NOT_INVITED`, but not those it lists as
+  `REVOKED`, who left or were removed.
 - `bin/appstore` releases the next minor version, or `--release`'s, to the
   App Store for automatic release after approval, replacing an older version
   still pending, and with `--status` only reads App Store Connect. When

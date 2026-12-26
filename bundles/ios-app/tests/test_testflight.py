@@ -451,6 +451,49 @@ class Testers(Fixture):
                    if value["email"] == "ana@example.com" and tester not in others)
         self.assertEqual(self.asc.groups[self.group]["testers"], [ana, ben])
 
+    def test_a_release_invites_testers_added_before_the_group_had_a_build(self):
+        # An internal group with access to all builds, in an app whose builds have all expired.
+        self.asc.groups[self.group].update(isInternalGroup=True, hasAccessToAllBuilds=True, builds=[])
+        for build in self.asc.builds.values():
+            build["expired"] = True
+        mia = self.asc.add_tester("mia@example.com", "INVITED", [self.group])
+        gone = self.asc.add_tester("gone@example.com", "REVOKED", [self.group])
+        back = self.asc.add_tester("back@example.com", "REVOKED")
+        result = self.run_command("bin/testflight", "--add-tester", "new@example.com", "--add-tester",
+                                  "back@example.com")
+        self.assertEqual(result.stdout.splitlines(), [
+            '==> Adding new@example.com to "Everyone"',
+            "==> App Store Connect lists new@example.com as NOT_INVITED, so sending TestFlight's invitation",
+            '==> new@example.com is in "Everyone" but not invited yet, since the group has no build ready to test. '
+            "A release invites them once it has one.",
+            '==> Adding back@example.com, already a TestFlight tester on the team, to "Everyone"',
+            "==> App Store Connect lists back@example.com as REVOKED, so sending TestFlight's invitation",
+            '==> back@example.com is in "Everyone" but not invited yet, since the group has no build ready to test. '
+            "Run bin/testflight --add-tester back@example.com again once it has one."])
+        new = next(tester for tester, value in self.asc.testers.items() if value["email"] == "new@example.com")
+        self.assertEqual(self.asc.groups[self.group]["testers"], [mia, gone, new, back])
+        self.asc.calls.clear()
+        result = self.run_command("bin/testflight", "--notes", "The first build.")
+        self.assertIn("==> Invited new@example.com, who had no invitation yet, to TestFlight.", result.stdout)
+        # Someone already invited, and those Apple lists as having left, get no email.
+        self.assertEqual([call["body"]["data"]["relationships"]["betaTester"]["data"]["id"]
+                          for call in self.asc.requests("POST", "/v1/betaTesterInvitations")], [new])
+        self.assertEqual([self.asc.testers[tester]["state"] for tester in (mia, gone, new, back)],
+                         ["INVITED", "REVOKED", "INVITED", "REVOKED"])
+
+    def test_testers_of_a_first_external_build_are_invited_once_apple_approves_it(self):
+        self.asc.groups[self.group]["builds"] = []
+        new = self.asc.add_tester("new@example.com", "NOT_INVITED", [self.group])
+        result = self.run_command("bin/testflight", "--notes", "The first build.")
+        self.assertIn('is in "Everyone"; external testing: WAITING_FOR_BETA_REVIEW.', result.stdout)
+        self.assertRegex(result.stdout, r"==> new@example\.com is still not invited: .* have no installable builds\. "
+                         r"The next release tries again; to try sooner, run bin/testflight --add-tester "
+                         r"new@example\.com\.")
+        self.assertEqual(self.asc.testers[new]["state"], "NOT_INVITED")
+        self.asc.builds["build-10"]["external"] = "IN_BETA_TESTING"
+        self.run_command("bin/testflight", "--add-tester", "new@example.com")
+        self.assertEqual(self.asc.testers[new]["state"], "INVITED")
+
     def test_a_refusal_to_add_a_tester_is_reported(self):
         self.asc.groups[self.group]["isInternalGroup"] = True
         joining = f"/v1/betaGroups/{self.group}/relationships/betaTesters"
@@ -468,6 +511,11 @@ class Testers(Fixture):
         self.asc.fail("POST", "/v1/betaTesters", 409, "Not an App Store Connect user")
         self.assertIn("Not an App Store Connect user",
                       self.run_command("bin/testflight", "--add-tester", "ben@example.com", code=1).stderr)
+        # Only the lack of a build to install excuses a missing invitation.
+        self.asc.add_tester("cam@example.com", "NOT_INVITED", [self.group])
+        self.asc.fail("POST", "/v1/betaTesterInvitations", 409, "Tester invite cannot be sent")
+        self.assertIn("Tester invite cannot be sent",
+                      self.run_command("bin/testflight", "--add-tester", "cam@example.com", code=1).stderr)
 
 
 class Version(Fixture):

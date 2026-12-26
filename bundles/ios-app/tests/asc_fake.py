@@ -44,9 +44,10 @@ def der_integer(value):
 
 
 class Refusal(Exception):
-    def __init__(self, status, detail):
+    def __init__(self, status, detail, code=None):
         super().__init__(detail)
-        self.status, self.detail = status, detail
+        self.status = status
+        self.error = {"title": "Refused", "detail": detail, **({"code": code} if code else {})}
 
 
 class AppStoreConnect:
@@ -216,7 +217,7 @@ class AppStoreConnect:
                     try:
                         return 200, handler(self, params, body, *match.groups())
                     except Refusal as refusal:
-                        return refusal.status, {"errors": [{"title": "Refused", "detail": refusal.detail}]}
+                        return refusal.status, {"errors": [refusal.error]}
             return 500, {"errors": [{"title": "Unexpected", "detail": f"no fake route for {method} {path}"}]}
 
     def page(self, path, params, data, included=()):
@@ -227,6 +228,16 @@ class AppStoreConnect:
         if start + size < len(data):
             page["links"] = {"next": self.url + path + "?" + urlencode({**params, "cursor": start + size})}
         return page
+
+    def installable(self, group):
+        """Whether the group has an unexpired build its testers can install, which for an external group Beta App
+        Review must have approved."""
+        found = self.groups[group]
+        internal = found["isInternalGroup"]
+        builds = self.builds if internal and found["hasAccessToAllBuilds"] else found["builds"]
+        kind, states = (("internal", ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING")) if internal
+                        else ("external", ("BETA_APPROVED", "IN_BETA_TESTING")))
+        return any(self.builds[build][kind] in states and not self.builds[build]["expired"] for build in builds)
 
     # Resources
 
@@ -410,13 +421,20 @@ def add_testers_to_group(fake, params, body, group):
 @route("testers", "POST", r"/v1/betaTesters")
 def create_tester(fake, params, body):
     groups = [item["id"] for item in body["data"]["relationships"]["betaGroups"]["data"]]
-    tester = fake.add_tester(body["data"]["attributes"]["email"], "INVITED", groups)
+    state = "INVITED" if any(map(fake.installable, groups)) else "NOT_INVITED"
+    tester = fake.add_tester(body["data"]["attributes"]["email"], state, groups)
     return {"data": fake.tester_resource(tester)}
 
 
 @route("testers", "POST", r"/v1/betaTesterInvitations")
 def invite_tester(fake, params, body):
-    fake.testers[body["data"]["relationships"]["betaTester"]["data"]["id"]]["state"] = "INVITED"
+    tester = body["data"]["relationships"]["betaTester"]["data"]["id"]
+    # Two other clients of the API saw Apple answer so, for a group without a build and for one whose build review
+    # hadn't approved; no refusal has been seen here.
+    if not any(tester in group["testers"] and fake.installable(name) for name, group in fake.groups.items()):
+        raise Refusal(409, "The tester cannot be invited because the groups they belong to have no installable builds.",
+                      "STATE_ERROR.TESTER_INVITE.NO_INSTALLABLE_BUILDS")
+    fake.testers[tester]["state"] = "INVITED"
     return {"data": resource("betaTesterInvitations", fake.next_id("invitation"), {})}
 
 
