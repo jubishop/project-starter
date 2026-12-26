@@ -3,6 +3,101 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.46.0 — 2026-12-26
+
+### Synced
+
+In the `vps-service` bundle, a dropped connection no longer fails a good
+deployment
+([issue #253](https://github.com/jubishop/project-starter/issues/253)). When a
+request of `bin/deploy-ci`'s public health checks gets no answer, such as after a
+reset or a timeout, it tries again, up to five times in one deployment with five
+seconds between, and prints each retry. Any answer still decides at once, an HTTP
+error included, and a failure now ends with curl's error.
+
+In the `ios-app` bundle, Sentry triage improves, and AppTelemetry's README states
+a rule in place of a list:
+
+- **Shared hang issues.** The issue digest says when a hang from sentry-cocoa's
+  own tracker has no frame in the app but its entry point. Sentry groups by the
+  app's frames, so unrelated hangs join that issue, and archiving it hid some. The
+  skills now never archive one: when no commit fixes it, they close it with
+  `--release` and the release in the App Store
+  ([issue #263](https://github.com/jubishop/project-starter/issues/263)).
+- **Server fixes.** The skills and `close_sentry_issue.py`'s help give `--commit`
+  only for a fix in the app, and `--resolve` for an app's issue that a service's
+  deployed fix ends, so the failure can't stay hidden on older builds
+  ([issue #262](https://github.com/jubishop/project-starter/issues/262)).
+- **Apple's own devices.** The digest says when an event's device runs a
+  development kernel, as App Review's do, since its failure affects no customer
+  ([issue #261](https://github.com/jubishop/project-starter/issues/261)).
+- **Screen breadcrumbs.** The digest and the feedback summary leave out what the
+  SDK records of each screen's window, which had cut off the screen's title
+  ([issue #260](https://github.com/jubishop/project-starter/issues/260)).
+- **Feedback.** `fetch_feedback_bundle.py` prints the tags the app set and the
+  event's user and trace IDs, as the digest does, in place of `User ID: present`.
+  They stay out of GitHub
+  ([issue #259](https://github.com/jubishop/project-starter/issues/259)).
+- **MetricKit stacks.** `summarize_metrickit_diagnostic.py` lists the binaries
+  with samples of their own, and always the app's, and counts the rest in one line
+  ([issue #264](https://github.com/jubishop/project-starter/issues/264)).
+- **Skill descriptions.** Both skills' entries in every session's list are
+  shorter, and keep every trigger that an agent has to recognize for itself
+  ([issue #258](https://github.com/jubishop/project-starter/issues/258)).
+- **Shared rules.** Both skills name the home `track-sentry-findings` skill by its
+  path, since that skill is no longer in every session's list
+  ([issue #255](https://github.com/jubishop/project-starter/issues/255)).
+- **Crash text.** AppTelemetry's README says that an app that drops crash text
+  strips screen titles and button labels itself, without naming the apps
+  ([issue #257](https://github.com/jubishop/project-starter/issues/257)).
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+For two adopters, in text that this release makes stale:
+
+- **Screenr:**
+  - In `docs/sentry-triage.md`, replace the Closeout section's list, which would
+    override the skill's and still archives a shared hang issue, with a link to
+    the closeout decision.
+  - In `docs/sentry-feedback-triage.md`, say that the feedback summary gives the
+    user and trace IDs, in place of their paths in the event's JSON.
+- **PodHaven,** in `docs/sentry-triage.md`: under Apple-internal devices, say that
+  the digest names a development kernel, in place of the JSON's field, and drop
+  the paragraph on hangs whose only in-app frames are the entry point, which the
+  skill now covers.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path, Groceries and Honeydo
+included: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file. `bin/deploy-ci` runs in
+GitHub Actions, outside the deploy kit, so no host needs `bin/install-deploy-kit`.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4
+and Git 2.56.1. On 4.45.1's code, the new tests of the retry, the digest's lines,
+the breadcrumbs, the feedback summary, and the MetricKit summary failed.
+
+With curl itself and a local server that resets connections, a public check went
+on after one reset, failed once its retries ran out, and failed at once on a 503.
+
+On real events in Sentry, the digest flagged as shared both of Screenr's hangs
+and the three of PodHaven's that an archive had hidden, and named the development
+kernel of the four events that have one. The digests of two of PodHaven's events
+came to 17% fewer tokens, with two screen titles that had been cut off, and the
+summary of Screenr's MetricKit hang to 20% fewer.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status` lists,
+but for a Groceries Swift test helper and Screenr's release packaging, which name
+only files that this release leaves alone. No test runs the files listed in
+Honeydo or Pantry Dates.
+
 ## 4.45.1 — 2026-12-26
 
 ### Synced
