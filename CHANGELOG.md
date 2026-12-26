@@ -3,6 +3,59 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.44.0 — 2026-12-26
+
+### Synced
+
+The `app-sync` bundle carries two commands that Groceries wrote for its server,
+so that no app needs a copy
+([issue #252](https://github.com/jubishop/project-starter/issues/252)):
+
+- `bin/build-server` builds an app's server as a static Linux binary, with the
+  Static Linux SDK that matches the Swift toolchain, which it installs when
+  missing. The binary and its `REVISION` go to `.build/server/`.
+- `bin/smoke-server` starts that binary, or another it is given, on a temporary
+  database and checks that it syncs: the key and member checks, a photo, a push,
+  pulls that are unchanged and held, a stop during a held pull, and new feed IDs.
+  It works through requests alone, so it also checks an app whose people read
+  different feeds. A failure prints the server's log.
+
+Both read four new settings, `name`, `serverPackage`, `serverProduct`, and
+`smokeTest`, which the bundle's
+[page](bundles/app-sync/files/docs/app-sync/README.md#the-static-binary)
+explains, with the CI steps that run them.
+
+An adopter that doesn't enable `app-sync` receives only the new version.
+
+### Manual follow-up
+
+Only for an adopter that enables `app-sync`; every other takes the
+[sync-only](docs/releases.md#sync-only-releases) path. None enabled it when this
+was written. Both commands are
+[checked files](docs/releases.md#checked-files-in-bundles), so take those steps:
+
+- Delete the app's own files at the two paths first, or the sync stops with a
+  conflict. Only Groceries has any, and
+  [jubishop/groceries#157](https://github.com/jubishop/groceries/issues/157)
+  gives its steps and settings.
+- Add the settings, and run both commands in CI.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, with `app-sync`'s Swift package tests on the Mac and in the iOS 27.3
+Simulator with Xcode 27.3. `bin/check-linux` passed the suites on Ubuntu 26.04.1
+with Python 3.14.4 and Git 2.56.1. The smoke test caught each fault given to a
+stand-in server.
+
+In the `swift:latest` container, with Swift 6.4.4, the new commands built and
+passed the static servers of two sample apps, one whose people read one feed and
+one where each reads their own, and the server of a disposable clone of
+Groceries that had moved onto the bundle, without its own copies. An Arm Mac ran
+the x86-64 binaries under emulation. `bin/smoke-server` also passed a native
+build on the Mac. No adopter's CI has run the commands yet.
+
 ## 4.43.0 — 2026-12-26
 
 ### Synced
