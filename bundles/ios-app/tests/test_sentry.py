@@ -886,6 +886,28 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                        {"kernel_version": None}):
             self.assertIn("    Device: Low Power Mode off\n", shown(**system))
 
+    def test_the_digest_says_when_unrelated_hangs_can_share_a_hangs_issue(self):
+        entry = [frame("main", "App", True), frame("SampleApp.$main", "App", True),
+                 frame("UIApplicationMain", "UIKitCore")]
+        wait = frame("mach_msg", "libsystem_kernel.dylib")
+        # The tracker's own thread, whose frames Sentry marks as the app's, since the SDK is linked into it.
+        tracker = {"id": 7, "stacktrace": {"frames": [frame("SentryANRTrackerV2.detectANRs", "App", True)]}}
+
+        def shown(mechanism, *own):
+            return self.digest(event("e1", [
+                ("exception", [{"type": "App Hang", "mechanism": {"type": mechanism},
+                                "stacktrace": {"frames": [*entry, *own, wait]}}]),
+                ("threads", [tracker])]))
+
+        line = ("    Shared issue: the stack's only frames in the app are its entry point, by which Sentry groups "
+                "unrelated hangs too, so never archive it\n")
+        self.assertIn("(mechanism AppHang)\n" + line, shown("AppHang"))
+        self.assertNotIn("Shared issue", shown("AppHang", frame("Library.scan()", "App", True)))
+        # Its own work that only a name like the entry point's gives away.
+        self.assertNotIn("Shared issue", shown("AppHang", frame("Importer.main", "App", True)))
+        # Sentry groups MetricKit's by their system frames.
+        self.assertNotIn("Shared issue", shown("mx_hang_diagnostic"))
+
     def test_metrickits_report_dated_before_sentry_started_says_only_that_and_shows_both_ends_of_its_breadcrumbs(self):
         def shown(mechanism, version, start="2026-12-14T00:00:06Z", last=40):
             """Return the digest of an event at 00:00:00, whose breadcrumbs start with Sentry, by default 6 s later."""

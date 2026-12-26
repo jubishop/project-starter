@@ -23,6 +23,8 @@ DERIVED_TAG = re.compile(r"app\.device|device(?:\..+)?|dist|environment|handled|
 METRICKIT = re.compile(r"mx_|MX")  # The mechanisms of what MetricKit reports, such as mx_hang_diagnostic.
 METRICKIT_CRASH = "MXCrashDiagnostic"
 APP_HANG = "AppHang"  # The mechanism of the hangs that the SDK's own tracker reports.
+# The app's entry point: main, and the function of the Swift type marked @main, such as SampleApp.$main.
+ENTRY_POINT = re.compile(r"main|(?:.*\.)?\$main(?:\(\))?")
 OWN_LAUNCH_SDK = (9, 31)  # The first sentry-cocoa whose MetricKit reports carry only the failed launch's own evidence.
 SDK_VERSION = re.compile(r"(\d{1,4})\.(\d{1,4})\.", re.ASCII)
 # A function of the Sentry SDK, such as -[SentryClientInternal captureEvent:] or closure #1 in SentrySDK.capture.
@@ -155,6 +157,17 @@ def dated_before_sentry(event):
 
 def from_hang_tracker(event):
     return any(found.get("type") == APP_HANG for found in mechanisms(event))
+
+
+def shares_issue(event):
+    """Whether the hang tracker's event has no frame in the app but its entry point, by which Sentry then groups every
+    such hang of its type, whatever caused each.
+
+    Only the exception's stack, the main thread's, counts: the SDK's own frames, on other threads, are the app's too.
+    """
+    own = [str(frame.get("function")) for exception in entries(event, "exception") for frame in frames(exception)
+           if frame.get("inApp")]
+    return from_hang_tracker(event) and bool(own) and all(map(ENTRY_POINT.fullmatch, own))
 
 
 def sent_by_app(event):
@@ -385,4 +398,7 @@ def digest(event, saved):
     lines += ["Exception: " + described(exception) for exception in exceptions[-EXCEPTIONS:]]
     if len(exceptions) > EXCEPTIONS:
         lines.append(f"Exceptions: {len(exceptions) - EXCEPTIONS} more")
+    if shares_issue(event):
+        lines.append("Shared issue: the stack's only frames in the app are its entry point, by which Sentry groups "
+                     "unrelated hangs too, so never archive it")
     return lines + stacks(event, saved) + app_contexts(event) + breadcrumbs(event)

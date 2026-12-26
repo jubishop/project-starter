@@ -1573,6 +1573,16 @@ gives the setup; these choices shaped it:
   `GroupResolution.has_resolution` at `d32c7ba`, read 2026-12-25). `--commit`
   with the earlier fix was rejected, since it holds back every later event while
   no release lists the commit.
+- A hang whose only frames in the app are its entry point is never archived
+  ([issue #263](https://github.com/jubishop/project-starter/issues/263)). Sentry
+  groups by the app's frames, so such hangs of one type share an issue whatever
+  caused each, and the archive of one from a device inside Apple hid three from a
+  tester's phone. The digest says so rather than the script refusing, since
+  closing reads no event, and only for `AppHang`: a MetricKit hang with the same
+  two frames was grouped by its system frames. It reads only the main thread's
+  stack, since Sentry marks the SDK's own frames on other threads as the app's.
+  `--release` with the App Store's release reopens the issue for a customer's
+  next hang, which `--next` would hide.
 - Each difference took the better side. From PodHaven: leaving out
   `diagnostic-run` probe events, restoring a resolution that only probes
   regressed, the closeout's commit, release, and next-release modes, and

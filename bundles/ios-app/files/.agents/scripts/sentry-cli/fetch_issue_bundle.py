@@ -38,6 +38,10 @@ event. For what MetricKit reported, it gives a summarize_metrickit_diagnostic.py
 cuts those stacks short and marks frames without a name as the app's; when the event attaches no raw diagnostic, read
 the stack in its JSON.
 
+When the hang tracker's stack has no frame in the app but its entry point, such as main, a line says that the issue is
+shared: Sentry groups by the app's frames, so unrelated hangs join the same issue, and archiving it would hide them.
+MetricKit's hangs get no such line, since Sentry groups those by their system frames.
+
 Each context the app added has a line of its string, number, and boolean values, and of a nested value only the key.
 
 The breadcrumbs are the last 15, after up to 5 earlier requests that failed. "No requests recorded" means that none is

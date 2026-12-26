@@ -17,7 +17,8 @@ exactly one mode; it fails unless Sentry recorded the closure the mode makes:
   --next             The work on the app's error closes with no fix at all: resolve the issue in the next release, so no
                      event from the newest release Sentry knows regresses it.
   --archive          The error is accepted as expected behavior: archive the issue until it escalates, so the daily
-                     intake ignores it.
+                     intake ignores it. Never for a hang that fetch_issue_bundle.py calls a shared issue, since that
+                     hides the unrelated hangs that join it: give --release the release now in the App Store.
   --resolve          Resolve the issue plainly, so its next event regresses it: a service's error, once any fix is
                      deployed; the app's error that a service's fix ends, once that is deployed; or a feedback item
                      whose work is done, which gets no later events.
