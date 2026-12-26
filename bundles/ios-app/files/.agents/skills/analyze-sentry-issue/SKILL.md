@@ -192,11 +192,13 @@ This issue tracks [Sentry issue `<shortId>`](<permalink>) (numeric issue ID `<nu
   with `.agents/scripts/sentry-cli/close_sentry_issue.py <numeric-id>` and the
   mode that fits, which fails unless Sentry recorded the closure:
   - <only in the app's project, the first of `sentryProjects`>
-    `--commit <merge-commit-sha>` when a merged commit fixes it.
+    `--commit <merge-commit-sha>` when a merged commit fixes it in the app.
+  - <only in the app's project> `--resolve` once a fix in a service, which no
+    app build contains, is deployed and ends it.
   - <only in the app's project> `--release <release>` for a stale-build
     recurrence, with the first release that contains the earlier fix.
   - <only in the app's project> `--next` when it closes with no fix at all.
-  - <in a service's project, instead of those three> `--resolve` once any fix
+  - <in a service's project, instead of those four> `--resolve` once any fix
     is deployed, so its next failure reopens it.
   - `--archive` when the error is accepted as expected behavior.
 <the shared closeout handoff>

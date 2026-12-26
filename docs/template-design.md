@@ -1558,6 +1558,12 @@ gives the setup; these choices shaped it:
   and `has_pending_commit_resolution`, read 2026-12-22). `--next` leaves an
   issue already resolved in a release alone, since a rerun would move that
   release forward and hide a failure from the ones between.
+- An issue in the app's project that a service's fix ends closes plainly too
+  ([issue #262](https://github.com/jubishop/project-starter/issues/262)). No app
+  build contains that commit, but the app's next release lists every commit since
+  the last, so `--commit` would keep the failure hidden on the older builds that
+  most people still run. The script can't tell where a commit's fix ships, so the
+  skills and its help say it.
 - A stale-build recurrence closes with `--release`, in the first release that
   contains the earlier fix, and `--next` is only for a closeout with no fix
   ([issue #246](https://github.com/jubishop/project-starter/issues/246)). After
