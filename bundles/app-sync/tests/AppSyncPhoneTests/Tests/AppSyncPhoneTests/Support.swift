@@ -113,6 +113,15 @@ extension PhoneStore {
 
   func syncState() throws -> SyncState? { try read(SyncState.fetch) }
 
+  // Everything the phone holds but whose it is: its records, how far sync has come, what waits to be
+  // sent, and its photos.
+  func contents() throws -> [[Row]] {
+    let tables = ["item", "store", "purchase", "drag", "outbox", "photo"]
+    let queries =
+      tables.map { "SELECT * FROM \($0)" } + ["SELECT cursor, reconciling FROM syncState"]
+    return try read { db in try queries.map { try Row.fetchAll(db, sql: $0) } }
+  }
+
   func progress() throws -> SyncProgress? { try read(SyncProgress.fetch) }
 
   func outbox() throws -> Outbox.Summary { try read(Outbox.summary) }

@@ -9,22 +9,36 @@ public struct SamplePhone: Sendable {
   public let store: PhoneStore
   public let directory: URL
 
-  // Opens the app's database, as at a launch, making it if the directory has none.
+  // Opens the app's database, as at a launch, making it if the directory has none. Each is on a
+  // device of its own unless `device` says otherwise.
   public init(
     _ definition: SyncDefinition,
     in directory: URL,
+    device: UUID? = UUID(),
     time: TimeSource,
     configuration: Configuration = Configuration()
   ) throws {
     self.directory = directory
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let writer = try DatabasePool(
-      path: directory.appending(path: "\(definition.identifier).sqlite")
-        .path(percentEncoded: false),
+      path: Self.path(of: definition, in: directory),
       configuration: configuration
     )
     try Self.migrator(of: definition).migrate(writer)
-    store = try PhoneStore(definition, writer: writer, time: time)
+    store = try PhoneStore(definition, writer: writer, device: device, time: time)
+  }
+
+  // Copies the app's database into another directory, as setting up a phone from this one's backup
+  // does.
+  public func copyDatabase(to directory: URL) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let copy = try DatabaseQueue(path: Self.path(of: store.definition, in: directory))
+    try store.writer.backup(to: copy)
+    try copy.close()
+  }
+
+  private static func path(of definition: SyncDefinition, in directory: URL) -> String {
+    directory.appending(path: "\(definition.identifier).sqlite").path(percentEncoded: false)
   }
 
   // The tables that each app's own migrations make.
@@ -32,6 +46,7 @@ public struct SamplePhone: Sendable {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("sync") { db in
       try SyncTables.create(in: db)
+      try SyncTables.addDevice(in: db)
       if definition.name == market.name {
         try SyncTables.createRecords(
           of: "item",

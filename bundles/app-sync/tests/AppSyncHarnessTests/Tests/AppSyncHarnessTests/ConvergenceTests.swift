@@ -37,6 +37,33 @@ struct ConvergenceTests {
     }
   }
 
+  // With one phone ID, the clocks of each pair of writes would be the same, and neither phone would
+  // take the other's value.
+  @Test(arguments: [false, true])
+  func aPhoneSetUpFromAnothersBackupSettlesWithIt(copyPushesFirst: Bool) async throws {
+    try await withPhones(market) { server, ann, _ in
+      let copy = try TestPhone(market, of: nil, from: ann)
+      #expect(try copy.store.member() == Person.ann)
+      try await server.session([ann, copy]) {
+        for phone in [ann, copy] { phone.link.goOffline() }
+        for (phone, name) in [(ann, "Milk"), (copy, "MILK")] {
+          try phone.store.edit { edit in
+            edit.write(.item, milk, [.name: .string(name)], clock: edit.zero)
+            edit.write(.item, milk, [.note: .string("\(name), 2%")])
+          }
+        }
+        for phone in [ann, copy] { phone.link.reconnect() }
+        let differences =
+          copyPushesFirst ? try await server.settle(copy, ann) : try await server.settle(ann, copy)
+        #expect(differences == [])
+        for field in [FieldName.name, .note] {
+          #expect(try ann.text(field, of: .item, milk) == copy.text(field, of: .item, milk))
+        }
+      }
+      try copy.remove()
+    }
+  }
+
   @Test func aPushRepeatedAfterALostResponseChangesNothing() async throws {
     try await withPhones(market) { server, ann, ben in
       try await server.session([ann, ben]) {

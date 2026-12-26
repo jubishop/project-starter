@@ -39,6 +39,87 @@ struct PhoneStoreTests {
     }
   }
 
+  // iPhone backups and phone-to-phone transfers copy the database, ID and all, and two phones that
+  // shared one could make the same clock.
+  @Test func aCopyOnAnotherPhoneGetsAnIDOfItsOwn() throws {
+    try withTemporaryDirectory { directory in
+      let (here, there) = (directory.appending(path: "phone"), directory.appending(path: "copy"))
+      let (device, other) = (UUID(), UUID())
+      let time = FakeTime()
+      let phone = try SamplePhone(market, in: here, device: device, time: time.source)
+      try phone.store.choose(Person.ann)
+      try phone.store.setPhoto(Photo(), of: try phone.store.added("Milk"))
+      try phone.store.writer.write { db in
+        try SyncProgress(cursor: "feed:5", reconciling: true).save(db)
+      }
+      let before = try #require(try phone.store.syncState())
+      let held = try phone.store.contents()
+      try phone.copyDatabase(to: there)
+
+      let copy = try SamplePhone(market, in: there, device: other, time: time.source).store
+      let state = try #require(try copy.syncState())
+      #expect(state.phoneID != before.phoneID)
+      #expect(state.member == Person.ann)
+      #expect(state.latest == before.latest)
+      #expect(try copy.contents() == held)
+      #expect(try copy.edit { edit in edit.phone } == state.phoneID)
+
+      // Each phone keeps its ID from then on.
+      let copyAgain = try SamplePhone(market, in: there, device: other, time: time.source).store
+      #expect(try copyAgain.syncState()?.phoneID == state.phoneID)
+      let phoneAgain = try SamplePhone(market, in: here, device: device, time: time.source).store
+      #expect(try phoneAgain.syncState() == before)
+    }
+  }
+
+  // A phone already in use may share its ID with a copy from before the release that tells them
+  // apart, and nothing recorded whose it is.
+  @Test func aPhoneInUseGetsANewIDOnce() throws {
+    let writer = try DatabaseQueue()
+    let old = UUID()
+    try writer.write { db in
+      try SyncTables.create(in: db)
+      try SyncTables.createRecords(
+        of: "task",
+        [
+          "title": .text, "list": .text, "private": .integer, "due": .dateOrTime, "photo": .text,
+          "deleted": .integer,
+        ],
+        in: db
+      )
+      try db.execute(
+        sql: "INSERT INTO syncState VALUES (1, ?, ?, 9, 2, 'feed:5', 0)",
+        arguments: [old.uuidString, Person.ben.uuidString]
+      )
+      try SyncTables.addDevice(in: db)
+    }
+    let device = UUID()
+    let state = try #require(try PhoneStore(chores, writer: writer, device: device).syncState())
+    #expect(state.phoneID != old)
+    #expect(state.member == Person.ben)
+    #expect(state.latest == LatestClock(time: 9, counter: 2))
+    let again = try PhoneStore(chores, writer: writer, device: device)
+    #expect(try again.syncState() == state)
+    #expect(try again.progress() == SyncProgress(cursor: "feed:5"))
+  }
+
+  // iOS has no identifier to give until the phone is first unlocked after a restart.
+  @Test func aPhoneThatCannotTellItsDeviceGetsANewID() throws {
+    try withTemporaryDirectory { directory in
+      let time = FakeTime()
+      func open(on device: UUID?) throws -> PhoneStore {
+        try SamplePhone(market, in: directory, device: device, time: time.source).store
+      }
+      let device = UUID()
+      try open(on: device).choose(Person.ann)
+      var ids: Set<UUID> = []
+      for device in [device, nil, nil, device, device] {
+        ids.insert(try #require(try open(on: device).syncState()).phoneID)
+      }
+      #expect(ids.count == 4)
+    }
+  }
+
   @Test func oneEditStampsItsWritesWithOneClock() throws {
     try withStore { store, time in
       let (eggs, shop) = (RecordID.item(name: "Eggs"), UUID())
@@ -113,7 +194,7 @@ struct PhoneStoreTests {
       let writer = try DatabaseQueue()
       func mismatch() -> SyncTablesMismatch? {
         do {
-          _ = try PhoneStore(chores, writer: writer)
+          _ = try PhoneStore(chores, writer: writer, device: UUID())
           return nil
         } catch {
           return error as? SyncTablesMismatch
@@ -121,6 +202,8 @@ struct PhoneStoreTests {
       }
       #expect(mismatch() == SyncTablesMismatch(table: "syncState", column: "phoneID"))
       try writer.write { db in try SyncTables.create(in: db) }
+      #expect(mismatch() == SyncTablesMismatch(table: "syncState", column: "deviceID"))
+      try writer.write { db in try SyncTables.addDevice(in: db) }
       #expect(mismatch() == SyncTablesMismatch(table: "task", column: "id"))
       try writer.write { db in
         try SyncTables.createRecords(
@@ -160,7 +243,7 @@ struct PhoneStoreTests {
       #expect(
         columns == [
           "id INTEGER, phoneID TEXT, memberID TEXT, latestTime INTEGER, latestCounter INTEGER, "
-            + "cursor TEXT, reconciling INTEGER",
+            + "cursor TEXT, reconciling INTEGER, deviceID TEXT",
           "seq INTEGER, edit INTEGER, record TEXT, photo TEXT",
           "address TEXT, jpeg BLOB, uploaded INTEGER",
           "id TEXT, title TEXT, titleClock TEXT, list TEXT, listClock TEXT, private INTEGER, "

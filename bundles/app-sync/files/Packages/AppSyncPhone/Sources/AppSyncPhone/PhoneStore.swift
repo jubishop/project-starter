@@ -19,18 +19,29 @@ public struct PhoneStore: Sendable {
   public let definition: SyncDefinition
   public let writer: any DatabaseWriter
   public let time: TimeSource
+  private let device: UUID?
 
   // Opens on a database that the app's migrations have brought up to date, and throws a
-  // SyncTablesMismatch when they left out something the definition needs.
+  // SyncTablesMismatch when they left out something the definition needs. `device` is what
+  // `UIDevice.current.identifierForVendor` gives, which no other device has. iPhone backups and
+  // phone-to-phone transfers copy the database, so when the phone's ID wasn't made on this device,
+  // or nothing tells, the phone gets a new one and keeps everything else. That is always safe, since
+  // clocks already made keep the ID they have.
   public init(
     _ definition: SyncDefinition,
     writer: any DatabaseWriter,
+    device: UUID?,
     time: TimeSource = .system
   ) throws {
     self.definition = definition
     self.writer = writer
+    self.device = device
     self.time = time
-    try writer.read { db in try SyncTables.check(definition, in: db) }
+    let isOwn = try writer.read { db in
+      try SyncTables.check(definition, in: db)
+      return try SyncState.fetch(db)?.isMade(on: device) ?? true
+    }
+    if !isOwn { try writer.write { db in try SyncState.renewPhoneID(on: device, in: db) } }
   }
 
   // Observes a value the app reads from the database, sending it at once and again whenever it
@@ -63,8 +74,8 @@ public struct PhoneStore: Sendable {
   }
 
   // Sets who uses this phone, whom its edits from then on credit. The first choice gives the phone
-  // its ID, which it keeps. A change to someone who reads the same feed keeps everything. One to
-  // someone who reads another throws `unsynced`, since `SyncEngine.change` has to sync first.
+  // its ID. A change to someone who reads the same feed keeps everything. One to someone who reads
+  // another throws `unsynced`, since `SyncEngine.change` has to sync first.
   public func choose(_ member: UUID) throws {
     try writer.write { db in try choose(member, in: db) }
   }
@@ -75,7 +86,8 @@ public struct PhoneStore: Sendable {
   func choose(_ member: UUID, synced: UUID? = nil, in db: Database) throws {
     guard definition.members.contains(member) else { throw Failure.unknownMember }
     var state =
-      try SyncState.fetch(db) ?? SyncState(phoneID: UUID(), member: nil, latest: LatestClock())
+      try SyncState.fetch(db)
+      ?? SyncState(phoneID: UUID(), device: device, member: nil, latest: LatestClock())
     if let current = state.member,
       definition.feeds.name(for: current) != definition.feeds.name(for: member)
     {

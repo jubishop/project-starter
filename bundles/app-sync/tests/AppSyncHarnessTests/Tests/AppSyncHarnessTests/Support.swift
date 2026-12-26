@@ -29,15 +29,20 @@ struct TestPhone: HarnessPhone {
   let client: ClientHeader
   let time = PhoneTime()
   let reporter = RecordingReporter()
-  private let directory: URL
+  private let phone: SamplePhone
 
+  // A new phone, or one set up from the backup of `original`.
   init(
     _ definition: SyncDefinition,
     of member: UUID?,
+    from original: TestPhone? = nil,
     now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
   ) throws {
-    directory = URL.temporaryDirectory.appending(path: "AppSyncHarnessTests-\(UUID().uuidString)")
-    store = try SamplePhone(definition, in: directory, time: time.source).store
+    let directory = URL.temporaryDirectory
+      .appending(path: "AppSyncHarnessTests-\(UUID().uuidString)")
+    try original?.phone.copyDatabase(to: directory)
+    phone = try SamplePhone(definition, in: directory, time: time.source)
+    store = phone.store
     if let member { try store.choose(member) }
     client = try #require(ClientHeader(version: "1.0", build: 7))
     engine = SyncEngine(
@@ -49,7 +54,7 @@ struct TestPhone: HarnessPhone {
     )
   }
 
-  func remove() throws { try FileManager.default.removeItem(at: directory) }
+  func remove() throws { try FileManager.default.removeItem(at: phone.directory) }
 
   // Writes fields of one record in one edit.
   func write(_ type: RecordType, _ id: UUID, _ values: [FieldName: FieldValue]) throws {

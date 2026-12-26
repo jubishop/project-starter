@@ -74,11 +74,25 @@ need gets a new helper, whose [manual follow-up](../../docs/releases.md) says to
 call it in a new migration. `MigrationTests` and `PhoneStoreTests` compare the
 tables with what the first release made.
 
-**A phone's ID** is made in one place, `PhoneStore.choose`, and read again in
-each transaction, never kept. So a fix for a phone set up from another's backup,
-which shares its ID
-([jubishop/groceries#156](https://github.com/jubishop/groceries/issues/156)),
-can replace it as `PhoneStore` opens.
+**A phone's ID** is read again in each transaction, never kept, so `PhoneStore`
+can replace it as it opens a database copied from another phone. The agent
+decided how on 2026-12-26, in
+[issue #254](https://github.com/jubishop/project-starter/issues/254):
+
+- **It compares `identifierForVendor`** with the one stored beside the ID.
+  [Apple](https://developer.apple.com/documentation/uikit/uidevice/identifierforvendor)
+  gives every device a different one, and the ID and its device change in one
+  transaction. A second copy of the ID in the Keychain, under a class that never
+  leaves the device, would need no column, but could fall out of step with the
+  database.
+- **The app passes it in,** and has to, since only the main actor can read it and
+  a default would let an app leave it out unnoticed.
+- **When nothing tells, the phone gets a new ID,** phones already in use included.
+  Keeping theirs would leave any two that share one sharing it for good.
+- **A phone restored from its own backup may keep its ID,** since iOS can give it
+  the same identifier back. Its edits still take new clocks. Only a guess with
+  the zero clock could clash, if the phone made one after that backup, sent it,
+  and makes another for the same field before it next syncs.
 
 ## Files
 

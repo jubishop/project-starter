@@ -237,6 +237,7 @@ migrations:
 ```swift
 migrator.registerMigration("sync") { db in
   try SyncTables.create(in: db)
+  try SyncTables.addDevice(in: db)
   try SyncTables.createRecords(
     of: "task",
     ["title": .text, "list": .text, "private": .integer, "due": .dateOrTime,
@@ -251,9 +252,19 @@ then calls `reconcile`, since the phone skipped them in what it already pulled.
 Each names its fields rather than reading the definition, because a shipped
 migration must never change while the definition does. `PhoneStore` checks the
 tables against the definition as it opens, and throws a `SyncTablesMismatch`
-naming the table and column that a migration forgot. If a bundle release ever
-needs another table or column, it brings a helper for it, and its follow-up says
-to call it in a new migration.
+naming the table and column that a migration forgot. When a bundle release needs
+another table or column, it brings a helper for it, and its follow-up says to
+call it in a new migration.
+
+**`addDevice`** is such a helper, since Project Starter 4.45.0, for
+[phones set up from a backup](#a-phone-set-up-from-anothers-backup):
+
+- **An app that has shipped no database yet,** such as Honeydo when this came,
+  calls it right after `create`, as above. A Simulator that already ran the
+  migration without it needs the app deleted, since it won't run it again.
+- **An app whose phones already have a database,** such as Groceries, leaves its
+  shipped migrations as they are and calls it in a new one after them, which does
+  nothing else. It needs no `reconcile`.
 
 The app can add indexes to these tables and join them with its own. Each field
 has a column of its name and a `<field>Clock` column, whose null means the field
@@ -262,7 +273,11 @@ was never written.
 ### Reading, editing, and syncing
 
 ```swift
-let store = try PhoneStore(sync, writer: databasePool)
+let store = try PhoneStore(
+  sync,
+  writer: databasePool,
+  device: UIDevice.current.identifierForVendor
+)
 let engine = SyncEngine(
   store: store,
   server: SyncServer(sync, url: serverURL, appKey: appKey, client: client),
@@ -322,6 +337,24 @@ and leaves nothing to send: no edit, no photo, and none of the copy that a phone
 pushes after a restore. `SyncModel` goes on sending, so the person can try again.
 The app's own step runs after that sync, and throwing there stops the change.
 
+### A phone set up from another's backup
+
+iPhone backups and phone-to-phone transfers copy the app's database, and with it
+the phone's ID. Two phones with one ID can make the same clock for different
+values, and then never agree. So `PhoneStore` records the `device` that made an
+ID. When it opens on another, it gives the phone a new ID and keeps everything
+else: the member, the records, how far sync has come, and the unsent edits.
+
+It does the same when it can't tell, which is safe, since clocks already made
+keep the ID they have. That happens at the first launch with `addDevice` on each
+phone already in use, and whenever iOS has no `identifierForVendor` to give. It
+pushes and pulls nothing again, and the person sees no difference.
+
+- **Pass `identifierForVendor` as iOS gives it,** read on the main actor. It stays
+  in the database, and nothing sends it.
+- **Never keep a phone's ID** outside the clocks that carry it. Read `edit.phone`
+  each time.
+
 ### Records kept apart
 
 An app with a type marked `isApart`, such as a log of what happens in it, keeps
@@ -332,6 +365,8 @@ what each cycle and photo came to.
 
 ### The app's own tests
 
+- **`PhoneStore`** takes a made-up `device`, the same one each time a test reopens a
+  phone, and another to open a copy of its database as a second phone.
 - **`store.receive`** merges records as if another phone's had arrived, and
   **`store.isReconciling()`** tells whether a migration has the phone reconcile.
 - **`SyncModel`** takes doubles for its waits, the network, and the time iOS
