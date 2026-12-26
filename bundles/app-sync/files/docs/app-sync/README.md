@@ -100,8 +100,9 @@ The rule sees a feed's name and one whole merged record, and nothing else. Then:
   photo is served only while the feed carries a record that names it.
 - The server asks no one whether a member may make an edit.
 
-**Changing the rule** needs `Migration.applyFeedRule()` at the end of the
-server's migrations, which adds the entries that differ. Never rename a feed.
+**Changing the rule** or adding a feed needs `Migration.applyFeedRule()` at the
+end of the server's migrations, which adds the entries that differ. Never rename
+a feed.
 An app that began with one feed can't add a rule without moving its stored feed
 itself, since the two keep it in different tables.
 
@@ -146,9 +147,9 @@ has room for the rest, each off by default:
   time by a clock that tests replace. `ServerService.daily` runs work at startup
   and then once a day, as the server's own sweep of unused photos does, which
   sleeps by the same clock.
-- **`keep`** takes records [kept apart](#records-kept-apart), and
-  **`retiredTypes`** names types that older builds still push, which the server
-  drops without a rejection.
+- **`keep`** takes records [kept apart](#records-kept-apart), or refuses one by
+  throwing a `RejectionReason`, and **`retiredTypes`** names types that older
+  builds still push, which the server drops without a rejection.
 
 Any code given a `Transaction` can read records with `record` and `records`, but
 only a push changes them. Code that reads rows of the app's own tables also

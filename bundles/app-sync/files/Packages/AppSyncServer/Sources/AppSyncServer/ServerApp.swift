@@ -23,7 +23,8 @@ public protocol ServerApp: Sendable {
   func recordChanged(_ change: RecordChange, in transaction: Transaction) async throws
 
   // Keeps a pushed record of a type kept apart from the feeds, in the push's transaction. A phone
-  // may push one again, which must add nothing.
+  // may push one again, which must add nothing. Throwing a `RejectionReason`, before it writes
+  // anything, refuses that record alone, and any other error rolls back the whole push.
   func keep(_ record: SyncRecord, from arrival: Arrival, in transaction: Transaction) async throws
 
   // Called in the transaction that gives every feed a new ID, as after restoring a backup, with the

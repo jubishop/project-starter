@@ -34,24 +34,29 @@ struct SyncRoutes<App: ServerApp>: Sendable {
       }
       var rejections: [Rejection] = []
       for wire in body.records where !app.retiredTypes.contains(wire.type) {
+        let record: SyncRecord
+        let current: SyncRecord?
         do {
-          let record = try SyncRecord(pushed: wire, in: app.definition)
-          let current = try await transaction.record(record.type, record.id)
+          record = try SyncRecord(pushed: wire, in: app.definition)
+          current = try await transaction.record(record.type, record.id)
           try record.validate(against: current)
           guard record.photos.allSatisfy(photos.contains) else {
             throw RejectionReason.photoMissing
           }
           if record.type.isApart {
             try await app.keep(record, from: arrival, in: transaction)
-          } else {
-            let merged = try await merge(record, from: arrival, current: current, transaction)
-            if !store.feeds.carries(merged, in: feed) {
-              try await transaction.remove(record.key, from: feed, pulledTo: cursor)
-            }
           }
-          accepted.append(record)
         } catch let reason as RejectionReason {
           rejections.append(try await rejection(of: wire, for: reason, in: feed, transaction))
+          continue
+        }
+        accepted.append(record)
+        if record.type.isApart { continue }
+        // Saved from here on, so whatever the app's hook throws, even a reason to reject, has to
+        // roll back the push.
+        let merged = try await merge(record, from: arrival, current: current, transaction)
+        if !store.feeds.carries(merged, in: feed) {
+          try await transaction.remove(record.key, from: feed, pulledTo: cursor)
         }
       }
       return rejections

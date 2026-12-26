@@ -44,10 +44,12 @@ struct AppPartsTests {
     }
   }
 
-  @Test func aMergeHookThatThrowsRollsBackThePush() async throws {
+  // Even an error that would reject the record before it was saved.
+  @Test(arguments: ["Refuse me", "Reject me"])
+  func aMergeHookThatThrowsRollsBackThePush(title: String) async throws {
     try await withChores { phone, server in
       let push = try await phone.push([
-        Self.task(phone.clock(1), "Rake"), Self.task(phone.clock(1), "Refuse me", UUID()),
+        Self.task(phone.clock(1), "Rake"), Self.task(phone.clock(1), title, UUID()),
       ])
       #expect(push.status == .internalServerError)
       #expect(try await phone.pull().decode(PullResponse.self).changes.isEmpty)

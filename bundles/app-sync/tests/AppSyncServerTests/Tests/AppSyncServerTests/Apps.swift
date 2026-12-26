@@ -70,6 +70,7 @@ struct ChoresServer: ServerApp {
   func recordChanged(_ change: RecordChange, in transaction: Transaction) async throws {
     let held = try await transaction.record(.task, change.after.id)
     guard held == change.after, change.after.string(.title) != "Refuse me" else { throw Refused() }
+    if change.after.string(.title) == "Reject me" { throw RejectionReason.invalidValue }
     try await transaction.execute(
       "INSERT INTO changes (task, before, after, pushed, client) VALUES (?, ?, ?, ?, ?)",
       [
