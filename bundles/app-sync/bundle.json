@@ -1,0 +1,17 @@
+{
+  "description": "Swift packages that keep an app's records in step between its phones and a small server of its own: the shared records and merge, the server and its change feeds, the phone's sync engine, and a harness that tests them together",
+  "production": [
+    "Packages/AppSync/*",
+    "Packages/AppSyncServer/*",
+    "Packages/AppSyncPhone/*"
+  ],
+  "checked": ["Packages/AppSyncHarness/*"],
+  "gitignore": [
+    ".build/",
+    ".swiftpm/",
+    "/Packages/AppSync/Package.resolved",
+    "/Packages/AppSyncServer/Package.resolved",
+    "/Packages/AppSyncPhone/Package.resolved",
+    "/Packages/AppSyncHarness/Package.resolved"
+  ]
+}

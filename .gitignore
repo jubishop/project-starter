@@ -4,6 +4,8 @@ __pycache__/
 *.py[cod]
 .build/
 .swiftpm/
+/bundles/app-sync/files/Packages/*/Package.resolved
+/bundles/app-sync/tests/*/Package.resolved
 /bundles/ios-app/files/Packages/AppTelemetry/Package.resolved
 /bundles/ios-app/tests/AppTelemetryTests/Package.resolved
 /bundles/ios-app/tests/CrashText/Package.resolved

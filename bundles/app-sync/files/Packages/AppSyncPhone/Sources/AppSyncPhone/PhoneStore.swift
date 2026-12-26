@@ -1,0 +1,168 @@
+import AppSync
+import Foundation
+import GRDB
+
+// The app's records on this phone: what the app reads from its database, and the person's edits to
+// it. Each edit is one user action, which stamps its writes with one clock and merges them into the
+// record tables with the shared merge in one transaction.
+public struct PhoneStore: Sendable {
+  public enum Failure: Error, Equatable {
+    // Nobody has chosen who uses this phone, so it has no member to credit edits to.
+    case noMember
+    // The ID isn't one of the app's members.
+    case unknownMember
+    // The phone can't change to a member who reads another feed while its edits wait to sync.
+    case editsWaiting
+  }
+
+  public let definition: SyncDefinition
+  public let writer: any DatabaseWriter
+  public let time: TimeSource
+
+  // Opens on a database that the app's migrations have brought up to date, and throws a
+  // SyncTablesMismatch when they left out something the definition needs.
+  public init(
+    _ definition: SyncDefinition,
+    writer: any DatabaseWriter,
+    time: TimeSource = .system
+  ) throws {
+    self.definition = definition
+    self.writer = writer
+    self.time = time
+    try writer.read { db in try SyncTables.check(definition, in: db) }
+  }
+
+  // Observes a value the app reads from the database, sending it at once and again whenever it
+  // changes, whether from an edit or from sync. GRDB tracks the tables `fetch` reads. The
+  // observation lasts until the cancellable it returns is released.
+  @MainActor
+  public func observe<Value: Equatable & Sendable>(
+    _ fetch: @escaping @Sendable (Database) throws -> Value,
+    onError: @escaping @MainActor (any Error) -> Void,
+    onChange: @escaping @MainActor (Value) -> Void
+  ) -> AnyDatabaseCancellable {
+    ValueObservation.tracking(fetch).removeDuplicates()
+      .start(in: writer, scheduling: .immediate, onError: onError, onChange: onChange)
+  }
+
+  public func read<Value>(_ fetch: (Database) throws -> Value) throws -> Value {
+    try writer.read(fetch)
+  }
+
+  // Who uses this phone, or nil before anyone chooses.
+  public func member() throws -> UUID? {
+    try read { db in try member(db) }
+  }
+
+  func member(_ db: Database) throws -> UUID? {
+    guard let member = try SyncState.fetch(db)?.member, definition.members.contains(member) else {
+      return nil
+    }
+    return member
+  }
+
+  // Sets who uses this phone, whom its edits from then on credit. The first choice gives the phone
+  // its ID, which it keeps. A change to someone who reads the same feed keeps everything. To
+  // someone who reads another, it deletes every record and photo, since they may not see them, and
+  // the next sync pulls their own from the beginning. That can't happen while edits wait, which
+  // would then go as theirs: `SyncModel.sendEverything` sends them first.
+  public func choose(_ member: UUID) throws {
+    guard definition.members.contains(member) else { throw Failure.unknownMember }
+    try writer.write { db in
+      var state =
+        try SyncState.fetch(db) ?? SyncState(phoneID: UUID(), member: nil, latest: LatestClock())
+      if let current = state.member,
+        definition.feeds.name(for: current) != definition.feeds.name(for: member)
+      {
+        guard try Outbox.newest(db) == 0 else { throw Failure.editsWaiting }
+        for type in definition.typesInFeeds { try RecordColumns.deleteAll(type, in: db) }
+        try HeldPhotos.deleteAll(in: db)
+        try SyncProgress().save(db)
+      }
+      state.member = member
+      try state.save(db)
+    }
+  }
+
+  // Runs one user action in one transaction: it stamps a new clock, lets `body` read the database
+  // and make the action's writes, merges them into the record tables, appends them to the outbox
+  // for sync to push, and raises `latest`. Every local edit goes through here, so each reaches the
+  // server. One no person made, such as a guess the app filled in, isn't counted among the edits
+  // that wait to sync, and hurries nothing.
+  @discardableResult
+  public func edit<Result>(
+    byPerson: Bool = true,
+    _ body: (inout RecordEdit) throws -> Result
+  ) throws -> Result {
+    let now = time.milliseconds
+    return try writer.write { db in
+      guard let member = try member(db), var state = try SyncState.fetch(db) else {
+        throw Failure.noMember
+      }
+      let clock = state.latest.next(now: now, phone: state.phoneID)
+      var edit = RecordEdit(db: db, clock: clock, member: member, now: now)
+      let result = try body(&edit)
+      let writes = edit.writes
+      for write in writes {
+        try RecordColumns.merge(write, in: db)
+        state.latest.observe(write)
+      }
+      if !writes.isEmpty { try state.save(db) }
+      try Outbox.append(writes, byPerson: byPerson, in: db)
+      return result
+    }
+  }
+}
+
+// One user action's writes, all stamped with its clock except those given another, such as
+// immutable fields and guesses, which take the zero clock.
+public struct RecordEdit {
+  // The edit's own transaction, for reads and for the app's own tables.
+  public let db: Database
+  public let clock: SyncClock
+  // Who made the edit.
+  public let member: UUID
+  // Milliseconds since the Unix epoch when the action began.
+  public let now: Int
+  private var order: [RecordKey] = []
+  private var records: [RecordKey: SyncRecord] = [:]
+
+  init(db: Database, clock: SyncClock, member: UUID, now: Int) {
+    self.db = db
+    self.clock = clock
+    self.member = member
+    self.now = now
+  }
+
+  // The phone the edit was made on.
+  public var phone: UUID { clock.phone }
+
+  public var zero: SyncClock { .zero(phone: phone) }
+
+  // The action's writes, one per record, in the order the action first wrote each record.
+  public var writes: [SyncRecord] { order.compactMap { records[$0] } }
+
+  // Writes fields of a record, whether or not the phone holds it, with the action's clock unless
+  // another is given. A later write of the same field in one action replaces the earlier one.
+  public mutating func write(
+    _ type: RecordType,
+    _ id: UUID,
+    _ values: [FieldName: FieldValue],
+    clock: SyncClock? = nil
+  ) {
+    precondition(!type.isApart, "A \(type.rawValue) waits in a queue of the app's own")
+    let key = RecordKey(type: type, id: id)
+    let stamp = clock ?? self.clock
+    var record = records[key] ?? SyncRecord(type: type, id: id)
+    if records[key] == nil { order.append(key) }
+    for (field, value) in values {
+      record.fields[field] = SyncField(value, clock: stamp)
+    }
+    records[key] = record
+  }
+
+  // The record as the database holds it, without this edit's writes.
+  public func fetch(_ type: RecordType, _ id: UUID) throws -> SyncRecord? {
+    try RecordColumns.fetch(type, id: id, in: db)
+  }
+}
