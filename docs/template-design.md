@@ -1602,8 +1602,9 @@ gives the setup; these choices shaped it:
   the launch whose logs to read, and Screenr's searches take the IDs
   ([issue #243](https://github.com/jubishop/project-starter/issues/243)). It
   leaves out a short list of tags that Sentry derives, since one missing from
-  the list only prints as an extra tag. The IDs stay in the local output, as the
-  skills keep them out of GitHub.
+  the list only prints as an extra tag. The feedback summary gives the same three
+  ([issue #259](https://github.com/jubishop/project-starter/issues/259)). The IDs
+  stay in the local output, as the skills keep them out of GitHub.
 - The digest says when what it shows is weaker evidence than it looks. Apps can
   keep requests out of their breadcrumbs, so it then gives no count of failed
   ones ([issue #220](https://github.com/jubishop/project-starter/issues/220)).

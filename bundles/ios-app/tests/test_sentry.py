@@ -536,15 +536,18 @@ class HelperTests(AdopterTests):
         self.assertEqual(users(5, 2, [("id:a", 3), (None, 1), ("id:b", 1)]), "at least 2, with none on 1 of 5 events")
         self.assertEqual(users(4, 2, [("id:a", 3), ("id:b", 1)]), "2")
 
-    def test_fetch_feedback_bundle_downloads_every_attachment_safely_and_keeps_identities_out(self):
+    def test_fetch_feedback_bundle_downloads_every_attachment_safely_and_keeps_contact_details_out(self):
         attachments = f"projects/{ORG}/app-ios/events/f1/attachments/"
         files = {"a1": b"\xff\xd8jpeg", "a2": b"{\"line\": 1}\n", "a3": b"second"}
         self.write_sentry({
             "issues": {"2002": self.FEEDBACK, "1001": self.ISSUE},
             "api": {f"organizations/{ORG}/issues/2002/events/?full=true&limit=1": [
-                        {"id": "f1", "dateCreated": "2026-12-16T03:30:00Z", "user": {"id": "u-1"},
+                        {"id": "f1", "dateCreated": "2026-12-16T03:30:00Z",
+                         "user": {"id": "u-1", "email": "person@example.com"},
+                         "contexts": {"trace": {"trace_id": "a" * 32}},
                          "tags": [{"key": "release", "value": "com.example.App@1.0+7"},
-                                  {"key": "environment", "value": "production"}]}],
+                                  {"key": "environment", "value": "production"},
+                                  {"key": "log-session-id", "value": "6382645A"}]}],
                     f"organizations/{ORG}/issues/2002/activities/": {"activity": [{"type": "note"}]},
                     f"organizations/{ORG}/issues/2002/notes/": [],
                     attachments: [{"id": "a1", "name": "screenshot-1.jpg", "size": 6},
@@ -558,13 +561,15 @@ class HelperTests(AdopterTests):
         self.assertEqual({path.name: path.read_bytes() for path in downloaded.iterdir()},
                          {"screenshot-1.jpg": files["a1"], "a2-evil_log.ndjson": files["a2"],
                           "a3-screenshot-1.jpg": files["a3"]})
-        self.assertIn("  User ID: present  Contact details: left", summary)
+        # What its errors and logs are searched by, as an error's digest gives it.
+        self.assertIn(f"  Tags: log-session-id=6382645A\n  User: u-1\n  Trace: {'a' * 32}\n  Contact details: left\n",
+                      summary)
         self.assertIn("  Breadcrumbs: none recorded", summary)
         self.assertIn("  Release: com.example.App@1.0+7  Environment: production  Commit: unknown", summary)
         self.assertIn("  Activities: 1", summary)
         self.assertIn("  Notes: unavailable", summary)
         self.assertTrue(summary.endswith("Message:\n> Line one\n> [2Jline two\n"))
-        for private in ("person@example.com", "u-1", "\x1b"):
+        for private in ("person@example.com", "\x1b"):
             self.assertNotIn(private, summary)
         self.assertFalse((out / "notes.json").exists())
 
