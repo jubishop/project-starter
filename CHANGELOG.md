@@ -3,6 +3,48 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.46.1 — 2026-12-26
+
+### Synced
+
+In the `ios-app` bundle, the Sentry triage skills and `close_sentry_issue.py`'s
+help give one closeout for a hang that the issue digest calls a shared issue,
+whatever the verdict: `--release` with the release now in the App Store, or
+before there is one, the newest its testers have
+([issue #265](https://github.com/jubishop/project-starter/issues/265)). 4.46.0
+gave it only when no commit fixes the hang, so a stale-build closeout still
+named the first release with the fix, and a fixed hang took `--commit`. While
+the App Store's build lacks the fix, either hides that build's unrelated hangs
+that join the issue. Now such a hang reopens it, and so does another report of
+the closed one, which costs a short triage.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for Screenr, whose closeout decision in `docs/development-workflow.md`
+governs over the skill. It gives `--commit` for any app issue whose fix ships in
+the app, and the App Store's release only to a stale build's shared hang issue.
+Have it give that release to a shared hang issue that a commit fixes too, while
+the App Store's build lacks the fix. `docs/sentry-triage.md` needs no change.
+
+Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file.
+
+### Verified
+
+The `ios-app` suite's tests of the Sentry helpers and skills passed on macOS
+27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No Sentry issue was closed
+to try the rule.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status` lists,
+but for a Groceries Swift test helper and Screenr's release packaging, which name
+only files that this release leaves alone. No test runs the files listed in
+Honeydo or Pantry Dates.
+
 ## 4.46.0 — 2026-12-26
 
 ### Synced
