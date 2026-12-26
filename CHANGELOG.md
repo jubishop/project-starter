@@ -3,6 +3,54 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.43.0 — 2026-12-26
+
+### Synced
+
+- A new opt-in bundle, `app-sync`, holds the sync code that Groceries wrote and
+  Honeydo needs too, so both share one copy
+  ([issue #249](https://github.com/jubishop/project-starter/issues/249)). It
+  keeps an app's records in step between the phones of a few fixed people and a
+  small server of the app's own, and syncs four Swift packages: `AppSync`, the
+  records, clocks, merge, and requests that both sides share; `AppSyncServer`,
+  the server and its change feeds; `AppSyncPhone`, the phone's records, edits,
+  and sync engine; and `AppSyncHarness`, which tests phones and a server
+  together.
+- An app defines its record types, its members, and, when they don't all see the
+  same records, which of them each person's feed carries. It keeps its own
+  tables, routes, and services on the server, and its own tables on the phone.
+  The bundle's [page](bundles/app-sync/files/docs/app-sync/README.md) says how,
+  and its [README](bundles/app-sync/README.md) why it is built so.
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+None: no adopter enables the bundle yet, so every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+[jubishop/groceries#151](https://github.com/jubishop/groceries/issues/151)
+tracks Groceries' move onto it, and
+[jubishop/honeydo#7](https://github.com/jubishop/honeydo/issues/7) Honeydo's
+adoption.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, with the bundles' Swift package tests on the Mac and in the iOS 27.3
+Simulator with Xcode 27.3. `bin/check-linux` passed the suites on Ubuntu 26.04.1
+with Python 3.14.4 and Git 2.56.1. The tests of `AppSync` and `AppSyncServer`
+passed on Linux in the `swift:latest` container, with Swift 6.4.4. Breaking the
+phone's and server's main protections on purpose, one at a time, failed a test
+each time.
+
+A disposable clone of Groceries that synced through the bundle, with no copy of
+its own, passed its `bin/check --full`, with its two-phone harness and its
+hosted and UI tests. Its servers from before and after the move answered the
+same requests alike, except for the wording of one refusal, and left identical
+databases. The new one served the old one's database unchanged, and so did the
+old one after it. The move hasn't run in production, nor synced real phones.
+
 ## 4.42.4 — 2026-12-26
 
 ### Synced
