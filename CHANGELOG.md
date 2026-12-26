@@ -3,6 +3,47 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.42.3 — 2026-12-25
+
+### Synced
+
+In the `ios-app` bundle, `bin/testflight --add-tester`, and its alias
+`bin/shipit`, add a person who tests another of the team's apps to an internal
+group ([issue #250](https://github.com/jubishop/project-starter/issues/250)).
+App Store Connect keeps a tester record for each app such a person tests, and
+refuses to put another app's record in an internal group: "Tester(s) cannot be
+assigned". The command now uses the person's record in this app when they have
+one, and when Apple refuses another app's record, it creates one in the group.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. `bin/_app_store_connect.py` is neither a
+[production](docs/releases.md#production-files-in-bundles) nor a
+[checked](docs/releases.md#checked-files-in-bundles) file, so every adopter
+takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `clip-art`, `ios-app`, and `vps-service`
+suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed the `ios-app` suite on Ubuntu 26.04.1 with Python
+3.14.4 and Git 2.56.1. On 4.42.2's code, the new test of a person who tests
+another app failed with Apple's refusal.
+
+In the real App Store Connect, the command's new lookup found the one record
+that each of Groceries' two testers has in each app they test. No real tester
+was added with this release's command: the fake App Store Connect answers as
+Apple did on 2026-12-25, when it refused another app's record and then created
+one.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed the tests behind the files that `bin/sync --status`
+lists, but for a Groceries Swift test helper and Screenr's release packaging,
+which name only files that this release leaves alone. No test runs the files
+listed in Pantry Dates.
+
 ## 4.42.2 — 2026-12-25
 
 ### Synced
