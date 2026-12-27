@@ -482,11 +482,7 @@ def sentry_address(value):
 
 def read_event(path):
     """Return where an event's binaries were loaded, by UUID, and the functions in its stacks, by address."""
-    try:
-        event = json.loads(path.read_bytes())
-    except (OSError, ValueError, RecursionError):
-        raise Failure(f"{path} is not an event's readable JSON") from None
-    event = _sentry_events.mapping(event)
+    event = _sentry_events.read_event(path)
     loaded, functions = {}, {}
     for entry in _sentry_events.rows(event.get("entries")):
         if entry.get("type") == "debugmeta":

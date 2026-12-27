@@ -170,7 +170,7 @@ class InstallTests(AdopterTests):
         self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
         helpers = sorted(path.relative_to(self.adopter).as_posix()
                          for path in (self.adopter / ".agents/scripts/sentry-cli").glob("*.py"))
-        self.assertEqual(len(helpers), 8)
+        self.assertEqual(len(helpers), 9)
         for command in ("bin/sentry-intake", "bin/snissue", "bin/snfeedback", *helpers):
             self.assertIn("sage", self.run_command(command, "--help").stdout)
 
@@ -475,6 +475,18 @@ class HelperTests(AdopterTests):
                               str(len(events))).stdout
         return summary.partition("Representative events:\n")[2].partition("\nTag distribution")[0]
 
+    def whole(self, part, event_id="e1"):
+        """Return the digest's line with the call that prints an event's whole breadcrumbs, or the call for its stack."""
+        call = f"show_event.py --{part} {shlex.quote(str(self.digested / f'event_{event_id}.json'))}"
+        return f"      For all: {call}" if part == "breadcrumbs" else call
+
+    def show(self, *args, code=0):
+        """Run show_event.py on what digest() saved, or on the file given last, without letting it reach Sentry."""
+        asked = len(self.calls(self.sentry_state))
+        result = self.helper("show_event.py", *args, code=code)
+        self.assertEqual(len(self.calls(self.sentry_state)), asked)
+        return result.stderr if code else result.stdout
+
     def test_fetch_issue_bundle_leaves_probes_out_and_marks_unavailable_evidence(self):
         scope = "issue.id:1001 !has:diagnostic-run"
         self.write_sentry({
@@ -759,20 +771,78 @@ class HelperTests(AdopterTests):
         def shown(stack):
             exception = {"type": "Hang", "stacktrace": {"frames": stack[::-1]}}
             digest = self.digest(event("e1", [("exception", [exception])]))
-            return re.findall(r"^      (#\d+\*?|\.\.\. .*)", digest, re.M)
+            return re.findall(r"^      (#\d+\*?|\.\.\. [^;]*)", digest, re.M)
 
         def system(count):
             return [frame(f"system{number}", "CoreFoundation") for number in range(count)]
 
         few = shown([*system(12), frame("App.main", "App", True), frame("main", "App", True), frame("start", "dyld")])
-        self.assertEqual(few, [*(f"#{number}" for number in range(10)), "#12*", "#13*"])
+        self.assertEqual(few, [*(f"#{number}" for number in range(10)), "#12*", "#13*", "... 3 more frames"])
         between = shown([*system(6), frame("save", "App", True), *system(20), frame("main", "App", True)])
         self.assertEqual(between, [*(f"#{number}" for number in range(6)), "#6*",
-                                   *(f"#{number}" for number in range(7, 11)), "#27*"])
+                                   *(f"#{number}" for number in range(7, 11)), "#27*", "... 16 more frames"])
         # The app's frames past the innermost 4 already fill this one's.
         self.assertEqual(shown([*system(6), *[frame("recurse", "App", True)] * 10]),
                          [*(f"#{number}" for number in range(4)), *(f"#{number}*" for number in range(6, 14)),
-                          "... 2 more in the app"])
+                          "... 4 more frames, 2 in the app"])
+
+    def test_what_a_digest_leaves_out_prints_with_the_call_it_gives(self):
+        # As in a real crash, whose cause was in the system frames between the innermost and the app's entry point.
+        stack = [frame(f"system{number}", "UIKitCore") for number in range(77)]
+        stack += [frame("SampleApp.$main", "App", True), frame("main", "App", True, 9), frame("start", "dyld")]
+        crumbs = [breadcrumb(second, "touch", f"tap {second}\x1b[2J") for second in range(40)]
+        shown = self.digest(event("e1", [
+            ("exception", [{"type": "NSInternalInconsistencyException", "mechanism": {"type": "nsexception"},
+                            "stacktrace": {"frames": stack[::-1]}}]), ("breadcrumbs", crumbs)],
+            dateCreated="2026-12-14T00:00:30Z"))
+        self.assertIn(f"      #78*  App  main  App.swift:9\n      ... 68 more frames; for all: {self.whole('stack')}\n",
+                      shown)
+        self.assertIn("; the last 10 up to the event, then the first 5 after it, leaving out 21 before and 4 after\n",
+                      shown)
+        self.assertTrue(shown.endswith(self.whole("breadcrumbs") + "\n"), shown)
+
+        saved = str(self.digested / "event_e1.json")
+        whole = self.show("--stack", saved)
+        self.assertEqual(whole.splitlines(), [
+            "Exception's stack, innermost first, 80 frames, 2 in the app (*):",
+            *(f"  #{number}  UIKitCore  system{number}" for number in range(77)),
+            "  #77*  App  SampleApp.$main", "  #78*  App  main  App.swift:9", "  #79  dyld  start"])
+        rows = self.show("--breadcrumbs", saved)
+        self.assertEqual(rows.splitlines(), [
+            "Breadcrumbs: 40, no requests recorded; the last 31 up to the event, then the first 9 after it",
+            *(f"  2026-12-14T00:00:{second:02d}  touch  tap {second} [2J" for second in range(31)),
+            "  2026-12-14T00:00:30  (the event)",
+            *(f"  2026-12-14T00:00:{second:02d}  touch  tap {second} [2J" for second in range(31, 40))])
+        self.assertEqual(self.show(saved), whole + rows)
+        self.assertEqual(self.show("--stack", "--breadcrumbs", saved), whole + rows)
+
+        # A digest that leaves nothing out gives no call.
+        self.assertNotIn("show_event.py", self.digest(event("e1", [
+            ("exception", [{"type": "Crash", "stacktrace": {"frames": stack[-12:]}}]),
+            ("breadcrumbs", crumbs[:15])], dateCreated="2026-12-14T00:00:30Z")))
+        for wrong in ("events.json", "issue.json", "missing.json"):
+            path = self.digested / wrong
+            self.assertEqual(self.show(str(path), code=1), f"Error: {path} is not an event's readable JSON\n")
+
+    def test_a_whole_stack_has_the_sdks_frames_and_what_sentry_kept_of_metrickits(self):
+        capture = [frame("SentryReporter.report", "App", True), frame("SentrySDK.capture", "App"),
+                   frame("-[SentryHubInternal captureEvent:]", "App")]
+        self.digest(event("sent", [("threads", [{"id": 0, "current": True, "stacktrace": {"frames": capture}}])]),
+                    event("hang", [("exception", [{"type": "MXHangDiagnostic", "mechanism": {
+                        "type": "mx_hang_diagnostic"}, "stacktrace": {"frames": [
+                            frame("main", "App", True), frame(None, "UIKitCore", True)]}}])]))
+        self.assertEqual(self.show("--stack", str(self.digested / "event_sent.json")), """\
+Current thread 0's stack, innermost first, 3 frames, 1 in the app (*):
+  #0  App  -[SentryHubInternal captureEvent:]
+  #1  App  SentrySDK.capture
+  #2*  App  SentryReporter.report
+""")
+        self.assertEqual(self.show("--stack", str(self.digested / "event_hang.json")), """\
+Sentry keeps at most 250 frames of a MetricKit stack, and marks those without a name as the app's.
+Exception's stack, innermost first, 2 frames, 2 in the app (*):
+  #0*  UIKitCore  (no function name)
+  #1*  App  main
+""")
 
     def test_an_event_the_app_captured_starts_its_stack_after_the_sentry_sdks_frames(self):
         # The SDK is linked into the app, so its frames carry the app's binary too. Sentry lists the innermost last.
@@ -822,7 +892,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                                     "request, then the first 5 after it, leaving out 10 before and 14 after")
         self.assertIn("  http  failed request  ", around[1])
         self.assertEqual(around[2:], [*rows(*range(11, 21)), "      2026-12-14T00:00:20  (the event)",
-                                      *rows(*range(21, 26))])
+                                      *rows(*range(21, 26)), self.whole("breadcrumbs")])
         self.assertEqual(shown(taps(19, 22))[1:], [*rows(19), "      2026-12-14T00:00:20  (the event)", *rows(22)])
 
         # Sentry's start shows that later breadcrumbs come from the launch that failed only when it is before the event:
@@ -831,13 +901,13 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                                ({}, ", perhaps from a later launch")):
             later = shown(taps(*range(31, 38)), **fields)
             self.assertIn(f", all after the event{launch}; the first 5, leaving out 2", later[0])
-            self.assertEqual(later[1:], rows(*range(31, 36)))
+            self.assertEqual(later[1:], [*rows(*range(31, 36)), self.whole("breadcrumbs")])
         self.assertTrue(shown(taps(31))[0].endswith(", all after the event, perhaps from a later launch"))
 
         # Any other event's breadcrumbs end at it.
         ordinary = shown(taps(*range(1, 21)), **started(0))
-        self.assertTrue(ordinary[0].endswith("; the last 15"))
-        self.assertEqual(ordinary[1:], rows(*range(6, 21)))
+        self.assertTrue(ordinary[0].endswith("; the last 15, leaving out 5"))
+        self.assertEqual(ordinary[1:], [*rows(*range(6, 21)), self.whole("breadcrumbs")])
 
     def test_the_digest_gives_the_apps_and_devices_state(self):
         def shown(app, device, mechanism=None, crumbs=()):
@@ -955,7 +1025,8 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                     "made; the first 5 and the last 10, with 1 failed request from between them, leaving out 19",
                     "      2026-12-14T00:00:06  started  Breadcrumb Tracking",
                     "      2026-12-14T00:00:07  app.lifecycle  state=active", *taps(8, 9, 10),
-                    "      2026-12-14T00:00:20  http  failed request  status_code=500", *taps(*range(31, 41))])
+                    "      2026-12-14T00:00:20  http  failed request  status_code=500", *taps(*range(31, 41)),
+                    self.whole("breadcrumbs")])
                 self.assertNotRegex("\n".join(own), "later launch|launched|doesn't place")
         few = shown("mx_app_launch_diagnostic", "9.37.0", last=20)
         self.assertEqual(few[-16:-14], [
@@ -1035,7 +1106,7 @@ is_window_rootViewController=true title=Up Next
                   {"release": long, "git-commit-hash": long}, title=long, dist=long, dateCreated="2026-12-14T00:01:40Z",
                   contexts={f"{number}{long}": {f"{key}{long}": long for key in range(20)} for number in range(50)}))
         self.assertLess(len(shown), 17_000)
-        self.assertIn("... 188 more in the app", shown)
+        self.assertIn("... 188 more frames, 188 in the app; for all: show_event.py --stack ", shown)
         self.assertIn("      ... 45 more\n    Breadcrumbs: 101, ", shown)
         self.assertIn("    Exceptions: 17 more", shown)
 
@@ -1055,7 +1126,7 @@ is_window_rootViewController=true title=Up Next
         summary = self.helper("fetch_feedback_bundle.py", "2002", "--out", str(self.work / "bundle")).stdout
         self.assertIn("  User ID: none  Contact details: left\n", summary)
         digest = summary.partition("  Breadcrumbs: ")[2].partition("\n\nMessage:")[0].splitlines()
-        self.assertEqual(digest[0], "18, 3 failed requests; the last 15, after 2 earlier failed requests")
+        self.assertEqual(digest[0], "18, 3 failed requests; the last 15, after 2 earlier failed requests, leaving out 1")
         self.assertEqual(digest[1:4], [
             "    2026-12-14T00:00:00  http  failed request  method=POST status_code=503 reason=down "
             "url=https://example.com/early",
@@ -1063,7 +1134,8 @@ is_window_rootViewController=true title=Up Next
             "    2026-12-14T00:00:03  ui.lifecycle  screen=Screen3"])
         self.assertEqual(digest[17], "    2026-12-14T00:00:17  http  failed request  sent [31mred  method=PUT "
                                      "status_code=404 url=https://example.com/late")
-        self.assertEqual(len(digest), 18)
+        self.assertEqual(digest[18:], [
+            f"    For all: show_event.py --breadcrumbs {shlex.quote(str(self.work / 'bundle/event_f1.json'))}"])
 
     def test_an_item_whose_events_expired_keeps_what_sentry_still_holds(self):
         # Once its last event is gone, Sentry gives an item no lastSeen and counts none of its users.

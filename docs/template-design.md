@@ -1632,6 +1632,12 @@ gives the setup; these choices shaped it:
   sentry-cocoa records of every screen's window, which filled the line and cut
   the screen's title off its end
   ([issue #260](https://github.com/jubishop/project-starter/issues/260)).
+- The digest counts the frames and breadcrumbs it leaves out and gives the
+  `show_event.py` call that prints them all from the saved event
+  ([issue #279](https://github.com/jubishop/project-starter/issues/279)). It
+  counted only the app's frames, so where those were all shown, nothing said
+  that the frames between them were missing, and agents went on writing Python
+  to find them. The caps stay, so only a triage that needs the rest pays for it.
 - The digest gives the tags the app set, and the event's user and trace IDs,
   since they tie the event to other evidence: PodHaven's `log-session-id` names
   the launch whose logs to read, and Screenr's searches take the IDs
