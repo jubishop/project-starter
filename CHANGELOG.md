@@ -3,6 +3,69 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.50.0 — 2026-12-27
+
+### Synced
+
+In the `ios-app` bundle, `bin/check-ios` lets each of its steps have 1,048,576
+files open, on either Mac and whatever limit it started with
+([issue #272](https://github.com/jubishop/project-starter/issues/272)). On the
+second Mac, a process starts with a limit of 256, so package tests that hold
+many databases at once could fail there with `unable to open database file` and
+pass on the primary Mac.
+
+While a step runs, `bin/check-ios` prints that it is still running every 10
+minutes in which its log grew, such as
+`Tests on iPhone: still running after 20 minutes; tests finished: 143`
+([issue #274](https://github.com/jubishop/project-starter/issues/274)). The
+count is approximate. A healthy step could run for over 40 minutes without a
+word in the check's own output, which an agent's wait reported as a stall. A
+step that writes nothing still goes quiet, and one shorter than 10 minutes
+prints no more than before.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for the adopters that enable `ios-app`: Groceries, Health, Honeydo, Pantry
+Dates, PodHaven, and Screenr. Every other takes the
+[sync-only](docs/releases.md#sync-only-releases) path. `bin/check-ios` is a
+[checked file](docs/releases.md#checked-files-in-bundles), so take those steps:
+commit the sync without `[skip ci]`, run `bin/check --full`, push, and confirm
+CI. No setting, app code, or CI step has to change.
+
+Honeydo's tests no longer need their own workaround. In
+`harness/Tests/HarnessTests/Support.swift`, delete `allowsManyFiles`, with its
+comment, and the `#expect(allowsManyFiles)` in `testServer`, in the sync's
+commit, so that one check covers both.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4
+and Git 2.56.1. On 4.49.0's code, the new tests failed: each step had the limit
+that the check started with, and a long step printed nothing.
+
+In a disposable clone of Honeydo without its workaround, `bin/check-ios` ran the
+app's real package tests on the primary Mac, started with a limit of 256. The
+harness tests failed with 4.49.0's, with `unable to open database file`, and
+passed with this release's. With the interval shortened to 3 seconds, the same
+check printed progress lines for the longer steps, some with a count of tests.
+
+The second Mac's desktop session, where a lane's check runs, started a process
+with a limit of 256 and let it set 1,048,576. No check has run there with this
+release yet.
+
+In the logs of earlier checks in Groceries, Health, Honeydo, Pantry Dates,
+PodHaven, and Screenr, the count of finished tests came within 1% of the number
+in each run's result bundle.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed their Python tests of the scripts that name or import
+managed files. No test runs the files that `bin/sync --status` lists in Honeydo
+and Pantry Dates.
+
 ## 4.49.0 — 2026-12-26
 
 ### Synced
