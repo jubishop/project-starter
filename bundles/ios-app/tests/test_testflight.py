@@ -101,6 +101,8 @@ class Release(Fixture):
         self.assertEqual(self.git("tag", "--list", "--format=%(contents)", "v1.0.1b10").strip(), notes)
         self.assertIn("v1.0.1b10", self.origin_git("tag"))
         self.assertEqual(self.gh_state()["releases"], {"v1.0.1b10": notes})
+        # The app has no server, so nothing asked GitHub what production runs.
+        self.assertEqual(self.calls("gh", "api"), [])
         # The build went to the external group with What to Test and was submitted for Beta App Review.
         build = self.asc.builds["build-10"]
         self.assertEqual(build["localizations"], {"en-US": notes})

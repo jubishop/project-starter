@@ -1976,6 +1976,15 @@ their settings; these choices shaped them:
   rather than getting App Store releases by default. What App Store Connect
   shows can't decide it, since an app about to make its first App Store release
   looks the same.
+- The commands refuse to release an app until production has the released
+  commit's server changes, by the owner's decision of 2026-12-26: a build ahead
+  of its server can lose what it sends, as when an older Groceries server rejects
+  events and the phone drops them
+  ([issue #269](https://github.com/jubishop/project-starter/issues/269)). An
+  older upload passes once production runs its commit or a later one, whatever
+  `main` has since. A repository's own `bin/undeployed-change` compares only
+  `main`, as Health's already did, so there an older upload waits for `main`'s
+  changes too. The commands stop rather than wait for a deployment on its way.
 - The commands release only from `main`, the default branch every app
   uses, and the release gate runs once per commit in a run.
 - A build's Sentry release lists the commits since the newest earlier tag

@@ -196,6 +196,14 @@ if tool == "gh":
         finish()
     if args[:2] == ["release", "view"]:
         finish(0 if args[2] in found.get("releases", {}) else 1)
+    if args[:2] == ["api", "graphql"]:
+        # bin/deployment-decision's read of the repository's production deployments.
+        if found.get("api_fails"):
+            print("HTTP 502: Bad Gateway", file=sys.stderr)
+            finish(1)
+        nodes = [{"commitOid": found["deployed"], "latestStatus": {"state": "SUCCESS"}}] if "deployed" in found else []
+        print(json.dumps({"data": {"repository": {"deployments": {"nodes": nodes}}}}))
+        finish()
     if args[:2] == ["release", "create"]:
         if found.get("fail_create"):
             found["fail_create"] -= 1
@@ -218,6 +226,9 @@ TOOLS = ("xcodebuild", "dwarfdump", "sentry", "gh", "llm")
 class Fixture(unittest.TestCase):
     """A copy of the template adopter at self.repo with its bare origin, a fake App Store Connect in self.asc, and
     fakes in self.env."""
+
+    # The bundles the adopter enables beside ios-app, with their settings.
+    bundles = {}
 
     @classmethod
     def setUpClass(cls):
@@ -251,10 +262,11 @@ class Fixture(unittest.TestCase):
                                   text=True).stdout.strip()
 
         git("init", "--quiet")
-        subprocess.run([str(ROOT / "bin/sync"), "--init", "--ref", "WORKTREE", "--bundle", "ios-app", str(repo)],
+        enabled = [word for name in ("ios-app", *cls.bundles) for word in ("--bundle", name)]
+        subprocess.run([str(ROOT / "bin/sync"), "--init", "--ref", "WORKTREE", *enabled, str(repo)],
                        env=cls.base_env, check=True, capture_output=True, timeout=HANG_GUARD)
         manifest = json.loads((repo / ".project-starter.json").read_text())
-        manifest["bundles"]["ios-app"] = dict(SETTINGS)
+        manifest["bundles"].update({"ios-app": dict(SETTINGS), **cls.bundles})
         (repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
         for relative, text in {**ios_fixture.APP_FILES, VERSION_FILE: "MARKETING_VERSION = 0.9.1\n",
                                "bin/release-gate": GATE}.items():

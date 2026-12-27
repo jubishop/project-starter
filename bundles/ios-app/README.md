@@ -574,6 +574,13 @@ They share these rules:
   `versionFile` alone, with `versionTrailers`, that `releaseGate` passes
   before it is pushed straight to `main`. Releases start from a clean
   `origin/main`.
+- A release of an app with a server first requires production to have the
+  released commit's server changes, as the adopter page
+  [describes](files/docs/ios-app/README.md#an-app-with-a-server). With
+  `vps-service` enabled, `server_gap` in `bin/_ios_release.py` loads
+  `undeployed_change` and `last_deployed_revision` from that bundle's
+  `bin/deployment-decision`, since the command itself says only whether a push
+  should deploy.
 - `llm` drafts the notes from the app commits, those that change
   `checkedPaths` or AppTelemetry's production files other than version
   changes, since the build the testers or the App Store has. In a terminal
@@ -634,3 +641,5 @@ bare origin, fake `xcodebuild`, `dwarfdump`, `sentry`, `gh`, and `llm`, and
 signature. `tests/test_testflight.py`, `tests/test_appstore.py`, and
 `tests/test_refresh_testflight.py` run the commands, and each module fails
 unless its tests reach the fake's routes for its commands.
+`tests/test_server_deployed.py` runs them for an app with a server, in an adopter
+that also enables `vps-service` and in one with its own `bin/undeployed-change`.
