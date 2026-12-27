@@ -1741,6 +1741,15 @@ gives the setup; these choices shaped it:
   Having the skill ask for a fresh directory each time was rejected, since the
   skill gives its calls whole
   ([issue #244](https://github.com/jubishop/project-starter/issues/244)).
+- The MetricKit summary shows a hang's call tree, not only its heaviest path
+  ([issue #277](https://github.com/jubishop/project-starter/issues/277)). In two
+  of two hang triages the cause lay in how the samples divided, and the workers
+  and reviewers each wrote their own Python for it. A branch needs 10% of the
+  samples to show, which gives the three branches that one of those diagnoses
+  rests on, in 53 rows where the path took 87. The frames it skips between two of
+  the same binary and samples leave each branch's entry into a library, whose
+  name says what it does. A crash keeps the whole path, since each thread has one
+  sample.
 
 ### vps-service bundle — 2026-12-16
 

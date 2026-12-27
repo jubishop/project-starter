@@ -126,6 +126,7 @@ MAIN_THREAD = (True, [frame("dyld", 0x1000, 100, frame("App", 0x2000, 100, frame
     frame("App", 0x4000, 70, frame("SwiftUI", 0x5000, 70, frame("App", 0x6000, 60), frame("App", 0x4000, 10))),
     frame("CoreFoundation", 0x7000, 30, frame(KERNEL, 0x8000, 25)))))])
 WAITING_THREAD = (False, [frame("libsystem_pthread.dylib", 0x100, 40, frame(KERNEL, 0x200, 40))])
+TREE = "    Call tree, outermost first, each branch with 10% of the samples or more:\n"
 MAIN_SUMMARY = (
     "  Thread 0, attributed: 100 samples, 9 frames\n"
     "    Samples by binary, in its own frames and anywhere on the stack:\n"
@@ -133,13 +134,16 @@ MAIN_SUMMARY = (
     "      libsystem_kernel.dylib  25 own, 25 on the stack\n"
     "      CoreFoundation  5 own, 30 on the stack\n"
     "      3 more binaries on the stack, with no samples of their own\n"
-    "    Heaviest path, outermost first, 6 frames:\n"
+    + TREE +
     "        0  dyld  0x1000  100\n"
     "        1  App  0x2000  100{main}\n"
     "        2  UIKitCore  0x3000  100\n"
-    "        3  App  0x4000  70{body}\n"
-    "        4  SwiftUI  0x5000  70\n"
-    "        5  App  0x6000  60\n"
+    "          3  App  0x4000  70{body}\n"
+    "          4  SwiftUI  0x5000  70\n"
+    "            5  App  0x6000  60\n"
+    "            5  App  0x4000  10{body}\n"
+    "          3  CoreFoundation  0x7000  30\n"
+    "          4  libsystem_kernel.dylib  0x8000  25\n"
     "    App frames, 3 offsets, most samples on the stack first:\n"
     "      0x2000  100 on the stack, 0 own{main}\n"
     "      0x4000  70 on the stack, 10 own{body}\n"
@@ -151,7 +155,7 @@ WAITING_SUMMARY = (
     "    Samples by binary, in its own frames and anywhere on the stack:\n"
     "      libsystem_kernel.dylib  40 own, 40 on the stack\n"
     "      1 more binary on the stack, with no samples of its own\n"
-    "    Heaviest path, outermost first, 2 frames:\n"
+    + TREE +
     "        0  libsystem_pthread.dylib  0x100  40\n"
     "        1  libsystem_kernel.dylib  0x200  40\n"
     "    App frames: none\n")
@@ -405,7 +409,8 @@ class MetricKitTests(AdopterTests):
                 with self.subTest(f"{kind} in {label}"):
                     result = self.summarize(document, "--offline", name=name).stdout
                     self.assertIn(f"Diagnostic 1 of 1, {kind}: 1 call stack, one per thread\n", result)
-                    self.assertIn("    Heaviest path, outermost first, 3 frames:\n" + path, result)
+                    whole = "    Heaviest path, outermost first, 3 frames:\n"
+                    self.assertIn((whole if path == turned else TREE) + path, result)
 
     def test_the_summary_names_the_thread_to_read_first_and_lists_those_without_frames(self):
         def head(kind, *stacks, **options):
@@ -438,7 +443,8 @@ class MetricKitTests(AdopterTests):
             ("App", 0x4000 - 4, "not atos's name"), (KERNEL, 0x8000, "mach_msg2_trap"), ("SwiftUI", 0x9999, None))
         named = MAIN_SUMMARY.format(**SYMBOLS).replace(
             "dyld  0x1000  100\n", "dyld  0x1000  100  start\n").replace(
-            "UIKitCore  0x3000  100\n", "UIKitCore  0x3000  100  -[UITextField becomeFirstResponder] [2J\n")
+            "UIKitCore  0x3000  100\n", "UIKitCore  0x3000  100  -[UITextField becomeFirstResponder] [2J\n").replace(
+            f"{KERNEL}  0x8000  25\n", f"{KERNEL}  0x8000  25  mach_msg2_trap\n")
         for name, document in (
                 ("MXDiagnosticPayload.json", payload_diagnostic(MAIN_THREAD, hangDuration="9.9 sec")),
                 ("DiagnosticReport.json", report("hangDiagnostic", MAIN_THREAD))):
@@ -459,6 +465,59 @@ class MetricKitTests(AdopterTests):
         hang = self.summarize(payload_diagnostic((True, [frame("dyld", 0x1000, 100, bare)]), hangDuration="1 sec"),
                               "--offline", event=symbolicated_event(("dyld", 0x1000 - 4, "start"))).stdout
         self.assertIn("System frames named from the event's stack: 1 of 2; ", hang)
+
+    def test_a_hangs_summary_shows_where_its_samples_divide(self):
+        def under(samples, *places, callees=()):
+            """Return a frame at the first place, each next place's called by it, all with the samples given."""
+            (binary, offset), *rest = places
+            return frame(binary, offset, samples, *([under(samples, *rest, callees=callees)] if rest else callees))
+
+        # Under the run loop, the samples divide three ways, and each branch ends in a tail of one sample a frame.
+        tail = [under(1, *((KERNEL, 0x900 + number) for number in range(30)))]
+        keyboard = under(40, *(("UIKitCore", 0x100 + number) for number in range(6)), callees=[
+            under(22, ("TextInputUI", 0x200), callees=tail), under(9, ("UIKitCore", 0x210)),
+            under(9, ("UIKitCore", 0x220))])
+        access = under(26, ("AXRuntime", 0x300), ("AXRuntime", 0x301), callees=tail)
+        layout = under(18, ("QuartzCore", 0x400), ("App", 0x500), ("App", 0x501), ("App", 0x502), callees=[
+            under(15, ("SwiftUI", 0x600), callees=tail)])
+        few = [under(4, ("CFNetwork", 0x700 + number)) for number in range(4)]
+        document = payload_diagnostic((True, [under(100, ("dyld", 0x1000), ("App", 0x2000), ("CoreFoundation", 0x10), (
+            "CoreFoundation", 0x11), ("CoreFoundation", 0x12), callees=[access, *few, keyboard, layout])]),
+            hangDuration="9.9 sec")
+        event = symbolicated_event(
+            ("UIKitCore", 0x100 - 4, "-[UIPeripheralHost queueDelayedTask]"), ("AXRuntime", 0x300 - 4, "_AXXMIG"),
+            ("QuartzCore", 0x400 - 4, "CA::Transaction::commit"), ("TextInputUI", 0x200 - 4, "candidates"),
+            (KERNEL, 0x900 - 4, "the tail"))
+        result = self.summarize(document, "--offline", event=event).stdout
+        self.assertIn(MAIN_FIRST, result)
+        self.assertIn(TREE + (
+            "        0  dyld  0x1000  100\n"
+            "        1  App  0x2000  100\n"
+            "        2  CoreFoundation  0x10  100\n"
+            "        4  CoreFoundation  0x12  100\n"
+            "          5  UIKitCore  0x100  40  -[UIPeripheralHost queueDelayedTask]\n"
+            "         10  UIKitCore  0x105  40\n"
+            "         11  TextInputUI  0x200  22  candidates\n"
+            "          5  AXRuntime  0x300  26  _AXXMIG\n"
+            "          6  AXRuntime  0x301  26\n"
+            "          5  QuartzCore  0x400  18  CA::Transaction::commit\n"
+            "          6  App  0x500  18\n"
+            "          7  App  0x501  18\n"
+            "          8  App  0x502  18\n"
+            "          9  SwiftUI  0x600  15\n"
+            "      Left out: 5 frames with the binary and samples of those around it, and 96 frames with under 10% of "
+            "the samples\n"
+            "    App frames, "), result)
+        self.assertNotIn("the tail", result)
+        # The same call stack as a crash's keeps its heaviest path to the frame that was running.
+        crash = (True, [chain(*((KERNEL, 0x900 + number) for number in range(30)), ("dyld", 0x1000))])
+        result = self.summarize(payload_diagnostic(crash, signal=11), "--offline").stdout
+        self.assertIn("    Heaviest path, outermost first, 31 frames:\n", result)
+        self.assertIn("       30  libsystem_kernel.dylib  0x900  1\n", result)
+        # So does a stack that counts no samples.
+        uncounted = frame("dyld", 0x1000, None, frame("UIKitCore", 0x3000, None))
+        result = self.summarize(payload_diagnostic((True, [uncounted]), hangDuration="1 sec"), "--offline").stdout
+        self.assertIn("    Heaviest path, outermost first, 2 frames:\n", result)
 
     def test_a_diagnostic_reads_the_same_once_the_cli_has_printed_it_again(self):
         # The CLI indents a JSON attachment and rounds integers beyond 2^53, such as a kernel frame's address.
@@ -552,8 +611,7 @@ class MetricKitTests(AdopterTests):
         self.assertIn("    Samples by binary, in its own frames and anywhere on the stack:\n"
                       "      libsystem_kernel.dylib  9 own, 9 on the stack\n"
                       "      App  0 own, 9 on the stack\n"
-                      "      3 more binaries on the stack, with no samples of their own\n"
-                      "    Heaviest path, outermost first, 5 frames:\n", result)
+                      "      3 more binaries on the stack, with no samples of their own\n" + TREE, result)
 
     def test_malformed_frames_are_counted_and_untrusted_names_neutralized(self):
         document = payload_diagnostic((True, [frame("dyld", 0x1, 5, frame("Hostile\x1b[2J", 0x10, 5),
