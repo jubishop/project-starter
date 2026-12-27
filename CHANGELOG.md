@@ -15,6 +15,19 @@ with the bundle, and would have changed such an app's version, uploaded a build,
 and submitted its first App Store version for review. `bin/appstore --status`
 still works for every app.
 
+The bundle's release commands also refuse to release an app until production has
+every server change that the released commit has, since an app ahead of its server
+can lose what it sends
+([issue #269](https://github.com/jubishop/project-starter/issues/269)).
+`bin/testflight`, with or without `--distribute-only`, `bin/refresh-testflight`,
+and `bin/appstore` stop before the release gate and any version commit, and say
+what production lacks, or that they can't tell. With the `vps-service` bundle they
+read GitHub's last successful production deployment. A repository that deploys its
+server another way takes part with a `bin/undeployed-change` of its own, which the
+bundle's page
+[describes](bundles/ios-app/files/docs/ios-app/README.md#an-app-with-a-server). An
+app with neither releases as before.
+
 An adopter that doesn't enable `ios-app` receives only the new version.
 
 ### Manual follow-up
@@ -28,6 +41,12 @@ command stops and names the missing setting.
   place of "so never run `bin/appstore`".
 - **Pantry Dates, PodHaven, and Screenr:** `true`.
 
+The server check needs nothing from Groceries, Honeydo, and Screenr, whose
+`versionTrailers` already skip deployment, or from Health, whose
+`bin/undeployed-change` already fits. In Health, the `README.md` paragraph on that
+command, and the command's docstring, can say that `bin/testflight` runs it too
+and refuses to release until it prints nothing.
+
 Nothing here is a [production](docs/releases.md#production-files-in-bundles) or a
 [checked](docs/releases.md#checked-files-in-bundles) file.
 
@@ -37,12 +56,15 @@ Nothing here is a [production](docs/releases.md#production-files-in-bundles) or 
 `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
 2.98.0, and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4
 and Git 2.56.1. On 4.47.0's code, the new test of a TestFlight-only app failed:
-the command submitted it for review.
+the command submitted it for review. The new tests of an app with a server failed
+there too, since each release went ahead.
 
 In disposable clones of the six adopters, synced to this release's code with the
-follow-up applied, `bin/appstore` refused Groceries, Health, and Honeydo, and
-every app's settings loaded. The clones of Groceries, Health, and Screenr passed
-their Python tests of the scripts that use the changed files.
+follow-up applied, `bin/appstore` refused Groceries, Health, and Honeydo, and its
+`--status` worked in the other three. The server check read the real deployments of
+Groceries, Health, Honeydo, and Screenr, which lacked nothing, and found no server
+for Pantry Dates and PodHaven. The clones of Groceries, Health, PodHaven, and
+Screenr passed their Python tests of the scripts that name or import managed files.
 
 ## 4.47.0 — 2026-12-26
 
