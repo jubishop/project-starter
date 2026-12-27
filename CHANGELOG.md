@@ -16,7 +16,8 @@ one, and each item's fields one by one, by the rule that records already use. A
 removed item stays removed. The server refuses a push that adds items past the
 limit, names a field that items don't have, or gives one a value outside its
 limits. After a push past the limit, the phone drops only the items it added, and
-sends the record's other edits again. The adopter page says how to
+sends the record's other edits again. A record that has just left the person's feed
+takes a push past the limit whole. The adopter page says how to
 [define, read, and write such a field](bundles/app-sync/files/docs/app-sync/README.md#items).
 
 A record's typed reads, such as `string` and `bool`, now come from a protocol,
@@ -54,7 +55,9 @@ reconciles.
 When the two phones together added more items than the limit, whichever synced
 second lost only the items it had added, and both phones and the server ended the
 same. Before the phone kept the rest, that test failed: the check and the new title
-that went with them were lost too.
+that went with them were lost too. When one person hid the task before the other's
+push went past the limit, nothing was lost. Before the server took such a push, it
+cost the other their changes to existing items.
 
 In disposable clones synced to this release's code, the tests of Groceries' and
 Honeydo's own Swift packages passed on the Mac without any other change, as did

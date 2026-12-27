@@ -117,6 +117,35 @@ struct ChecklistTests {
     }
   }
 
+  // Ann hides the task before Ben's push goes past the limit. The server can't send him a copy, from
+  // which his phone would tell the lines he added from those he changed, so it takes them all.
+  @Test func aPushPastTheLimitOfAHiddenTaskLosesNothing() async throws {
+    try await withPhones(chores) { server, ann, ben in
+      try await server.session([ann, ben]) {
+        try addTask(on: ann)
+        #expect(try await server.settle(ann, ben) == [])
+
+        ben.time.set(10)
+        try write(sand, [.done: .bool(true)], on: ben)
+        try write(paint, [.text: .string("Paint it blue")], on: ben)
+        for text in ["Lock up", "Clean up"] { try write(UUID(), [.text: .string(text)], on: ben) }
+        ann.time.set(20)
+        try write(UUID(), [.text: .string("Buy paint")], on: ann)
+        try ann.write(.task, shed, [.isPrivate: .bool(true)])
+
+        #expect(try await server.settle(ann, ben) == [])
+        #expect(try ben.records().isEmpty)
+        #expect(
+          try lines(on: ann) == [
+            "Sand": true, "Paint it blue": false, "Sweep": false, "Buy paint": false,
+            "Lock up": false, "Clean up": false,
+          ]
+        )
+        #expect(ben.reporter.reported.isEmpty)
+      }
+    }
+  }
+
   // A restored server gets the lines and the removals it lost, even from a phone that still holds
   // a line the other removed.
   @Test func aRestoredServerGetsTheChecklistBack() async throws {

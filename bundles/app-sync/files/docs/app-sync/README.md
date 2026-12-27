@@ -109,8 +109,9 @@ itself:
   past it, with `OUTSIDE_LIMITS`. The phone then drops the items that push added,
   and sends the person's other edits to the record again. So that two phones that
   each add items offline never lose one, have the app stop at half the limit, or
-  with more phones, at the limit divided by their number. Keep the largest record
-  well within a push's 1 MiB.
+  with more phones, at the limit divided by their number. A record that has just
+  left the person's [feed](#feeds) takes their items past the limit too. Keep the
+  largest record well within a push's 1 MiB.
 - **Later,** a migration adds the field to a table as it does any other, with
   `addFields` and `reconcile`. A new field of the items themselves needs only
   `reconcile`.

@@ -49,14 +49,19 @@ extension SyncRecord {
 
   // Checks a pushed record against the server's copy, or nil when it has none. The record may not
   // change an immutable field, nor add items past a field's limit, and must pass its type's own
-  // check.
-  public func validate(against current: SyncRecord?) throws(RejectionReason) {
+  // check. A copy that whoever pushed the record can't see takes any number of items: a refusal
+  // could send none back, without which the phone can't tell the items it added from those it
+  // changed, and would lose both.
+  public func validate(
+    against current: SyncRecord?,
+    isSeen: Bool = true
+  ) throws(RejectionReason) {
     for (name, field) in fields where type.rule(name)?.isImmutable == true {
       if let own = current?.fields[name], own.value != field.value { throw .immutableChanged }
     }
     var merged = current ?? SyncRecord(type: type, id: id)
     merged.merge(fields)
-    for name in fields.keys {
+    for name in fields.keys where isSeen {
       guard case .items(let most, _)? = type.rule(name)?.kind else { continue }
       // A copy from before a release lowered the limit still takes writes that add none.
       guard merged.items(name).count <= max(most, current?.items(name).count ?? 0) else {

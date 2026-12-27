@@ -80,6 +80,10 @@ Honeydo's checklists. The agent decided how on 2026-12-26, in
   again, since a check of another item, or a new title, did nothing wrong. It drops
   every item the push added, even one that would fit, so that the retry always gets
   through, whatever limit the server's release has.
+- **No limit holds for a record that just left the person's feed.** The server can't
+  send its copy with a refusal, and without one the phone can't tell the items it
+  added from those it changed, so refusing would cost both. The next pull takes the
+  record off the phone, so this can't go on.
 
 Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
 [issue #252](https://github.com/jubishop/project-starter/issues/252) moved here:

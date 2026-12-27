@@ -39,7 +39,8 @@ struct SyncRoutes<App: ServerApp>: Sendable {
         do {
           record = try SyncRecord(pushed: wire, in: app.definition)
           current = try await transaction.record(record.type, record.id)
-          try record.validate(against: current)
+          let isSeen = current.map { store.feeds.carries($0, in: feed) } ?? true
+          try record.validate(against: current, isSeen: isSeen)
           guard record.photos.allSatisfy(photos.contains) else {
             throw RejectionReason.photoMissing
           }
