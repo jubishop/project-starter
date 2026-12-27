@@ -3,6 +3,103 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.51.0 — 2026-12-27
+
+### Synced
+
+In the `vps-service` bundle, the optional `deploySkipPaths` setting lists files and
+folders that no release or deploy kit holds, such as `ios/`
+([issue #276](https://github.com/jubishop/project-starter/issues/276)). A commit
+that changes only those and Markdown then skips deployment without the skip
+trailers, by `bin/deployment-decision` and in the check that the iOS release
+commands make of the server. Any other path, the deploy kit, a merge commit, and
+any doubt still deploy. The page says how to
+[check a list](bundles/vps-service/files/docs/vps-service/README.md#paths-that-never-deploy),
+since a wrong one keeps a server change out of production. Without the setting,
+nothing changes.
+
+In the `ios-app` bundle, the Sentry triage helpers and skills change:
+
+- `summarize_metrickit_diagnostic.py` shows a hang's call tree, with each branch
+  that holds 10% of the samples or more, instead of only its heaviest path
+  ([issue #277](https://github.com/jubishop/project-starter/issues/277)). A crash
+  and a memory exception keep the path.
+- `show_event.py`, a new helper, prints a saved event's whole stack, breadcrumbs,
+  or both, without asking Sentry. The digest says how many frames and breadcrumbs
+  it leaves out, and gives that call
+  ([issue #279](https://github.com/jubishop/project-starter/issues/279)).
+- The digest says that a MetricKit hang whose only named frames in the app are its
+  entry point doesn't share its Sentry issue with unrelated hangs
+  ([issue #278](https://github.com/jubishop/project-starter/issues/278)).
+- The digest's breadcrumb times keep their time zone
+  ([issue #280](https://github.com/jubishop/project-starter/issues/280)).
+- The tracking issue that a triage writes names `close_sentry_issue.py --help` for
+  the closeout mode, in place of a copy of its rules
+  ([issue #275](https://github.com/jubishop/project-starter/issues/275)).
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+Only for Groceries, Honeydo, PodHaven, and Screenr. Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path: nothing here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file.
+
+**Groceries, Honeydo, and Screenr** each set `deploySkipPaths` under
+`bundles.vps-service` in `.project-starter.json`, in the sync's commit, which
+keeps its deploy-skip trailers. The deploy kit doesn't change, so it needs no
+installation. These lists were checked against each release's build on 2026-12-27:
+
+- **Groceries and Honeydo:** `["harness/", "ios/", "server/Tests/", "shared/Tests/"]`.
+  Neither lists the synced packages, since a sync's commit also changes
+  `.project-starter.json`, which deploys without the trailers anyway.
+- **Screenr:** `["app-store/", "ios/", "tests/"]`.
+
+Then shorten what each says of the trailers: a commit to only the listed paths and
+Markdown needs none, and the trailers are for any other that changes nothing the
+release or the kit holds, such as tooling.
+
+- **Groceries and Honeydo:** the "Skipping" bullet of `docs/development-workflow.md`
+  and the "Deployment" bullet of `AGENTS.md`.
+- **Screenr:** "Main branch delivery" in `docs/development-workflow.md`, which calls
+  Markdown the one exception and has the workflow skip only for it or the trailers,
+  and "Checks and Deployment" in `AGENTS.md`.
+
+Two adopters' own tests also need a change:
+
+- **Screenr:** `tests/_host_units.py` gives `check_settings` the settings straight
+  from `.project-starter.json`, and that refuses `deploySkipPaths`. Take them from
+  `json.loads(_vps_service.settings_text(...))` instead, given the file's text, with
+  `bin/` on `sys.path` beside the kit's folder. In the closeout decision in
+  `docs/development-workflow.md`, "the mode that the skills' lists give" becomes the
+  mode that `close_sentry_issue.py --help` gives.
+- **PodHaven:** `heaviest_paths` in
+  `.agents/skills/analyze-logs/scripts/test_metrickit_entries.py` splits the
+  summary at "Heaviest path, outermost first", which a hang's no longer has. Split
+  it with `re.split("(?:Heaviest path|Call tree), outermost first", output)`.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. On 4.50.0's code, the new tests failed.
+
+On two real events of PodHaven's, a hang and a crash, the call tree showed the
+three branches that the hang's diagnosis rests on, in 53 rows where the path took
+87, the digest said that the hang's issue isn't shared, and `show_event.py` printed
+all 80 frames and 100 breadcrumbs of the crash.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code with the follow-up applied, passed their Python tests of the
+scripts that name or import managed files. Without it, only the tests that use the
+two files it names in Screenr and PodHaven failed. No test runs the files that
+`bin/sync --status` lists in Honeydo and Pantry Dates. In the clones of Groceries,
+Honeydo, and Screenr, `bin/deployment-decision` read the real deployments and
+found nothing left to deploy. Of each one's last 200 commits on `main`, the lists
+cover 30, 8, and 50 that carried the trailers.
+
 ## 4.50.0 — 2026-12-27
 
 ### Synced
