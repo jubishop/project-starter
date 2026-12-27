@@ -17,11 +17,18 @@ class SkillTests(AdopterTests):
 
     VALUES = {"reference": "1001", "numeric-id": "1001", "slug": "app-ios:2002", "event-id": "e1", "id": "1001",
               "attachment": "MXDiagnosticPayload.json", "query": "os:27", "key": "screen", "n": "5", "depth": "3",
-              "merge-commit-sha": SHA, "release": "com.example.App@1.0+8", "related numeric-id": "1003"}
+              "related numeric-id": "1003", "SHA": SHA, "VERSION": "com.example.App@1.0+8"}
+
+    def modes(self, helper):
+        """Return the modes that a helper's help explains, each with a placeholder for the value it takes."""
+        shown = self.run_command(f".agents/scripts/sentry-cli/{helper}", "--help").stdout
+        found = re.findall(r"(?m)^  (--[a-z]+)(?: ([A-Z]+))? {2,}\S", shown)
+        self.assertGreater(len(found), 1, shown)
+        return [mode + (f" <{value}>" if value else "") for mode, value in found]
 
     def calls_given(self, skill):
         """Return each helper call a skill gives, in a code span or a line of a sh block, as [helper, its arguments,
-        the options that spans after it add]."""
+        the options that spans after it add, or that its help gives when the skill leaves its mode to that]."""
         text = (self.adopter / f".agents/skills/{skill}/SKILL.md").read_text()
         text = re.sub(r"```sh\n(.*?)```", lambda block: re.sub(r"(?m)^(.+)$", r"`\1`", block[1]), text, flags=re.S)
         given = []
@@ -29,6 +36,8 @@ class SkillTests(AdopterTests):
             call = re.fullmatch(r"(?:\.agents/scripts/sentry-cli/)?([a-z_]+\.py)\b(.*)", " ".join(span.split()))
             if call and (self.adopter / ".agents/scripts/sentry-cli" / call[1]).exists():
                 given.append([call[1], call[2], []])
+            elif span == "--help" and given:
+                given[-1][2] += self.modes(given[-1][0])
             elif span.startswith("--") and span != "--help":
                 given[-1][2].append(" ".join(span.split()))
         return given

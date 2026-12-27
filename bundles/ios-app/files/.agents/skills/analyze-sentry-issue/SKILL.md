@@ -190,21 +190,9 @@ This issue tracks [Sentry issue `<shortId>`](<permalink>) (numeric issue ID `<nu
 - When this issue's work is done, or it closes without a fix, close
   [Sentry issue `<shortId>`](<permalink>) (numeric issue ID `<numeric-id>`)
   with `.agents/scripts/sentry-cli/close_sentry_issue.py <numeric-id>` and the
-  mode that fits, which fails unless Sentry recorded the closure:
-  - <only in the app's project, the first of `sentryProjects`>
-    `--commit <merge-commit-sha>` when a merged commit fixes it in the app.
-  - <only in the app's project> `--resolve` once a fix in a service, which no
-    app build contains, is deployed and ends it.
-  - <only in the app's project> `--release <release>` for a stale-build
-    recurrence, with the first release that contains the earlier fix.
-  - <only in the app's project> `--next` when it closes with no fix at all.
-  - <in a service's project, instead of those four> `--resolve` once any fix
-    is deployed, so its next failure reopens it.
-  - `--archive` when the error is accepted as expected behavior.
-  - <for a hang that the digest calls a shared issue, instead of all of these,
-    whatever the verdict> `--release <release>`, with the release now in the App
-    Store, or before there is one, the newest its testers have, so a hang in
-    that build or a later one reopens it.
+  mode that its `--help` gives for what ended the error. It fails unless Sentry
+  recorded the closure. <for a hang that its digest calls a shared issue> Its
+  digest calls it a shared issue.
 <the shared closeout handoff>
 <!-- analyze-sentry-issue-findings:end -->
 ```

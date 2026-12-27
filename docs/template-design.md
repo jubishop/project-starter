@@ -1562,8 +1562,8 @@ gives the setup; these choices shaped it:
   ([issue #262](https://github.com/jubishop/project-starter/issues/262)). No app
   build contains that commit, but the app's next release lists every commit since
   the last, so `--commit` would keep the failure hidden on the older builds that
-  most people still run. The script can't tell where a commit's fix ships, so the
-  skills and its help say it.
+  most people still run. The script can't tell where a commit's fix ships, so its
+  help says it.
 - A stale-build recurrence closes with `--release`, in the first release that
   contains the earlier fix, and `--next` is only for a closeout with no fix
   ([issue #246](https://github.com/jubishop/project-starter/issues/246)). After
@@ -1588,6 +1588,13 @@ gives the setup; these choices shaped it:
   first release with the fix, while the App Store's build lacks the fix, as it
   does when closeout follows the merge. Once it has the fix, its release keeps
   older builds' reports closed too, so the rule needs no exception.
+- Only `close_sentry_issue.py`'s help says when each closeout mode fits
+  ([issue #275](https://github.com/jubishop/project-starter/issues/275)). The
+  skills' templates restated it, so five rule changes had to edit three copies,
+  and every triage carried them. A tracking issue now gives the call and names
+  the help, which the agent that closes it reads once it knows what ended the
+  error. The issue also records that a hang's digest called it shared, since only
+  the triage sees the digest.
 - Each difference took the better side. From PodHaven: leaving out
   `diagnostic-run` probe events, restoring a resolution that only probes
   regressed, the closeout's commit, release, and next-release modes, and
