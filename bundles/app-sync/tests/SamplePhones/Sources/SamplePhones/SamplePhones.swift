@@ -85,6 +85,13 @@ public struct SamplePhone: Sendable {
         )
       }
     }
+    // The chores' tasks got checklists in a later build.
+    if definition.type("task")?.rule(.checklist) != nil {
+      migrator.registerMigration("checklists") { db in
+        try SyncTables.addFields(["checklist": .text], to: "task", in: db)
+        try SyncTables.reconcile(in: db)
+      }
+    }
     return migrator
   }
 }

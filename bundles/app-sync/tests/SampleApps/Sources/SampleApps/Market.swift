@@ -2,8 +2,8 @@ import AppSync
 import Foundation
 
 // An app whose people share everything, so one feed carries every record: a shopping list. Between
-// them, its types hold every kind of field, a check of a derived ID, immutable fields, and a type
-// kept apart.
+// them, its types hold every kind of field but items, a check of a derived ID, immutable fields, and
+// a type kept apart.
 public let market = SyncDefinition(
   name: "Market",
   members: Person.ids,

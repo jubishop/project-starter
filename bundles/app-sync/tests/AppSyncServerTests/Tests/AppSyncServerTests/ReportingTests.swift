@@ -137,6 +137,22 @@ struct ReportingTests {
     }
   }
 
+  // The clock of one checklist line, inside a field whose own clock is on time.
+  @Test func aClockFarAheadInsideAFieldIsReported() async throws {
+    let server = try TestServer(ChoresServer())
+    try await server.run { client in
+      let phone = Phone(client: client, definition: chores)
+      let now = Int(server.clock.now.timeIntervalSince1970 * 1_000)
+      var task = WireRecord(
+        line(UUID(), of: UUID(), phone.clock(now + 3_600_001), [.done: .bool(true)])
+      )
+      task.fields["checklist"]?.clock = phone.clock(now).description
+      #expect(try await phone.push(wire: [task]).status == .ok)
+      let event = try RecordingTransport.event(try await server.transport.next())
+      #expect((event["tags"] as? [String: String])?["event"] == "clock ahead")
+    }
+  }
+
   @Test func dsnsNameTheirEnvelopeEndpoint() throws {
     let target = try #require(SentryTarget(dsn: "https://abc123@o1.ingest.sentry.io/4507"))
     #expect(target.url.absoluteString == "https://o1.ingest.sentry.io/api/4507/envelope/")

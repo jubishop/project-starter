@@ -56,6 +56,27 @@ The agent decided the rest on 2026-12-26, in
   ([issue #266](https://github.com/jubishop/project-starter/issues/266)). It is
   public so that an app's own reports give the same error the same name.
 
+**A field of items merges item by item,** and each item field by field, for
+Honeydo's checklists. The agent decided how on 2026-12-26, in
+[issue #270](https://github.com/jubishop/project-starter/issues/270):
+
+- **It is a kind of field,** not a record for each item, since a feed's rule sees
+  one record: an item couldn't tell whether its task is private.
+- **On the wire** it is a field like any other, so a build that doesn't know it
+  skips it. Its value is an object from each item's ID to an object of the item's
+  fields, each with a value and a clock, or for a removed item, to its removal's
+  clock alone. The phone's column holds the same.
+- **Its own clock is that of the latest write to it,** and never earlier than one
+  inside, whatever a phone sends, so whatever looks for a record's greatest clock
+  need not look inside. A merge keeps the later one, even when the write changes
+  nothing else, such as a removed item's text, so that all copies end up the same.
+- **A removal can't be taken back,** unlike a record's `deleted`, so it can drop the
+  item's fields. What it leaves stays in the record, since nothing shows that every
+  phone has heard of it.
+- **The limit is of the merged field,** as only the server sees what two phones
+  added. A copy already past it, as after a release lowers it, still takes writes
+  that add none.
+
 Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
 [issue #252](https://github.com/jubishop/project-starter/issues/252) moved here:
 
@@ -134,7 +155,7 @@ their tables.
 - **`AppSyncPhoneTests`** tests the phone's package, in the Simulator.
 - **`AppSyncHarnessTests`** runs two phones and the server together, on the Mac.
   `PersonalFeedTests` covers a task that stops and starts being visible to
-  someone.
+  someone, and `ChecklistTests` two people's offline edits to one checklist.
 - **`test_server_commands.py`** runs the two commands on stand-ins for Swift and
   for a server whose people read different feeds, `fake_server.py`, and has the
   smoke test catch each thing that server can get wrong.

@@ -4,8 +4,8 @@ import GRDB
 
 // How a record type's table holds its records, and the reads of them that an app builds its own on.
 // Each field is in a value column named for it, with a clock column beside it. A null clock means
-// the field was never written. IDs are uppercase UUID strings, booleans are 0 or 1, and arrays and
-// objects are JSON.
+// the field was never written. IDs are uppercase UUID strings, booleans are 0 or 1, and arrays,
+// objects, and items are JSON, items as the wire sends them, each of their fields with its clock.
 public enum RecordColumns {
   public enum Failure: Error, Equatable {
     case malformedColumn(type: RecordType, column: String)
@@ -54,20 +54,17 @@ public enum RecordColumns {
     return try Row.fetchAll(db, sql: sql, arguments: arguments).map { try record(type, from: $0) }
   }
 
-  // Merges a write, or a whole record, into its table with the shared merge rule, and returns the
-  // fields that changed, or nil when none did.
+  // Merges a write, or a whole record, into its table with the shared merge rule, and returns what
+  // changed, or nil when nothing did.
   @discardableResult
   static func merge(_ write: SyncRecord, in db: Database) throws -> SyncRecord? {
-    let held =
-      try fetch(write.type, id: write.id, in: db) ?? SyncRecord(type: write.type, id: write.id)
-    var record = held
+    let held = try fetch(write.type, id: write.id, in: db)
+    var record = held ?? SyncRecord(type: write.type, id: write.id)
     guard record.merge(write.fields) else { return nil }
     try save(record, in: db)
-    // A clock names a single write, so a field with the clock it had is as it was.
-    record.fields = record.fields.filter { name, field in
-      held.fields[name]?.clock != field.clock
-    }
-    return record
+    let changes = record.changes(since: held)
+    // A late write to a removed item changes nothing but its field's clock.
+    return changes.fields.isEmpty ? nil : changes
   }
 
   static func delete(_ key: RecordKey, in db: Database) throws {
@@ -120,7 +117,7 @@ public enum RecordColumns {
   static func column(_ kind: FieldKind) -> SyncTables.Column {
     switch kind {
     case .name, .text, .digits, .id, .member, .idSet, .idList, .idsByClock, .clocks, .photo,
-      .object:
+      .object, .items:
       .text
     case .bool, .integer: .integer
     case .number: .number
@@ -176,9 +173,18 @@ public enum RecordColumns {
       try json(clocks.map(\.description))
     case (.object, .object(let members)):
       try json(members)
+    case (.items, .items):
+      try items(value, as: kind)
     default:
       nil
     }
+  }
+
+  // An items column's contents, or nil when reading them back would lose a field that the kind lacks
+  // or one that holds another kind's value.
+  private static func items(_ value: FieldValue, as kind: FieldKind) throws -> DatabaseValue? {
+    let members = JSONValue(value)
+    return kind.value(stored: members) == value ? try json(members) : nil
   }
 
   private static func json(_ value: some Encodable) throws -> DatabaseValue {
@@ -220,6 +226,8 @@ public enum RecordColumns {
       return clocks.count == texts.count ? .clocks(clocks) : nil
     case (.object, .string(let text)):
       return .object(try decode([String: JSONValue].self, text))
+    case (.items, .string(let text)):
+      return kind.value(stored: try decode(JSONValue.self, text))
     default:
       return nil
     }

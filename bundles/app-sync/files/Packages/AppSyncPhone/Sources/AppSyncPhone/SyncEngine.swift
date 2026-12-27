@@ -490,9 +490,9 @@ public actor SyncEngine {
       if observer != nil, !pullsEverything {
         let at = store.time.milliseconds
         // What this phone wrote is no news to it.
-        for var record in news {
-          record.fields = record.fields.filter { $0.value.clock.phone != phone }
-          if !record.fields.isEmpty { traffic.news.append(.init(record: record, at: at)) }
+        for record in news {
+          let theirs = record.writes { $0.phone != phone }
+          if !theirs.fields.isEmpty { traffic.news.append(.init(record: theirs, at: at)) }
         }
       }
       if !page.more {

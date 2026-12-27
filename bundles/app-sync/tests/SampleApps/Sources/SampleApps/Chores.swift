@@ -2,7 +2,7 @@ import AppSync
 import Foundation
 
 // An app in which some records stay hidden from someone: two people's chores, each in one's list,
-// where the other sees every task but the private ones.
+// where the other sees every task but the private ones. Its tasks have checklists.
 public let chores = SyncDefinition(
   name: "Chores",
   members: Person.ids,
@@ -30,6 +30,9 @@ extension RecordType {
       .due: .mutable(.optional(.dateOrTime)),
       .photo: .mutable(.optional(.photo)),
       .deleted: .mutable(.bool),
+      .checklist: .mutable(
+        .items(upTo: 5, [.text: .name(1...100), .done: .bool, .doneAt: .optional(.integer)])
+      ),
     ]
   )
 }
@@ -39,6 +42,11 @@ extension FieldName {
   public static let list: FieldName = "list"
   public static let isPrivate: FieldName = "private"
   public static let due: FieldName = "due"
+  public static let checklist: FieldName = "checklist"
+  // Of a line of a checklist.
+  public static let text: FieldName = "text"
+  public static let done: FieldName = "done"
+  public static let doneAt: FieldName = "doneAt"
 }
 
 public func uuid(_ text: String) -> UUID {
@@ -54,4 +62,16 @@ public func record(
   _ values: [FieldName: FieldValue]
 ) -> SyncRecord {
   SyncRecord(type: type, id: id, fields: values.mapValues { SyncField($0, clock: clock) })
+}
+
+// A write of one line of a task's checklist, or without values, its removal.
+public func line(
+  _ line: UUID,
+  of task: UUID,
+  _ clock: SyncClock,
+  _ values: [FieldName: FieldValue]?
+) -> SyncRecord {
+  let fields = values?.mapValues { SyncField($0, clock: clock) }
+  let item = fields.map(SyncItem.held) ?? .removed(clock)
+  return record(.task, task, clock, [.checklist: .items([line: item])])
 }

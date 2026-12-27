@@ -83,7 +83,7 @@ struct PhoneStoreTests {
         of: "task",
         [
           "title": .text, "list": .text, "private": .integer, "due": .dateOrTime, "photo": .text,
-          "deleted": .integer,
+          "deleted": .integer, "checklist": .text,
         ],
         in: db
       )
@@ -262,7 +262,7 @@ struct PhoneStoreTests {
           "address TEXT, jpeg BLOB, uploaded INTEGER",
           "id TEXT, title TEXT, titleClock TEXT, list TEXT, listClock TEXT, private INTEGER, "
             + "privateClock TEXT, due , dueClock TEXT, photo TEXT, photoClock TEXT, "
-            + "deleted INTEGER, deletedClock TEXT",
+            + "deleted INTEGER, deletedClock TEXT, checklist TEXT, checklistClock TEXT",
         ]
       )
     }
