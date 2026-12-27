@@ -76,6 +76,10 @@ Honeydo's checklists. The agent decided how on 2026-12-26, in
 - **The limit is of the merged field,** as only the server sees what two phones
   added. A copy already past it, as after a release lowers it, still takes writes
   that add none.
+- **A refusal for the limit costs only the items added.** The phone sends the rest
+  again, since a check of another item, or a new title, did nothing wrong. It drops
+  every item the push added, even one that would fit, so that the retry always gets
+  through, whatever limit the server's release has.
 
 Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
 [issue #252](https://github.com/jubishop/project-starter/issues/252) moved here:

@@ -67,6 +67,24 @@ public enum RecordColumns {
     return changes.fields.isEmpty ? nil : changes
   }
 
+  // Leaves the phone's copy of a record with no items but those in `current`, the server's copy, and
+  // in `rest`, the writes it is yet to take, and merges in their other fields. It makes no copy of a
+  // record that neither the phone nor the server's answer has.
+  static func replaceItems(
+    of key: RecordKey,
+    with current: SyncRecord?,
+    and rest: SyncRecord,
+    in db: Database
+  ) throws {
+    guard var record = try fetch(key.type, id: key.id, in: db) ?? current else { return }
+    for (field, kind) in fields(key.type) {
+      if case .items = kind { record.fields[field] = nil }
+    }
+    if let current { record.merge(current.fields) }
+    record.merge(rest.fields)
+    try save(record, in: db)
+  }
+
   static func delete(_ key: RecordKey, in db: Database) throws {
     try db.execute(
       sql: "DELETE FROM \(quotedTable(key.type)) WHERE id = ?",

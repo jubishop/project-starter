@@ -79,6 +79,16 @@ public struct SyncField: Hashable, Sendable {
     return SyncField(changed)
   }
 
+  // This write to a field without the items it adds to `current`, or nil when it does nothing else.
+  // It keeps its clock, even one that only an item it leaves out had.
+  func withoutItems(addedTo current: SyncField?) -> SyncField? {
+    guard case .items(let items) = value else { return self }
+    var held: [UUID: SyncItem] = [:]
+    if case .items(let items)? = current?.value { held = items }
+    let kept = items.filter { id, item in item.isRemoved || held[id] != nil }
+    return kept.isEmpty && !items.isEmpty ? nil : SyncField(.items(kept), clock: clock)
+  }
+
   // What of this field the writes with these clocks set, or nil for nothing.
   func writes(where isIncluded: (SyncClock) -> Bool) -> SyncField? {
     guard case .items(let items) = value else { return isIncluded(clock) ? self : nil }
@@ -162,6 +172,16 @@ public struct SyncRecord: Hashable, Sendable {
   // and their fields.
   public func writes(where isIncluded: (SyncClock) -> Bool) -> SyncRecord {
     SyncRecord(type: type, id: id, fields: fields.writes(where: isIncluded))
+  }
+
+  // This write without the items it adds to `current`, the server's copy, or nil when it has none:
+  // all of it that no limit on how many items a field holds can refuse.
+  public func withoutItems(addedTo current: SyncRecord?) -> SyncRecord {
+    var rest = self
+    for (name, field) in fields {
+      rest.fields[name] = field.withoutItems(addedTo: current?.fields[name])
+    }
+    return rest
   }
 
   // A field's value, or for a field never written, what its type says it then reads as.

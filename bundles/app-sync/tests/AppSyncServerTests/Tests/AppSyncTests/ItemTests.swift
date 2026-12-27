@@ -84,9 +84,11 @@ struct ItemMergeTests {
       write(paint, clock(2), [.text: .string("Paint")]),
       write(chore, clock(2, 0, phoneB), [.text: .string("Clean up")])
     )
-    #expect(copy.items(.checklist).mapValues { $0.string(.text) } == [
-      sand: "Sand", paint: "Paint", chore: "Clean up",
-    ])
+    #expect(
+      copy.items(.checklist).mapValues { $0.string(.text) } == [
+        sand: "Sand", paint: "Paint", chore: "Clean up",
+      ]
+    )
   }
 
   // The item stays gone, and leaves nothing of what it said.
@@ -172,6 +174,21 @@ struct ItemMergeTests {
     #expect(changed)
     #expect(after.fields[.checklist]?.clock == clock(9))
     #expect(after.changes(since: before).fields.isEmpty)
+  }
+
+  // What is left adds no item, so no limit on their number refuses it.
+  @Test func leavesOutOnlyTheItemsAWriteAdds() {
+    let current = merged([start, removal(of: paint, clock(1))])
+    let kept = merged([
+      record(.task, chore, clock(2), [.title: .string("Fix the shed")]),
+      write(sand, clock(2), [.done: .bool(true)]), write(paint, clock(2), [.done: .bool(true)]),
+      removal(of: UUID(), clock(4)),
+    ])
+    #expect(kept.withoutItems(addedTo: current) == kept)
+    let added = write(chore, clock(3), [.text: .string("Clean up")])
+    #expect(merged([kept, added]).withoutItems(addedTo: current) == kept)
+    #expect(added.withoutItems(addedTo: current).fields.isEmpty)
+    #expect(merged([start, added]).withoutItems(addedTo: nil).fields.isEmpty)
   }
 
   // Generated writes and removals, as the server and phones may receive them.

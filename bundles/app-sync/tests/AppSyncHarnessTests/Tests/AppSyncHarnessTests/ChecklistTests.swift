@@ -80,6 +80,43 @@ struct ChecklistTests {
     }
   }
 
+  // Together the phones add more lines than the checklist's five. The server refuses the later push,
+  // which costs only the lines it adds.
+  @Test(arguments: [false, true])
+  func aPushPastTheLimitLosesOnlyTheLinesItAdds(laterPushesFirst: Bool) async throws {
+    try await withPhones(chores) { server, ann, ben in
+      try await server.session([ann, ben]) {
+        try addTask(on: ann)
+        #expect(try await server.settle(ann, ben) == [])
+
+        ben.time.set(10)
+        try write(sand, [.done: .bool(true)], on: ben)
+        for text in ["Lock up", "Clean up"] { try write(UUID(), [.text: .string(text)], on: ben) }
+        try ben.write(.task, shed, [.due: .string("2026-12-31")])
+        ann.time.set(20)
+        try write(sand, [.text: .string("Sand by hand")], on: ann)
+        try write(UUID(), [.text: .string("Buy paint")], on: ann)
+        try write(paint, [.done: .bool(true)], on: ann)
+        try ann.write(.task, shed, [.title: .string("Mend the shed")])
+
+        let differences =
+          laterPushesFirst ? try await server.settle(ann, ben) : try await server.settle(ben, ann)
+        #expect(differences == [])
+        var expected = ["Sand by hand": true, "Paint": true, "Sweep": false]
+        for text in laterPushesFirst ? ["Buy paint"] : ["Lock up", "Clean up"] {
+          expected[text] = false
+        }
+        for phone in [ann, ben] {
+          #expect(try lines(on: phone) == expected)
+          #expect(try phone.text(.title, of: .task, shed) == "Mend the shed")
+          #expect(try phone.text(.due, of: .task, shed) == "2026-12-31")
+        }
+        let refused = laterPushesFirst ? ben : ann
+        #expect(refused.reporter.reported == [.rejected(type: "task", reason: "OUTSIDE_LIMITS")])
+      }
+    }
+  }
+
   // A restored server gets the lines and the removals it lost, even from a phone that still holds
   // a line the other removed.
   @Test func aRestoredServerGetsTheChecklistBack() async throws {

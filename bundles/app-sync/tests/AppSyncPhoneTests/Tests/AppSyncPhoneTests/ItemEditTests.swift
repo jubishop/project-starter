@@ -141,7 +141,10 @@ struct ItemEditTests {
   @Test func aCycleTellsOnlyOfTheItemsOthersChanged() async throws {
     let observer = Observer()
     let transport = ScriptedTransport()
-    try await withEngine(chores, transport: transport, observer: observer) { store, engine, reporter throws in
+    try await withEngine(chores, transport: transport, observer: observer) {
+      store,
+      engine,
+      reporter throws in
       try addTask(to: store)
       #expect(await engine.sync() == .synced)
       let check = line(Self.sand, of: Self.task, Self.theirs, [.done: .bool(true)])
@@ -160,7 +163,93 @@ struct ItemEditTests {
     }
   }
 
-  // As when two phones together add more lines than the checklist takes.
+  // The other phone filled the checklist, so the server refuses a push that adds a line. Only that
+  // line goes, with what the person did to it while the push was on its way.
+  @Test func aRefusedLineCostsNoOtherEdit() async throws {
+    let transport = ScriptedTransport()
+    let server = LimitingServer()
+    let photo = Photo()
+    try await withEngine(chores, transport: transport) { store, engine, reporter throws in
+      transport.answer { try server.handle($0) }
+      try addTask(to: store)
+      #expect(await engine.sync() == .synced)
+      for _ in 0..<3 {
+        server.merge(line(UUID(), of: Self.task, Self.theirs, [.text: .string("Theirs")]))
+      }
+      let full = try #require(server.task)
+
+      let added = UUID()
+      try store.edit { edit in
+        try HeldPhotos.keep(photo.jpeg, address: photo.address, in: edit.db)
+        edit.write(
+          .task,
+          Self.task,
+          [.title: .string("Mend the shed"), .photo: .string(photo.address)]
+        )
+        edit.write(.task, Self.task, .checklist, item: Self.sand, [.done: .bool(true)])
+        edit.write(.task, Self.task, .checklist, item: added, [.text: .string("Lock up")])
+      }
+      let isFirst = Mutex(true)
+      transport.answer { request in
+        if request.httpMethod == "POST",
+          isFirst.withLock({ first in
+            defer { first = false }
+            return first
+          })
+        {
+          try store.edit { edit in
+            edit.write(.task, Self.task, .checklist, item: added, [.done: .bool(true)])
+            edit.write(.task, Self.task, .checklist, item: Self.paint, [.done: .bool(true)])
+          }
+        }
+        return try server.handle(request)
+      }
+      #expect(await engine.sync() == .synced)
+      // The first sync's push, the refused one, and what is left of it.
+      #expect(transport.calls.filter { $0 == "POST /v1/records" }.count == 3)
+      let task = try #require(server.task)
+      #expect(task.string(.title) == "Mend the shed")
+      #expect(Set(task.items(.checklist).keys) == Set(full.items(.checklist).keys))
+      for line in [Self.sand, Self.paint] {
+        #expect(task.items(.checklist)[line]?.bool(.done) == true)
+      }
+      #expect(reporter.reported == [.rejected(type: "task", reason: "OUTSIDE_LIMITS")])
+
+      // The photo still waits to upload, and then goes too.
+      let held = try #require(try store.record(.task, Self.task))
+      #expect(held.photos == [photo.address])
+      #expect(held.value(.checklist) == task.value(.checklist))
+      #expect(try store.outbox().waitingPhotos == 1)
+      #expect(await engine.syncWithPhotos() == .synced)
+      #expect(server.task == held)
+      #expect(try store.record(.task, Self.task) == held)
+      #expect(try store.outbox().isEmpty)
+    }
+  }
+
+  // The server has no copy of a task that is new.
+  @Test func aNewTaskWithTooManyLinesKeepsTheRest() async throws {
+    let transport = ScriptedTransport()
+    let server = LimitingServer()
+    try await withEngine(chores, transport: transport) { store, engine, reporter throws in
+      transport.answer { try server.handle($0) }
+      try store.edit { edit in
+        edit.write(.task, Self.task, [.title: .string("Fix the shed"), .list: .id(edit.member)])
+        for _ in 0..<6 {
+          edit.write(.task, Self.task, .checklist, item: UUID(), [.text: .string("Line")])
+        }
+      }
+      #expect(await engine.sync() == .synced)
+      let task = try #require(try store.record(.task, Self.task))
+      #expect(task.string(.title) == "Fix the shed")
+      #expect(task.fields[.checklist] == nil)
+      #expect(server.task == task)
+      #expect(try store.outbox().isEmpty)
+      #expect(reporter.reported == [.rejected(type: "task", reason: "OUTSIDE_LIMITS")])
+    }
+  }
+
+  // As when the server takes shorter lines than this build, with none that the push adds.
   @Test func aRejectionsCopyReplacesTheChecklist() async throws {
     let transport = ScriptedTransport()
     try await withEngine(chores, transport: transport) { store, engine, reporter throws in
@@ -181,6 +270,43 @@ struct ItemEditTests {
       #expect(await engine.sync() == .synced)
       #expect(try store.record(.task, Self.task) == current)
       #expect(reporter.reported == [.rejected(type: "task", reason: "OUTSIDE_LIMITS")])
+    }
+  }
+
+  // Takes pushes to the one task as the server does, limits included.
+  private final class LimitingServer: Sendable {
+    private let held = Mutex<SyncRecord?>(nil)
+
+    var task: SyncRecord? { held.withLock { $0 } }
+
+    func merge(_ write: SyncRecord) {
+      held.withLock { task in
+        var merged = task ?? SyncRecord(type: write.type, id: write.id)
+        merged.merge(write.fields)
+        task = merged
+      }
+    }
+
+    func handle(_ request: URLRequest) throws -> (status: Int, body: Data) {
+      guard request.httpMethod == "POST" else { return try ScriptedTransport.accepting(request) }
+      var rejections: [Rejection] = []
+      for write in try ScriptedTransport.pushed(request, in: chores) {
+        let current = task
+        do {
+          try write.validate(against: current)
+          merge(write)
+        } catch {
+          rejections.append(
+            Rejection(
+              type: write.type.rawValue,
+              id: write.id.uuidString,
+              reason: error,
+              current: current.map { WireRecord($0) }
+            )
+          )
+        }
+      }
+      return (200, try SyncJSON.encode(PushResponse(rejections: rejections)))
     }
   }
 

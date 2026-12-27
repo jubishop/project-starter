@@ -106,9 +106,11 @@ itself:
   later, so to undo one, add a new item. It leaves the item's ID and a clock, about
   100 bytes, in the record.
 - **The limit** counts no removed item. The server refuses a push that adds items
-  past it, with `OUTSIDE_LIMITS`, and the phone then takes the server's copy of the
-  whole record. Two phones can each add items offline, so have the app stop at half
-  the limit or less. Keep the largest record well within a push's 1 MiB.
+  past it, with `OUTSIDE_LIMITS`. The phone then drops the items that push added,
+  and sends the person's other edits to the record again. So that two phones that
+  each add items offline never lose one, have the app stop at half the limit, or
+  with more phones, at the limit divided by their number. Keep the largest record
+  well within a push's 1 MiB.
 - **Later,** a migration adds the field to a table as it does any other, with
   `addFields` and `reconcile`. A new field of the items themselves needs only
   `reconcile`.
