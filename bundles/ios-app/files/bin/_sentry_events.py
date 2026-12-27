@@ -22,7 +22,7 @@ COMMIT_TAG = "git-commit-hash"
 DERIVED_TAG = re.compile(r"ai_categorization\..+|app\.device|associated_event_id|device(?:\..+)?|dist|environment|"
                          r"handled|has_linked_error|interface_type|level|mechanism|os(?:\..+)?|release|user(?:\..+)?")
 METRICKIT = re.compile(r"mx_|MX")  # The mechanisms of what MetricKit reports, such as mx_hang_diagnostic.
-METRICKIT_CRASH = "MXCrashDiagnostic"
+METRICKIT_CRASH, METRICKIT_HANG = "MXCrashDiagnostic", "mx_hang_diagnostic"
 APP_HANG = "AppHang"  # The mechanism of the hangs that the SDK's own tracker reports.
 # The app's entry point: main, and the function of the Swift type marked @main, such as SampleApp.$main.
 ENTRY_POINT = re.compile(r"main|(?:.*\.)?\$main(?:\(\))?")
@@ -160,15 +160,33 @@ def from_hang_tracker(event):
     return any(found.get("type") == APP_HANG for found in mechanisms(event))
 
 
-def shares_issue(event):
-    """Whether the hang tracker's event has no frame in the app but its entry point, by which Sentry then groups every
-    such hang of its type, whatever caused each.
+def own_functions(event):
+    """Return the functions, None for one without a name, of the frames in the app on the exceptions' stacks, the main
+    thread's for a hang. Other threads' don't count: the SDK's own frames there are the app's too."""
+    return [frame.get("function") for exception in entries(event, "exception") for frame in frames(exception)
+            if frame.get("inApp")]
 
-    Only the exception's stack, the main thread's, counts: the SDK's own frames, on other threads, are the app's too.
+
+def only_entry_point(functions):
+    return bool(functions) and all(ENTRY_POINT.fullmatch(str(function)) for function in functions)
+
+
+def grouping(event):
+    """Return a line on whether unrelated hangs share the issue of a hang with no frame in the app but its entry point,
+    in a list, or an empty one.
+
+    Sentry groups the hang tracker's by that entry point, so every such hang of its type joins one issue, whatever
+    caused each. It groups MetricKit's by their system frames, and marks those without a name as the app's.
     """
-    own = [str(frame.get("function")) for exception in entries(event, "exception") for frame in frames(exception)
-           if frame.get("inApp")]
-    return from_hang_tracker(event) and bool(own) and all(map(ENTRY_POINT.fullmatch, own))
+    own = own_functions(event)
+    if from_hang_tracker(event) and only_entry_point(own):
+        return ["Shared issue: the stack's only frames in the app are its entry point, by which Sentry groups "
+                "unrelated hangs too, so never archive it"]
+    if any(found.get("type") == METRICKIT_HANG for found in mechanisms(event)) and only_entry_point(
+            [function for function in own if function]):
+        return ["Not shared: Sentry groups MetricKit's hangs by their system frames, so only similar hangs join this "
+                "issue"]
+    return []
 
 
 def sent_by_app(event):
@@ -399,7 +417,4 @@ def digest(event, saved):
     lines += ["Exception: " + described(exception) for exception in exceptions[-EXCEPTIONS:]]
     if len(exceptions) > EXCEPTIONS:
         lines.append(f"Exceptions: {len(exceptions) - EXCEPTIONS} more")
-    if shares_issue(event):
-        lines.append("Shared issue: the stack's only frames in the app are its entry point, by which Sentry groups "
-                     "unrelated hangs too, so never archive it")
-    return lines + stacks(event, saved) + app_contexts(event) + breadcrumbs(event)
+    return lines + grouping(event) + stacks(event, saved) + app_contexts(event) + breadcrumbs(event)

@@ -911,8 +911,18 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         self.assertNotIn("Shared issue", shown("AppHang", frame("Library.scan()", "App", True)))
         # Its own work that only a name like the entry point's gives away.
         self.assertNotIn("Shared issue", shown("AppHang", frame("Importer.main", "App", True)))
-        # Sentry groups MetricKit's by their system frames.
-        self.assertNotIn("Shared issue", shown("mx_hang_diagnostic"))
+
+        # Sentry groups MetricKit's by their system frames, and marks those without a name as the app's too.
+        line = ("    Not shared: Sentry groups MetricKit's hangs by their system frames, so only similar hangs join "
+                "this issue\n")
+        unnamed = frame(None, "UIKitCore", True)
+        for own in ((), (unnamed,)):
+            self.assertIn("(mechanism mx_hang_diagnostic)\n" + line, shown("mx_hang_diagnostic", *own))
+        # A frame of the app's own gives the issue another title, which asks no such question.
+        self.assertNotIn("hared", shown("mx_hang_diagnostic", unnamed, frame("Library.scan()", "App", True)))
+        self.assertNotIn("hared", shown("mx_cpu_exception_diagnostic"))
+        # The tracker's frame without a name may be the app's own, so nothing says that its issue is shared.
+        self.assertNotIn("hared", shown("AppHang", unnamed))
 
     def test_metrickits_report_dated_before_sentry_started_says_only_that_and_shows_both_ends_of_its_breadcrumbs(self):
         def shown(mechanism, version, start="2026-12-14T00:00:06Z", last=40):

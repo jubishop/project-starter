@@ -40,7 +40,8 @@ the stack in its JSON.
 
 When the hang tracker's stack has no frame in the app but its entry point, such as main, a line says that the issue is
 shared: Sentry groups by the app's frames, so unrelated hangs join the same issue, and archiving it would hide them.
-MetricKit's hangs get no such line, since Sentry groups those by their system frames.
+For a MetricKit hang whose only named frames in the app are its entry point, a line says that the issue isn't shared,
+since Sentry groups those by their system frames.
 
 Each context the app added has a line of its string, number, and boolean values, and of a nested value only the key.
 

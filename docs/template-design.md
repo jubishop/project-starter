@@ -1579,8 +1579,12 @@ gives the setup; these choices shaped it:
   caused each, and the archive of one from a device inside Apple hid three from a
   tester's phone. The digest says so rather than the script refusing, since
   closing reads no event, and only for `AppHang`: a MetricKit hang with the same
-  two frames was grouped by its system frames. It reads only the main thread's
-  stack, since Sentry marks the SDK's own frames on other threads as the app's.
+  two frames was grouped by its system frames. The digest says that too, since
+  its silence left a worker and a reviewer to fetch Sentry's grouping of the next
+  such hang, whose title is the same
+  ([issue #278](https://github.com/jubishop/project-starter/issues/278)). It
+  reads only the main thread's stack, since Sentry marks the SDK's own frames on
+  other threads as the app's.
   Whatever the verdict, `--release` with the App Store's release closes it, so a
   customer's next hang reopens it, for a short triage
   ([issue #265](https://github.com/jubishop/project-starter/issues/265)).
