@@ -7,8 +7,8 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 
 ### Synced
 
-In the `ios-app` bundle, `bin/check-ios` lets each of its steps have 1,048,576
-files open, on either Mac and whatever limit it started with
+In the `ios-app` bundle, `bin/check-ios` starts each of its steps with a soft
+limit of 1,048,576 open files, on either Mac and whatever limit it started with
 ([issue #272](https://github.com/jubishop/project-starter/issues/272)). On the
 second Mac, a process starts with a limit of 256, so package tests that hold
 many databases at once could fail there with `unable to open database file` and

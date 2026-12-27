@@ -528,8 +528,10 @@ during a try or mid-run. After that, it tries for no more lanes.
   1,048,576 in an agent's session on the primary Mac, so package tests that
   passed on one failed on the other with `unable to open database file`
   ([issue #272](https://github.com/jubishop/project-starter/issues/272)).
-  `bin/check-ios` therefore gives its steps the second number wherever it
-  runs, whatever limit it started with.
+  `bin/check-ios` therefore gives its steps the second number, a soft limit,
+  wherever it runs, whatever limit it started with. macOS stops a process
+  sooner, at its `kern.maxfilesperproc`: on 2026-12-27, 245,760 files on the
+  primary Mac and 122,880 on the second.
 
 ### Tests
 

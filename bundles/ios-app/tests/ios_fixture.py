@@ -76,7 +76,7 @@ TELEMETRY = Path("Packages/AppTelemetry/Package.swift")
 with open(os.environ["FAKE_EVENTS"], "a") as stream:
     stream.write(json.dumps([tool, *args]) + "\n")
 if "FAKE_OPEN_FILES" in os.environ:
-    # How many files each call may have open.
+    # Each call's soft limit on open files.
     with open(os.environ["FAKE_OPEN_FILES"], "a") as stream:
         stream.write(json.dumps([tool, resource.getrlimit(resource.RLIMIT_NOFILE)[0]]) + "\n")
 

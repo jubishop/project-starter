@@ -366,7 +366,7 @@ Test case 'ListTests/shows()' passed on 'My Mac - App (3077)' (0.002 seconds)
             self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
             self.assertRegex(output.read_text(), r"\nPackage tests in ios/AppKit: still running after \d+ minutes; ")
 
-    def test_each_step_may_open_as_many_files_whatever_limit_the_check_starts_with(self):
+    def test_each_step_has_the_same_open_file_limit_whatever_limit_the_check_starts_with(self):
         limits, hard = self.base / "open-files.jsonl", resource.getrlimit(resource.RLIMIT_NOFILE)[1]
         # What macOS gives a process, as over SSH, and a higher one, as in some terminals.
         for soft in (256, 2048):
