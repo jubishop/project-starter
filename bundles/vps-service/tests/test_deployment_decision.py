@@ -1,5 +1,5 @@
 """bin/deployment-decision skips a deployment only when every commit since the last one carries a reviewed skip or
-changes only Markdown outside the deploy kit.
+changes only Markdown and the paths of the deploySkipPaths setting, outside the deploy kit.
 
 The trailers take the service's name, such as Groceries-Deploy for groceries. Fake gh reports the last successful
 production deployment; Git reads the fixture adopter's real history.
@@ -76,6 +76,77 @@ class DeploymentDecisionTests(Fixture):
             app.git('commit', '-q', '-m', 'Move the alert page')
             moved = app.git('rev-parse', 'HEAD')
             self.assertEqual(self.decide(app, moved, DEPLOYED=head)[0], 'deploy=true')
+
+    def test_a_commit_that_changes_only_listed_paths_skips_without_the_trailers(self):
+        app = self.app()
+        deployed = app.configure(deploySkipPaths=['ios/', 'server/Tests', 'ops/', 'bin/tool'])
+        head = app.commit('Change the app', 'ios/App.swift')
+        decision, reason = self.decide(app, head, DEPLOYED=deployed)
+        self.assertEqual(decision, 'deploy=false')
+        self.assertIn('Skipping deployment: it changes only deploySkipPaths and Markdown', reason)
+        with self.subTest('so does an earlier one, one with Markdown too, and one to a listed file'):
+            (app.adopter / 'docs').mkdir(exist_ok=True)
+            (app.adopter / 'docs/guide.md').write_text('Changed with the app\n')
+            app.commit('Change the app and document it', 'ios/App.swift')
+            app.commit('Change a tool', 'bin/tool')
+            head = app.commit('Test the server', 'server/Tests/ServerTests.swift')
+            self.assertEqual(self.decide(app, head, DEPLOYED=deployed)[0], 'deploy=false')
+        with self.subTest('a file moved between listed paths skips'):
+            app.git('mv', 'ios/App.swift', 'server/Tests/App.swift')
+            app.git('commit', '-q', '-m', 'Move a file')
+            skipped = app.git('rev-parse', 'HEAD')
+            self.assertEqual(self.decide(app, skipped, DEPLOYED=deployed)[0], 'deploy=false')
+
+        def deploys(why, deployed=skipped):
+            with self.subTest(why):
+                revision = app.git('rev-parse', 'HEAD')
+                self.assertEqual(self.decide(app, revision, DEPLOYED=deployed)[0], 'deploy=true')
+            app.git('reset', '-q', '--hard', skipped)
+
+        app.commit('Change the server', 'server/Sources/App.swift')
+        earlier = app.commit('Change the app', 'ios/App.swift')
+        self.assertIn(f"{app.git('rev-parse', earlier + '^')} is neither a reviewed skip nor only "
+                      'deploySkipPaths and Markdown outside the kit', self.decide(app, earlier, DEPLOYED=skipped)[1])
+        deploys('an earlier commit changes another path')
+        (app.adopter / 'ios').mkdir(exist_ok=True)
+        (app.adopter / 'ios/App.swift').write_text('Changed with the server\n')
+        app.commit('Change both', 'server/Sources/App.swift')
+        deploys('a commit also changes another path')
+        for path in ('ios-server/App.swift', 'server/TestsSupport.swift', 'bin/tool2', 'other/ios/App.swift'):
+            app.commit('Change another file', path)
+            deploys(f'{path} only starts or ends like a listed path')
+        app.commit('Change the check', 'ops/host/check.py')
+        deploys('a listed path holds the deploy kit')
+        app.commit('Change a test', 'ios/Tests.swift')
+        app.git('mv', 'app.txt', 'ios/app.txt')
+        app.git('commit', '-q', '-m', 'Move the app in')
+        deploys('a file moves in from another path')
+        app.git('mv', 'server/Tests/App.swift', 'App.swift')
+        app.git('commit', '-q', '-m', 'Move a file out')
+        deploys('a file moves out to another path')
+        app.git('commit', '-q', '--allow-empty', '-m', 'Change nothing')
+        deploys('an empty commit')
+        app.git('checkout', '-q', '-b', 'side')
+        app.commit('Change the app on the side', 'ios/Side.swift')
+        app.git('checkout', '-q', 'main')
+        app.commit('Change the app', 'ios/App.swift')
+        app.git('merge', '-q', '--no-ff', '-m', 'Merge the side', 'side')
+        deploys('a merge commit')
+
+    def test_a_list_needs_no_kit_installation_and_a_bad_one_stops(self):
+        app, _ = self.deployed()
+        app.configure(deploySkipPaths=['ios/'])
+        # deploy-ci refuses a host whose kit differs from the revision's.
+        revision, result = app.release_and_deploy()
+        self.assertIn(f'DEPLOY SUCCEEDED: {revision}', result.stdout)
+        for paths in ('ios/', None, {'ios': True}, [7], [''], ['.'], ['/ios'], ['server/../ios'], ['./ios'], ['ios//'],
+                      ['ios/*'], [':(glob)ios']):
+            with self.subTest(paths=paths):
+                revision = app.configure(deploySkipPaths=paths)
+                for result in (app.run_tool('deployment-decision', 'pull_request', 'refs/pull/1/merge', revision,
+                                            check=False), app.install_kit(check=False)):
+                    self.assertEqual((result.returncode, result.stdout), (1, ''))
+                    self.assertIn('deploySkipPaths must be a list of', result.stderr)
 
 
 if __name__ == '__main__':

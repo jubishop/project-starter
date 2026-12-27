@@ -51,6 +51,27 @@ whose artifact was already gone. Any answer still decides at once, even a 502 or
 retries, so a long `healthChecks` list can't outlast the job, and the retries are
 in Python, since curl's `--retry` doesn't count a reset as transient.
 
+## Paths that never deploy
+
+`deploySkipPaths` lets `bin/deployment-decision` skip a commit by its paths
+([issue #276](https://github.com/jubishop/project-starter/issues/276)). In a
+repository that holds an app and its server, whether a commit deploys mostly
+follows from its paths, and one of Honeydo's that touched only a UI test
+redeployed production because it lacked the trailers. Eight more of the 25
+commits since its deployment began needed trailers that a list spares.
+
+- It is opt-in, and the page has each adopter check its own list against its
+  build, since a wrong one keeps a server change out of production.
+- The kit's settings leave it out, so adopting or changing a list installs no
+  kit, and `check_settings` in the kit, production code, needn't know it. A
+  tool that gives `check_settings` the bundle's settings straight from
+  `.project-starter.json` takes them from `settings_text` in
+  `bin/_vps_service.py` instead.
+- It takes plain paths, not patterns, so a list says what it covers, and
+  `ios` never covers `ios-server`.
+- A malformed list stops the decision rather than deploying: a pull request then
+  shows the mistake, and it skips nothing.
+
 ## Backups
 
 `host-job` generalizes Screenr's PostgreSQL backup, restore check, backup

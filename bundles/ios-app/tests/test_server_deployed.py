@@ -79,6 +79,19 @@ class DeployedByVpsService(Server):
         self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.1b10")
         self.assertIn("build-10", self.asc.groups[self.group]["builds"])
 
+    def test_a_commit_to_paths_that_never_deploy_holds_up_nothing(self):
+        change = self.commit("✨ feat(ios): Search faster", {"ios/App/Search.swift": "// Search\n"})
+        self.assert_refused("bin/testflight", why=change + " is neither a reviewed skip")
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["vps-service"]["deploySkipPaths"] = ["ios/"]
+        # A version commit is one too, so it needs no trailers.
+        manifest["bundles"]["ios-app"]["versionTrailers"] = {}
+        self.deploy(self.commit("List them", {".project-starter.json": json.dumps(manifest, indent=2) + "\n"}))
+        for release in ("v1.0.1b10", "v1.0.1b11"):
+            self.commit(f"✨ feat(ios): Search faster for {release}", {"ios/App/Search.swift": f"// {release}\n"})
+            self.run_command("bin/testflight")
+            self.assertEqual(self.git("tag", "--points-at", "HEAD"), release)
+
     def test_a_deployment_that_cannot_be_read_stops_a_release(self):
         self.write_state("gh.json", {"api_fails": True})
         self.assert_refused("bin/testflight", why="the last production deployment could not be checked (")
