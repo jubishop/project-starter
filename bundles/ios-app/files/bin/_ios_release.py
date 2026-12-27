@@ -358,7 +358,7 @@ def server_gap(revision):
     if bundled:
         decision = runpy.run_path(str(ROOT / "bin/deployment-decision"))
         found = _checks.bundle_settings(SERVER_BUNDLE, "repository", "service")
-        gap = decision["undeployed_change"](commit, found)
+        gap = decision["undeployed_change"](commit, found["repository"], decision["trailer_prefix"](found["service"]))
         return None if gap is None or deployed_since(decision, found["repository"], commit) else gap
     try:
         result = subprocess.run([str(own)], cwd=ROOT, env=app.environment(), stdin=subprocess.DEVNULL,

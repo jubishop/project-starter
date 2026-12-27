@@ -35,9 +35,9 @@ it has only the Low Power Mode, from the failure itself.
 A stack is numbered from the innermost frame, and shows up to 12: the first 4, then the app's own, then the next
 innermost. When the app sent the event itself, it starts after the Sentry SDK's own frames, which only captured the
 event. Where that leaves out frames, a last line gives how many, how many of those are in the app, and the show_event.py
-call that prints the whole stack. For what MetricKit reported, it gives a summarize_metrickit_diagnostic.py call in the stack's place,
-since Sentry cuts those stacks short and marks frames without a name as the app's; when the event attaches no raw
-diagnostic, print Sentry's stack with show_event.py.
+call that prints the whole stack. For what MetricKit reported, it gives a summarize_metrickit_diagnostic.py call in the
+stack's place, since Sentry cuts those stacks short and marks frames without a name as the app's; when the event
+attaches no raw diagnostic, print Sentry's stack with show_event.py.
 
 When the hang tracker's stack has no frame in the app but its entry point, such as main, a line says that the issue is
 shared: Sentry groups by the app's frames, so unrelated hangs join the same issue, and archiving it would hide them.

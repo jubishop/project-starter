@@ -465,6 +465,10 @@ the folder that `bin/package-release` packs. When a build starts to read a
 listed path, remove that path in the same commit. Leave out any path you aren't
 sure of: its commits deploy, or carry the trailers.
 
+Each decision reads the list of the commit that would deploy or be released, so
+one added later never covers an older upload that the iOS release commands
+distribute.
+
 The kit leaves the list out, so changing it needs no kit installation. The
 commit that changes only the list deploys unless it has the trailers, since
 `.project-starter.json` holds the kit's settings too.

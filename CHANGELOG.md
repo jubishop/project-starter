@@ -12,8 +12,9 @@ folders that no release or deploy kit holds, such as `ios/`
 ([issue #276](https://github.com/jubishop/project-starter/issues/276)). A commit
 that changes only those and Markdown then skips deployment without the skip
 trailers, by `bin/deployment-decision` and in the check that the iOS release
-commands make of the server. Any other path, the deploy kit, a merge commit, and
-any doubt still deploy. The page says how to
+commands make of the server, each reading the list of the commit it judges. Any
+other path, the deploy kit, a merge commit, and any doubt still deploy. The page
+says how to
 [check a list](bundles/vps-service/files/docs/vps-service/README.md#paths-that-never-deploy),
 since a wrong one keeps a server change out of production. Without the setting,
 nothing changes.

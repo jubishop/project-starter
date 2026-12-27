@@ -67,6 +67,10 @@ commits since its deployment began needed trailers that a list spares.
   tool that gives `check_settings` the bundle's settings straight from
   `.project-starter.json` takes them from `settings_text` in
   `bin/_vps_service.py` instead.
+- The decision reads the list from Git at the revision it judges, not from the
+  checkout's files. `bin/testflight --distribute-only` runs from any checkout,
+  so a list written after an upload, or not yet committed, could otherwise hide
+  a server change that the upload needs.
 - It takes plain paths, not patterns, so a list says what it covers, and
   `ios` never covers `ios-server`.
 - A malformed list stops the decision rather than deploying: a pull request then

@@ -6,8 +6,8 @@ Usage: bin/deployment-decision EVENT REF REVISION
 The check workflow's release job runs this before it uploads the release. A push to main skips deployment only when
 every commit since the last successful production deployment changes only Markdown and the paths that the
 deploySkipPaths setting lists, outside the deploy kit, or carries a reviewed skip, a final trailer paragraph with
-SERVICE-Deploy: skip and one SERVICE-Deploy-Reason, such as Groceries-Deploy for the groceries service. Any doubt
-deploys, but a deploySkipPaths that isn't a list of plain paths exits 1. See
+SERVICE-Deploy: skip and one SERVICE-Deploy-Reason, such as Groceries-Deploy for the groceries service. The list is
+REVISION's own. Any doubt deploys, but a deploySkipPaths that isn't a list of plain paths exits 1. See
 docs/vps-service/README.md#skipping-a-deployment.
 """
 import json
@@ -34,6 +34,16 @@ def git(*args):
 def within(path, roots):
     """Return whether a path from Git is one of these files or in one of these folders."""
     return any((path + b'/').startswith(root.removesuffix('/').encode() + b'/') for root in roots)
+
+
+def listed_paths(revision):
+    """Return the paths that deploySkipPaths lists at a revision.
+
+    Only that list fits what the revision's release reads. The checkout's can differ: the iOS release commands also ask
+    about an older upload, and about origin/main from a checkout behind it.
+    """
+    manifest = json.loads(git('show', f'{revision}:.project-starter.json'))
+    return skip_paths(manifest.get('bundles', {}).get(BUNDLE, {}))
 
 
 def skippable(listed):
@@ -84,11 +94,11 @@ def last_deployed_revision(repository):
     return None
 
 
-def undeployed_change(revision, settings):
-    """Explain why skipping could leave a change out of production, or return None, given the bundle's settings."""
+def undeployed_change(revision, repository, prefix):
+    """Explain why skipping could leave a change out of production, or return None."""
     try:
-        prefix, listed = trailer_prefix(settings['service']), skip_paths(settings)
-        deployed = last_deployed_revision(settings['repository'])
+        listed = listed_paths(revision)
+        deployed = last_deployed_revision(repository)
         if deployed is None:
             return 'no successful production deployment was found'
         if not isinstance(deployed, str) or not re.fullmatch(r'[0-9a-f]{40}', deployed):
@@ -115,15 +125,16 @@ def main():
     if len(sys.argv) != 4:
         raise ValueError('Usage: bin/deployment-decision EVENT REF REVISION')
     event, ref, revision = sys.argv[1:]
+    if not re.fullmatch(r'[0-9a-f]{40}', revision):
+        raise ValueError('Expected a full commit SHA.')
     settings = bundle_settings(BUNDLE, 'repository', 'service')
-    listed = skip_paths(settings)
+    prefix = trailer_prefix(settings['service'])
+    listed = listed_paths(revision)  # In a pull request too, so that it shows a bad list.
     deploy = ref == 'refs/heads/main' and event in {'push', 'workflow_dispatch'}
     if deploy and event == 'push':
-        if not re.fullmatch(r'[0-9a-f]{40}', revision):
-            raise ValueError('Expected a full commit SHA.')
-        reason = skip_reason(revision, trailer_prefix(settings['service']), listed)
+        reason = skip_reason(revision, prefix, listed)
         if reason is not None:
-            problem = undeployed_change(revision, settings)
+            problem = undeployed_change(revision, settings['repository'], prefix)
             if problem is None:
                 deploy = False
                 print('Skipping deployment: ' + reason, file=sys.stderr)

@@ -92,6 +92,24 @@ class DeployedByVpsService(Server):
             self.run_command("bin/testflight")
             self.assertEqual(self.git("tag", "--points-at", "HEAD"), release)
 
+    def test_the_released_commits_own_list_decides_what_never_deploys(self):
+        uploaded = self.upload_without_distributing()
+        self.deploy("v1.0b9")
+        search = self.git("rev-parse", uploaded + "~2")
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["vps-service"]["deploySkipPaths"] = ["ios/"]
+        listed = self.commit("List them", {".project-starter.json": json.dumps(manifest, indent=2) + "\n"})
+        # The older upload's server could read what a later commit lists.
+        self.assert_refused(*DISTRIBUTE, why=search + " is neither a reviewed skip nor only Markdown outside the kit")
+        # A checkout behind main doesn't have main's list, which a refresh from there releases by.
+        self.commit("✨ feat(ios): Search faster", {"ios/App/Search.swift": "// Faster\n"})
+        self.deploy(listed)
+        self.asc.age("build-10", 80)
+        self.asc.builds["build-10"]["installs"] = 1
+        self.git("checkout", "--quiet", uploaded)
+        self.assertIn("==> Dry run: this would release origin/main now.\n",
+                      self.run_command("bin/refresh-testflight", "--dry-run").stdout)
+
     def test_a_deployment_that_cannot_be_read_stops_a_release(self):
         self.write_state("gh.json", {"api_fails": True})
         self.assert_refused("bin/testflight", why="the last production deployment could not be checked (")
