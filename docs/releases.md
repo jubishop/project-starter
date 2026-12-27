@@ -292,9 +292,7 @@ setting, or changing it, changes nothing that runs, so it may go in a
 sync-only commit. Add it whenever an adopter starts deciding deployment from
 every commit since its last deployment, at adoption or later, as the
 [engineering policy](../starter/docs/foundation/engineering-policy.md#deployment-decisions)
-tells the adopter. An adopter that reads skip trailers only from the pushed
-commit, as news does, records none, since `[skip ci]` already keeps its sync
-commits from deploying.
+tells the adopter.
 
 ## Sync-only releases
 
