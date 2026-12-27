@@ -127,6 +127,10 @@ Xcode's Simulator app does, or because a Simulator didn't launch it, the check
 runs those once more, says so, and passes if they pass. Any other failure
 fails the check.
 
+Each step's output goes only to the log that the check names as the step starts.
+Every 10 minutes in which that log grew, the check prints that the step is still
+running, with about how many tests have finished.
+
 When the check stops a test run itself, at its time limit or after 15 minutes
 without output, that takes over half a minute, since Xcode first finishes the
 result bundle beside the run's log. The bundle names the test that hung, and has

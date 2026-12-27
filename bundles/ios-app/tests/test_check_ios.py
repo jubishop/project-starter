@@ -8,12 +8,27 @@ import resource
 import shutil
 import unittest
 
-from ios_fixture import HANG_GUARD, RUNTIMES, TEMPLATE, Fixture
+from ios_fixture import HANG_GUARD, RUNTIMES, TEMPLATE, Fixture, write_tool
 
 CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus",
                "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
 # How a check whose pass can't count starts.
 UNRECORDED = "This check's pass won't be recorded"
+# A swift whose package tests print whatever the test adds to the file tests, until the test makes the file done.
+WRITING = """
+import os, sys, time
+from pathlib import Path
+base = Path(os.environ["FAKE_STEP"])
+if sys.argv[1:] == ["--version"]:
+    print("swift-driver version: 1.0 Apple Swift version 6.4")
+    sys.exit()
+deadline = time.monotonic() + HANG_GUARD
+with open(base / "tests") as tests:
+    while not (base / "done").exists() and time.monotonic() < deadline:
+        print(tests.read(), end="", flush=True)
+        time.sleep(0.02)
+print("Executed 3 tests, with 0 failures (0 unexpected)")
+"""
 
 
 class CheckIOSTests(Fixture):
@@ -67,6 +82,7 @@ class CheckIOSTests(Fixture):
         self.assertRegex(record["toolchain"], r"^Xcode 27\.0 Build version 27A266a; check scripts [0-9a-f]{12}$")
         self.assertIn(f"Check evidence: {run}\n", result.stdout)
         self.assertNotIn(UNRECORDED, result.stdout)
+        self.assertNotIn("still running", result.stdout)
 
         # A reuse and a verification accept the recorded pass without running anything.
         self.clear_events()
@@ -302,8 +318,10 @@ class CheckIOSTests(Fixture):
         result = self.check("--test-timeout", "0.02", check=1, FAKE_HOLD_test=str(self.base / "never-tests"))
         self.assertIn("Tests on iPhone: stopped after 0.02 minutes without finishing", result.stderr)
         self.assertEqual(self.left(), [])
-        result = self.check(check=1, FAKE_HOLD_LINT=str(self.base / "never-lint"), IOS_APP_CHECK_QUIET_MINUTES="0.02")
+        result = self.check(check=1, FAKE_HOLD_LINT=str(self.base / "never-lint"), IOS_APP_CHECK_QUIET_MINUTES="0.02",
+                            IOS_APP_CHECK_PROGRESS_MINUTES="0.002")
         self.assertIn("Swift format check: stopped after 0.02 minutes without output", result.stderr)
+        self.assertNotIn("still running", result.stdout)
         # Every stop ends the step's processes; a terminated check shows it once the step has started.
         process, output = self.start(FAKE_HOLD_test=str(self.base / "terminated"))
         self.wait_for(self.base / "terminated.started", "the tests", process)
@@ -312,6 +330,41 @@ class CheckIOSTests(Fixture):
         with self.assertRaises(ProcessLookupError):
             os.kill(int((self.base / "terminated.started").read_text()), 0)
         self.assertEqual(self.left(), [])
+
+    def test_a_step_that_keeps_writing_prints_its_progress_with_the_tests_that_finished(self):
+        write_tool(self.tools, "swift", WRITING)
+        tests, done = self.base / "tests", self.base / "done"
+        by_themselves = '''\
+◇ Test readsSettings() started.
+✔ Test readsSettings() passed after 0.087 seconds.
+✘ Test "names each setting" failed after 0.088 seconds with 1 issue.
+✔ Suite SettingsTests passed after 0.088 seconds.
+✔ Test run with 2 tests in 1 suite passed after 0.089 seconds.
+Test Case '-[KitTests.ListTests testList]' started.
+Test Case '-[KitTests.ListTests testList]' passed (0.001 seconds).
+Test Suite 'All tests' passed at 2026-12-27 08:44:33.725.
+'''
+        # xcodebuild names a test once for each of its arguments.
+        in_parallel = '''\
+Test case 'ListTests/shows(_:)' passed on 'Clone 1 of App - xctest (72027)' (0.000 seconds)
+Test case 'ListTests/shows(_:)' passed on 'Clone 2 of App - xctest (72028)' (0.000 seconds)
+'''
+        # On My Mac, a test's own line comes through beside xcodebuild's.
+        on_my_mac = '''\
+✔ Test "shows a list" passed after 0.002 seconds.
+Test case 'ListTests/shows()' passed on 'My Mac - App (3077)' (0.002 seconds)
+'''
+        for parts in ([(by_themselves, 3), (in_parallel, 4)], [(on_my_mac, 1)]):
+            tests.write_text("")
+            done.unlink(missing_ok=True)
+            process, output = self.start(FAKE_STEP=str(self.base), IOS_APP_CHECK_PROGRESS_MINUTES="0.002")
+            for text, finished in parts:
+                with tests.open("a") as stream:
+                    stream.write(text)
+                self.wait_for_text(output, f"; tests finished: {finished}\n", process)
+            done.touch()
+            self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+            self.assertRegex(output.read_text(), r"\nPackage tests in ios/AppKit: still running after \d+ minutes; ")
 
     def test_each_step_may_open_as_many_files_whatever_limit_the_check_starts_with(self):
         limits, hard = self.base / "open-files.jsonl", resource.getrlimit(resource.RLIMIT_NOFILE)[1]

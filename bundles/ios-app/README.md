@@ -112,8 +112,12 @@ pass and the gate's approval.
   the display awake. It fails on any
   warning, [every time](#warnings-in-incremental-builds), or skipped test,
   and stops a step past its time limit or silent for 15 minutes, which
-  [keeps its result bundle](#result-bundles-of-stopped-steps). However it
-  is stopped, short of SIGKILL, it deletes its
+  [keeps its result bundle](#result-bundles-of-stopped-steps). Every 10
+  minutes in which a step's log grew, it prints that the step is still
+  running, since an agent that waits on the check takes 30 minutes without
+  output for a stall
+  ([issue #274](https://github.com/jubishop/project-starter/issues/274)).
+  However it is stopped, short of SIGKILL, it deletes its
   Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
   only the first counts (`bin/_ios_stops.py`). No other thread it starts can
   take one, since on Linux that left the check running

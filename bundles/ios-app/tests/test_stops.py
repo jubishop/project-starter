@@ -246,12 +246,15 @@ os.execv({str(fakes / "xcodebuild")!r}, sys.argv)
     def test_a_test_run_past_its_limit_leaves_its_result_bundle_and_shows_its_last_output(self):
         # As a shell starts a background job, with SIGINT ignored.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        process, output = self.start_tests("--test-timeout", "0.1", FAKE_LATE_OUTPUT="ld: warning: old library\n")
+        process, output = self.start_tests("--test-timeout", "0.1", FAKE_LATE_OUTPUT="ld: warning: old library\n",
+                                           IOS_APP_CHECK_PROGRESS_MINUTES="0.002")
         self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
         self.assertTrue((self.bundle() / "Info.plist").exists(), output.read_text())
         report = output.read_text()
         self.assertIn("The last test began\nTests on iPhone: stopped after 0.1 minutes without finishing; see ", report)
         self.assertIn(f" and {self.bundle()}\n", report)
+        # The hung run wrote nothing after its first line, so the check said once that it was still running.
+        self.assertEqual(report.count("Tests on iPhone: still running after"), 1, report)
         self.assert_no_simulators(report)
         self.assertTrue(self.starts_over())
 
