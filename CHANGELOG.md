@@ -3,6 +3,57 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.49.0 — 2026-12-26
+
+### Synced
+
+In the `app-sync` bundle, a field can hold a small set of items, such as a task's
+checklist, that two people may change at once
+([issue #270](https://github.com/jubishop/project-starter/issues/270)). A field
+kept only its latest write, so when two phones changed a checklist, one lost its
+changes. Now `.mutable(.items(upTo:_:))` defines a field whose items merge one by
+one, and each item's fields one by one, by the rule that records already use. A
+removed item stays removed. The server refuses a push that adds items past the
+limit, names a field that items don't have, or gives one a value outside its
+limits. The adopter page says how to
+[define, read, and write such a field](bundles/app-sync/files/docs/app-sync/README.md#items).
+
+A record's typed reads, such as `string` and `bool`, now come from a protocol,
+`FieldHolder`, which items share. `SyncRecord.changes(since:)` gives what a merge
+changed, which the server's `recordChanged` can use too.
+
+An app without such a field stores, sends, and merges what it did. An adopter that
+doesn't enable `app-sync` receives only the new version.
+
+### Manual follow-up
+
+Only for the adopters that enable `app-sync`, Groceries and Honeydo; every other
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles) of the shared,
+phone's, and server's packages, so it goes through a pull request, with
+`bin/check --full`. Neither app needs any other change. Honeydo's checklists are
+work of their own.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git
+2.98.0, with `app-sync`'s Swift package tests on the Mac and in the iOS 27.3
+Simulator with Xcode 27.3, and `bin/check-linux` passed them on Ubuntu 26.04.1
+with Python 3.14.4 and Git 2.56.1. In the `swift:latest` container, the shared and
+server packages' tests passed, and both sample apps' static servers passed
+`bin/smoke-server`.
+
+Two phones that edited one checklist offline, and the server, ended with the same
+items, whichever phone synced first. With the merge changed to go by the whole
+field's clock, that test failed. A phone on a build without the field synced the
+rest of its tasks, and got the checklist after an update that adds the field and
+reconciles.
+
+In disposable clones synced to this release's code, the tests of Groceries' and
+Honeydo's own Swift packages passed on the Mac without any other change, as did
+Groceries' script tests.
+
 ## 4.48.0 — 2026-12-26
 
 ### Synced
