@@ -4,6 +4,7 @@ tools."""
 import hashlib
 import json
 import os
+import resource
 import shutil
 import unittest
 
@@ -311,6 +312,16 @@ class CheckIOSTests(Fixture):
         with self.assertRaises(ProcessLookupError):
             os.kill(int((self.base / "terminated.started").read_text()), 0)
         self.assertEqual(self.left(), [])
+
+    def test_each_step_may_open_as_many_files_whatever_limit_the_check_starts_with(self):
+        limits, hard = self.base / "open-files.jsonl", resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        # What macOS gives a process, as over SSH, and a higher one, as in some terminals.
+        for soft in (256, 2048):
+            self.run_command("/bin/sh", "-c", f'ulimit -Sn {soft} && exec "$0"', str(self.repo / "bin/check-ios"),
+                             env={"FAKE_OPEN_FILES": str(limits)})
+        calls = [json.loads(line) for line in limits.read_text().splitlines()]
+        self.assertLessEqual({"swift", "xcodebuild", "xcrun"}, {tool for tool, _ in calls})
+        self.assertEqual({limit for _, limit in calls}, {min(1_048_576, hard)})
 
     def test_deletes_the_simulators_of_checks_that_ended_and_keeps_those_of_running_ones(self):
         ended, running = "ios-app-check-other-999999", f"ios-app-check-other-{os.getpid()}"

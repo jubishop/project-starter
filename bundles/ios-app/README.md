@@ -520,6 +520,12 @@ during a try or mid-run. After that, it tries for no more lanes.
   after a week. Pushes and checkouts hold `mirror.lock` shared, and deleting
   refs and `git gc` need it alone, so they wait for a later check while
   another check uses the mirror.
+- **Open files:** a process there starts with a limit of 256, against
+  1,048,576 in an agent's session on the primary Mac, so package tests that
+  passed on one failed on the other with `unable to open database file`
+  ([issue #272](https://github.com/jubishop/project-starter/issues/272)).
+  `bin/check-ios` therefore gives its steps the second number wherever it
+  runs, whatever limit it started with.
 
 ### Tests
 

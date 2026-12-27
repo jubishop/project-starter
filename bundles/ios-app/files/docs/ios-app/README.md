@@ -107,6 +107,9 @@ A script of your own that builds in one of the check's folders, such as
 `.build/xcode/packages/server`, first calls `prepare_builds()` in
 `bin/_ios_app.py`, or the check deletes what it built.
 
+Each step, such as a package's tests, may have 1,048,576 files open on either
+Mac, so tests that open many at once needn't raise the limit themselves.
+
 A test plan whose tests can run in parallel runs them on as many Simulators
 as `bin/check-ios` allows: its lane's limit on the second Mac, and on this one
 3, or 2 while another check holds a validation slot. The environment variables

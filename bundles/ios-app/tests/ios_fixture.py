@@ -68,13 +68,17 @@ APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n",
              "ios/AppKit/Sources/AppKit/Kit.swift": "struct Kit {}\n",
              "ios/README.md": "# App\n", "README.md": "# Fixture\n"}
 FAKE = r'''
-import fcntl, json, os, sys, time, uuid
+import fcntl, json, os, resource, sys, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 TELEMETRY = Path("Packages/AppTelemetry/Package.swift")
 with open(os.environ["FAKE_EVENTS"], "a") as stream:
     stream.write(json.dumps([tool, *args]) + "\n")
+if "FAKE_OPEN_FILES" in os.environ:
+    # How many files each call may have open.
+    with open(os.environ["FAKE_OPEN_FILES"], "a") as stream:
+        stream.write(json.dumps([tool, resource.getrlimit(resource.RLIMIT_NOFILE)[0]]) + "\n")
 
 
 def setting(name, default=""):
