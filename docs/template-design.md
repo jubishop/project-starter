@@ -1638,6 +1638,10 @@ gives the setup; these choices shaped it:
   counted only the app's frames, so where those were all shown, nothing said
   that the frames between them were missing, and agents went on writing Python
   to find them. The caps stay, so only a triage that needs the rest pays for it.
+- A breadcrumb's time keeps its zone
+  ([issue #280](https://github.com/jubishop/project-starter/issues/280)).
+  PodHaven's log reader takes a time without one as Pacific, so one copied from
+  the digest found nothing, which read as an empty log.
 - The digest gives the tags the app set, and the event's user and trace IDs,
   since they tie the event to other evidence: PodHaven's `log-session-id` names
   the launch whose logs to read, and Screenr's searches take the IDs

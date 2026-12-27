@@ -716,8 +716,8 @@ class HelperTests(AdopterTests):
       sync_state: queue=4
       ]0;evil
     Breadcrumbs: 2, no requests recorded
-      2026-12-14T00:00:01  app.lifecycle  state=foreground
-      2026-12-14T00:00:02  touch  warning  tapped [2J FORGED: a line
+      2026-12-14T00:00:01Z  app.lifecycle  state=foreground
+      2026-12-14T00:00:02Z  touch  warning  tapped [2J FORGED: a line
   - captured  2026-12-14T00:00:00Z  SyncError
     Dist: unknown  Commit: unknown
     Exception: SyncError  (mechanism unknown)
@@ -810,9 +810,9 @@ class HelperTests(AdopterTests):
         rows = self.show("--breadcrumbs", saved)
         self.assertEqual(rows.splitlines(), [
             "Breadcrumbs: 40, no requests recorded; the last 31 up to the event, then the first 9 after it",
-            *(f"  2026-12-14T00:00:{second:02d}  touch  tap {second} [2J" for second in range(31)),
-            "  2026-12-14T00:00:30  (the event)",
-            *(f"  2026-12-14T00:00:{second:02d}  touch  tap {second} [2J" for second in range(31, 40))])
+            *(f"  2026-12-14T00:00:{second:02d}Z  touch  tap {second} [2J" for second in range(31)),
+            "  2026-12-14T00:00:30Z  (the event)",
+            *(f"  2026-12-14T00:00:{second:02d}Z  touch  tap {second} [2J" for second in range(31, 40))])
         self.assertEqual(self.show(saved), whole + rows)
         self.assertEqual(self.show("--stack", "--breadcrumbs", saved), whole + rows)
 
@@ -883,7 +883,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
             return [breadcrumb(second, "touch") for second in seconds]
 
         def rows(*seconds):
-            return [f"      2026-12-14T00:00:{second:02d}  touch" for second in seconds]
+            return [f"      2026-12-14T00:00:{second:02d}Z  touch" for second in seconds]
 
         failure = breadcrumb(0, "http", url="https://example.com/early", status_code=500)
         # Sentry cuts the event's time to a whole second, so 20.5 may be before it.
@@ -891,9 +891,9 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         self.assertEqual(around[0], "40, 1 failed request; the last 10 up to the event, after 1 earlier failed "
                                     "request, then the first 5 after it, leaving out 10 before and 14 after")
         self.assertIn("  http  failed request  ", around[1])
-        self.assertEqual(around[2:], [*rows(*range(11, 21)), "      2026-12-14T00:00:20  (the event)",
+        self.assertEqual(around[2:], [*rows(*range(11, 21)), "      2026-12-14T00:00:20Z  (the event)",
                                       *rows(*range(21, 26)), self.whole("breadcrumbs")])
-        self.assertEqual(shown(taps(19, 22))[1:], [*rows(19), "      2026-12-14T00:00:20  (the event)", *rows(22)])
+        self.assertEqual(shown(taps(19, 22))[1:], [*rows(19), "      2026-12-14T00:00:20Z  (the event)", *rows(22)])
 
         # Sentry's start shows that later breadcrumbs come from the launch that failed only when it is before the event:
         # one after it can be in that launch or a later one.
@@ -1008,7 +1008,7 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                 contexts={"app": {"app_start_time": start, "in_foreground": True}})).splitlines()
 
         def taps(*seconds):
-            return [f"      2026-12-14T00:00:{second:02d}  touch" for second in seconds]
+            return [f"      2026-12-14T00:00:{second:02d}Z  touch" for second in seconds]
 
         # Since 9.31.0, the SDK gives its start and breadcrumbs only to a report of the launch that sends it. A slow
         # launch is dated from before the app starts Sentry, so the breadcrumbs nearest it are the first.
@@ -1023,15 +1023,15 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
                 self.assertEqual(own[first:], [
                     "    Breadcrumbs: 35, 1 failed request, from the launch that failed, up to when the report was "
                     "made; the first 5 and the last 10, with 1 failed request from between them, leaving out 19",
-                    "      2026-12-14T00:00:06  started  Breadcrumb Tracking",
-                    "      2026-12-14T00:00:07  app.lifecycle  state=active", *taps(8, 9, 10),
-                    "      2026-12-14T00:00:20  http  failed request  status_code=500", *taps(*range(31, 41)),
+                    "      2026-12-14T00:00:06Z  started  Breadcrumb Tracking",
+                    "      2026-12-14T00:00:07Z  app.lifecycle  state=active", *taps(8, 9, 10),
+                    "      2026-12-14T00:00:20Z  http  failed request  status_code=500", *taps(*range(31, 41)),
                     self.whole("breadcrumbs")])
                 self.assertNotRegex("\n".join(own), "later launch|launched|doesn't place")
         few = shown("mx_app_launch_diagnostic", "9.37.0", last=20)
         self.assertEqual(few[-16:-14], [
             "    Breadcrumbs: 15, 1 failed request, from the launch that failed, up to when the report was made",
-            "      2026-12-14T00:00:06  started  Breadcrumb Tracking"])
+            "      2026-12-14T00:00:06Z  started  Breadcrumb Tracking"])
         self.assertNotIn("later launch", "\n".join(shown("mx_hang_diagnostic", "9.31.0", None)))
 
         # An older SDK adds those of whatever launch sends the report, as does an app that sends one itself. Only a
@@ -1058,6 +1058,16 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
         self.assertEqual(title(breadcrumb(1, "touch"), fine), "2, 0 failed requests")
         self.assertEqual(title({**fine, "category": "sync", "type": "http"}), "1, 0 failed requests")
 
+    def test_a_breadcrumbs_time_keeps_its_zone(self):
+        # Sentry gives the first form; a reader that takes a time without a zone as local time would look hours away.
+        times = {"2026-12-14T00:00:01.500000Z": "2026-12-14T00:00:01Z", "2026-12-14T00:00:02": "2026-12-14T00:00:02Z",
+                 "2026-12-14T02:00:03.25+02:00": "2026-12-14T02:00:03+02:00", None: "no time",
+                 "soon\n" + "x" * 500: "soon " + "x" * 32 + "..."}
+        shown = self.digest(event("e1", [("breadcrumbs", [
+            {"timestamp": time, "category": "touch"} for time in times])], dateCreated="2026-12-14T00:00:09Z"))
+        self.assertEqual(shown.partition("no requests recorded\n")[2].splitlines(),
+                         [f"      {time}  touch" for time in times.values()])
+
     def test_a_screens_breadcrumb_gives_its_title_and_not_its_window(self):
         # Sentry's SDK adds these to every screen, as strings, the title last.
         screen = {"screen": "NavigationStackHostingController<AnyView>", "beingPresented": "false",
@@ -1071,11 +1081,11 @@ innermost first, 9 frames, 2 in the app (*), after 6 of the Sentry SDK's own:
             breadcrumb(3, "app.window", window="main", beingPresented="false")])],
             dateCreated="2026-12-14T00:00:09Z"))
         self.assertEqual(shown.partition("no requests recorded\n")[2], """\
-      2026-12-14T00:00:01  ui.lifecycle  screen=NavigationStackHostingController<AnyView> \
+      2026-12-14T00:00:01Z  ui.lifecycle  screen=NavigationStackHostingController<AnyView> \
 parentViewController=UIKitNavigationController title=Up Next
-      2026-12-14T00:00:02  ui.lifecycle  screen=NavigationStackHostingController<AnyView> beingPresented=true \
+      2026-12-14T00:00:02Z  ui.lifecycle  screen=NavigationStackHostingController<AnyView> beingPresented=true \
 is_window_rootViewController=true title=Up Next
-      2026-12-14T00:00:03  app.window  window=main beingPresented=false
+      2026-12-14T00:00:03Z  app.window  window=main beingPresented=false
 """)
         saved = json.loads((self.digested / "event_e1.json").read_text())
         self.assertEqual(saved["entries"][0]["data"]["values"][0]["data"], screen)
@@ -1128,11 +1138,11 @@ is_window_rootViewController=true title=Up Next
         digest = summary.partition("  Breadcrumbs: ")[2].partition("\n\nMessage:")[0].splitlines()
         self.assertEqual(digest[0], "18, 3 failed requests; the last 15, after 2 earlier failed requests, leaving out 1")
         self.assertEqual(digest[1:4], [
-            "    2026-12-14T00:00:00  http  failed request  method=POST status_code=503 reason=down "
+            "    2026-12-14T00:00:00Z  http  failed request  method=POST status_code=503 reason=down "
             "url=https://example.com/early",
-            "    2026-12-14T00:00:01  http  failed request  method=GET url=https://example.com/no-answer",
-            "    2026-12-14T00:00:03  ui.lifecycle  screen=Screen3"])
-        self.assertEqual(digest[17], "    2026-12-14T00:00:17  http  failed request  sent [31mred  method=PUT "
+            "    2026-12-14T00:00:01Z  http  failed request  method=GET url=https://example.com/no-answer",
+            "    2026-12-14T00:00:03Z  ui.lifecycle  screen=Screen3"])
+        self.assertEqual(digest[17], "    2026-12-14T00:00:17Z  http  failed request  sent [31mred  method=PUT "
                                      "status_code=404 url=https://example.com/late")
         self.assertEqual(digest[18:], [
             f"    For all: show_event.py --breadcrumbs {shlex.quote(str(self.work / 'bundle/event_f1.json'))}"])

@@ -358,7 +358,10 @@ def breadcrumb(crumb):
     keys = [key for key in FIRST_DATA if key in data] + [key for key in data if key not in FIRST_DATA]
     level = "failed request" if failed_request(crumb) else crumb.get("level")
     values = " ".join(f"{oneline(key, 40)}={oneline(data[key], 100)}" for key in keys if data[key] is not None)
-    parts = [oneline(str(crumb.get("timestamp") or "no time")[:19]),
+    when = moment(crumb.get("timestamp"))
+    # With its zone, since a triage looks for the time in logs, whose readers can take one without a zone as local.
+    parts = [when.isoformat(timespec="seconds").replace("+00:00", "Z") if when
+             else oneline(crumb.get("timestamp") or "no time", 40),
              oneline(crumb.get("category") or crumb.get("type") or "no category", 40),
              oneline(level, 20) if level and level != "info" else "", oneline(crumb.get("message") or "", 100),
              oneline(values, 160)]
