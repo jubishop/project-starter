@@ -246,6 +246,56 @@ struct PersonalFeedTests {
     }
   }
 
+  // Both phones update, to a build whose migration has them push all they hold, before either has
+  // pulled the removal.
+  @Test func anErasedTaskStaysErasedAsPhonesReconcile() async throws {
+    try await withPhones(chores) { server, ann, ben in
+      try await server.session([ann, ben]) {
+        try add("Wrap the gift", on: ann)
+        #expect(try await server.settle(ann, ben) == [])
+        try await server.erase(.task, gift)
+        for phone in [ann, ben] {
+          try await phone.store.writer.write { db in try SyncTables.reconcile(in: db) }
+        }
+        #expect(try await server.settle(ann, ben) == [])
+        #expect(try await server.storedIDs() == [])
+        for phone in [ann, ben] {
+          #expect(try phone.records().isEmpty)
+          #expect(try phone.photos().isEmpty)
+          #expect(phone.reporter.reported.isEmpty)
+        }
+      }
+    }
+  }
+
+  // The backup is from after a task was erased and before another was added. Ben's phone still holds
+  // the first, and Ann's has both to push.
+  @Test func aRestoredServerTakesBackWhatItLostButNothingErased() async throws {
+    try await withPhones(chores) { server, ann, ben in
+      let lost = UUID()
+      try await server.session([ann, ben]) {
+        try add("Wrap the gift", on: ann)
+        #expect(try await server.settle(ann, ben) == [])
+        try await server.erase(.task, gift)
+      }
+      try server.backUp()
+      try await server.session([ann]) {
+        try ann.write(.task, lost, [.title: .string("Sweep"), .list: .id(Person.ann)])
+        // It reaches the server, and the pull that would bring the removal doesn't get through.
+        ann.link.fail(nil, .status(503))
+        #expect(await ann.engine.sync() == .failed)
+        #expect(try ann.records().count == 2)
+      }
+      try await server.restore()
+      try await server.session([ann, ben]) { () async throws in
+        #expect(try await server.storedIDs() == [])
+        #expect(try await server.settle(ann, ben) == [])
+        #expect(try await server.storedIDs() == [lost.uuidString])
+        for phone in [ann, ben] { #expect(try phone.records().map(\.id) == [lost]) }
+      }
+    }
+  }
+
   @Test func aPhoneChangesHands() async throws {
     try await withPhones(chores) { server, ann, ben in
       try await server.session([ann, ben]) {

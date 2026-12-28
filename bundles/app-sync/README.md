@@ -44,6 +44,16 @@ The agent decided the rest on 2026-12-26, in
 - **A removal is repeated** for a phone that pushes a record its feed doesn't
   carry and has already pulled the removal, or it would keep the copy it made
   by writing.
+- **An erased record stays erased,** whichever phone pushes it. A removal whose
+  record isn't stored tells the server so. That takes no table of its own, and it
+  covers what was erased before the server looked for it
+  ([issue #295](https://github.com/jubishop/project-starter/issues/295)). So nothing
+  else may leave such a removal: a push that sets no field of a new record still
+  stores it, before the pusher's feed gets the removal. An app erases with a script
+  of its own, by the adopter page's
+  [statements](files/docs/app-sync/README.md#erasing-a-record), not with a command
+  beside `rotate-feed`. Only Honeydo erases anything, and its script checks in the
+  same transaction what may go, for which a command would need a hook.
 - **A photo still to upload clears its field first,** when feeds differ. The rest
   of an edit goes ahead of its photo, so the server could otherwise learn that a
   record is shared while it still holds the photo that the record had while it

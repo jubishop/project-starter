@@ -157,6 +157,77 @@ struct FeedRuleTests {
     }
   }
 
+  // Erases the task beside the running server, as the adopter page says to.
+  private func erase(on server: TestServer<ChoresServer>) async throws {
+    let task = "type = 'task' AND id = '\(Self.task.uuidString)'"
+    try await server.query(
+      "BEGIN IMMEDIATE",
+      """
+      UPDATE feeds SET head = head + 1
+      WHERE name IN (SELECT feed FROM entries WHERE \(task) AND removed = 0)
+      """,
+      """
+      UPDATE entries SET removed = 1, seq = (SELECT head FROM feeds WHERE name = feed)
+      WHERE \(task) AND removed = 0
+      """,
+      "DELETE FROM records WHERE \(task)",
+      "COMMIT"
+    )
+  }
+
+  @Test func anErasedTaskStaysErased() async throws {
+    try await withPhones { phones, server in
+      let held = Self.whole(phones.ann.clock(1), isPrivate: true)
+      _ = try await phones.ann.push([held])
+      try await erase(on: server)
+
+      // The removal is already on its way to a phone that reconciles, which pushes without a cursor.
+      let before = try await phones.ann.pull()
+      let push = try await phones.ann.push([held])
+      #expect(try push.decode(PushResponse.self).rejections.isEmpty)
+      let after = try await phones.ann.pull()
+      #expect(after.headers[.eTag] == before.headers[.eTag])
+      let page = try after.decode(PullResponse.self)
+      #expect(page.changes.isEmpty)
+      #expect(page.removed == [WireKey(type: "task", id: Self.task.uuidString)])
+
+      // One that has pulled it, and then wrote to the task again, gets another.
+      let share = Self.hide(phones.ann.clock(2), false)
+      _ = try await phones.ann.push([share], cursor: page.cursor)
+      let again = try await phones.ann.pull(after: page.cursor).decode(PullResponse.self)
+      #expect(again.changes.isEmpty)
+      #expect(again.removed == page.removed)
+
+      // So does someone whose feed never carried the task, and the photo, which the server no longer
+      // has, isn't asked for.
+      let photo = PhotoAddress.of(jpeg())
+      let copy = Self.whole(phones.ben.clock(3), list: Person.ben, photo: photo)
+      let other = try await phones.ben.push([copy])
+      #expect(try other.decode(PushResponse.self).rejections.isEmpty)
+      let theirs = try await phones.ben.pull().decode(PullResponse.self)
+      #expect(theirs.changes.isEmpty)
+      #expect(theirs.removed == page.removed)
+
+      #expect(try await server.query("SELECT id FROM records").isEmpty)
+      // The app hears of the first push alone.
+      #expect(try await server.query("SELECT task FROM changes").count == 1)
+    }
+  }
+
+  // A removal without its task would say that the task had been erased.
+  @Test func aTaskFirstPushedWithoutFieldsIsNotErased() async throws {
+    try await withPhones { phones, _ in
+      _ = try await phones.ann.push([SyncRecord(type: .task, id: Self.task)])
+      let page = try await phones.ann.pull().decode(PullResponse.self)
+      #expect(page.removed == [WireKey(type: "task", id: Self.task.uuidString)])
+      let task = Self.whole(phones.ann.clock(1))
+      _ = try await phones.ann.push([task], cursor: page.cursor)
+      let pulled = try await phones.ann.pull(after: page.cursor).decode(PullResponse.self)
+      #expect(pulled.changes == [WireRecord(task)])
+      #expect(pulled.removed.isEmpty)
+    }
+  }
+
   @Test func aRejectionGivesTheServersCopyOnlyToWhoSeesIt() async throws {
     try await withPhones { phones, _ in
       _ = try await phones.ann.push([Self.whole(phones.ann.clock(1), isPrivate: true)])

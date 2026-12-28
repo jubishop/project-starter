@@ -21,6 +21,48 @@ struct SampleServer: ServerApp {
   }
 }
 
+extension HarnessServer {
+  // Erases a record from an app with a feed rule, beside the running server, as the adopter page says
+  // to.
+  func erase(_ type: RecordType, _ id: UUID) async throws {
+    let record = "type = '\(type.rawValue)' AND id = '\(id.uuidString)'"
+    try await query(
+      "BEGIN IMMEDIATE",
+      """
+      UPDATE feeds SET head = head + 1
+      WHERE name IN (SELECT feed FROM entries WHERE \(record) AND removed = 0)
+      """,
+      """
+      UPDATE entries SET removed = 1, seq = (SELECT head FROM feeds WHERE name = feed)
+      WHERE \(record) AND removed = 0
+      """,
+      "DELETE FROM records WHERE \(record)",
+      "COMMIT"
+    )
+  }
+
+  // The ID of each record that the server stores, whether or not a feed carries it.
+  func storedIDs() async throws -> [String] {
+    try await query("SELECT id FROM records ORDER BY id").compactMap { $0.column("id")?.string }
+  }
+
+  // Runs statements on the server's database, from a connection of its own, and returns the last
+  // one's rows.
+  @discardableResult
+  private func query(_ statements: String...) async throws -> [SQLiteRow] {
+    let connection = try await SQLiteConnection.open(storage: .file(path: databasePath))
+    do {
+      var rows: [SQLiteRow] = []
+      for statement in statements { rows = try await connection.query(statement) }
+      try await connection.close()
+      return rows
+    } catch {
+      try await connection.close()
+      throw error
+    }
+  }
+}
+
 // One person's phone, with a database and a time of its own.
 struct TestPhone: HarnessPhone {
   let store: PhoneStore
