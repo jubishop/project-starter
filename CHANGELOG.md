@@ -3,6 +3,53 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.52.1 — 2026-12-27
+
+### Synced
+
+In the `ios-app` bundle, the Simulators that `bin/check-ios` tests on no longer play
+sound through the Mac, so a check whose tests turn on VoiceOver no longer has the Mac
+read the app aloud
+([issue #282](https://github.com/jubishop/project-starter/issues/282)). The template
+that a check clones is now [muted](bundles/ios-app/README.md#muted-simulators), and so
+are `xcodebuild`'s clones for parallel tests. An app's audio still plays to its end, at
+an output volume of 0, and a system sound ends at once. The Mac's own volume and output
+device stay as they are, and a test still reads what VoiceOver says.
+
+Each Mac's first check on each kind of Simulator, such as an iPhone or an iPad, makes
+a new template, which adds about two minutes to it.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Honeydo, Pantry Dates,
+PodHaven, and Screenr: the sync changes `bin/_ios_simulators.py`, a
+[checked file](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs the
+iOS checks again, push, and confirm CI. Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. On 4.52.0's code, the new test failed.
+
+With Xcode 27.3 and iOS 27.3, Honeydo's `VoiceOverTests`, which read VoiceOver's
+speech, passed on a check's own Simulator and on `xcodebuild`'s clones of it. There,
+only VoiceOver and a test sound opened the Mac's output, and Core Audio on the Mac held
+both at a volume of 0. On an unmuted Simulator, measured the same way, it held
+VoiceOver at 0.6 and the server of system sounds, which a muted one no longer runs, at
+1. This read each process's samples and volume, not a recording of the Mac's output,
+which would need its audio capture grant. A change of the Mac's audio devices was
+simulated inside the Simulators.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed their Python tests that name managed scripts or import
+managed modules. Honeydo and Pantry Dates have no such tests.
+
 ## 4.52.0 — 2026-12-27
 
 ### Synced
