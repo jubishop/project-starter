@@ -696,8 +696,9 @@ back, the run's evidence folder comes back under `.build/xcode/check/`, and a
 pass there that checked the same key with the same toolchain is recorded
 here. The check runs here instead, saying why, when the host is unreachable,
 has no one at its desktop, refuses commands there, runs another Xcode, or
-another macOS for My Mac, or lacks the helper, and when the connection fails
-during a try or mid-run. After that, it tries for no more lanes.
+another macOS for My Mac, lacks the helper, or is
+[short of disk space](#the-second-macs-disk-space), and when the connection
+fails during a try or mid-run. After that, it tries for no more lanes.
 
 - **Lanes:** the helper sets how many there are and gives any app's check a
   free one, telling it the lane's number and
@@ -716,6 +717,24 @@ during a try or mid-run. After that, it tries for no more lanes.
   wherever it runs, whatever limit it started with. macOS stops a process
   sooner, at its `kern.maxfilesperproc`: on 2026-12-27, 245,760 files on the
   primary Mac and 122,880 on the second.
+
+#### The second Mac's disk space
+
+A check goes to the second Mac only while its disk has 40 GB free, less the
+build output the check's lane already holds, up to 20 GB of it. The output of
+a check that runs here instead gives the space free and the limit. It looks
+before it tries for a lane, going by the app's fullest one, and again in the
+lane it gets, since a wait for one can last hours. A host that reports no free
+space gets the check.
+
+- **Why 40 GB:** 20 GB for what a check builds from scratch, since on
+  2026-12-28 the largest app's lane held 19 GB, and 20 GB that stay free for a
+  check that builds from scratch in the other lane and for the host's own
+  services. home-infra's monitor alerts below 40 GB too, and its pruner clears
+  idle lanes below 60 GB, so checks stay away only when that wasn't enough.
+- **Why at all:** that day the disk had 100 to 540 MB free of its 460 GB, and
+  checks kept starting there until one ended with "No space left on device"
+  ([issue #294](https://github.com/jubishop/project-starter/issues/294)).
 
 ### Tests
 

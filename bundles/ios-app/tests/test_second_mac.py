@@ -148,6 +148,21 @@ FDESETUP = r'''
 import os, sys
 sys.exit(0 if os.environ.get("FAKE_FILEVAULT") else 1)
 '''
+# Stands in for the host's disk, whose free space FAKE_FREE_GB gives, with plenty by default, whatever this Mac has.
+DISK = """
+def fake_disk_usage(path):
+    return type("Usage", (), {"free": int(float(os.environ.get("FAKE_FREE_GB", "500")) * 1000 ** 3)})
+
+
+shutil.disk_usage = fake_disk_usage
+"""
+# du -sk for folders that each give their size in GB in a file named size.
+DU = r'''
+import sys
+assert sys.argv[1] == "-sk", sys.argv
+for folder in sys.argv[2:]:
+    print("%d\t%s" % (float(open(folder + "/size").read()) * 1000 ** 3 / 1024, folder))
+'''
 # The host's /usr/bin/python3, macOS's Python 3.9, which runs bin/_ios_lane_host.py.
 HOST_PYTHON = (3, 9)
 # A format difference on the host ends a check soon after its commit is checked out there.
@@ -167,7 +182,7 @@ class SecondMac(Fixture):
         self.lanes = self.remote_home / "Library/Caches/ios-app-lanes/app"
         commands = self.base / "remote-commands"
         commands.mkdir()
-        for name, body in (("sudo", SUDO), ("launchctl", LAUNCHCTL), ("fdesetup", FDESETUP)):
+        for name, body in (("sudo", SUDO), ("launchctl", LAUNCHCTL), ("fdesetup", FDESETUP), ("du", DU)):
             write_tool(commands, name, body)
         write_tool(self.tools, "ssh", SSH)
         self.ssh_events, self.desktop_events = self.base / "ssh.log", self.base / "desktop.log"
@@ -183,7 +198,9 @@ class SecondMac(Fixture):
         text, count = re.subn(r'^CONSOLE = .*$', f"CONSOLE = {str(self.remote_home)!r}", host_side.read_text(),
                               count=1, flags=re.M)
         self.assertEqual(count, 1)
-        host_side.write_text(text)
+        before, main, after = text.partition('\n\nif __name__ == "__main__":\n')
+        self.assertTrue(main)
+        host_side.write_text(before + DISK + main + after)
         self.git("config", "app.testHost", HOST)
 
     def remote_steps(self):
@@ -348,6 +365,56 @@ class SecondMacTests(SecondMac):
                 self.assertIn("swift-format lint", self.steps())
         (self.remote_home / HELPER).unlink()
         self.assertIn("it lacks home-infra's lane lock helper", self.check(check=1, **here).stdout)
+        self.assertNotIn("xcodebuild test", self.remote_steps())
+
+    def fill_lane(self, number, **sizes):
+        """Give a lane build output of these sizes in GB, by the folder's name."""
+        for name, size in sizes.items():
+            folder = self.lanes / f"lane-{number}/.build/xcode" / name
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "size").write_text(str(size))
+
+    def test_runs_here_when_the_second_macs_disk_is_short_of_space(self):
+        here = {"FAKE_OUTPUT_LINT": "ios/App/App.swift:1:1: warning: [Indentation] indent", "FAKE_STATUS_LINT": "1"}
+        refused = f"Running on this Mac: the second Mac, {HOST}, can't run it: its disk has "
+        result = self.check(check=1, **here, REMOTE_FAKE_FREE_GB="39.99")
+        self.assertIn(refused + "39.9 GB free, under the 40.0 GB a check there needs.", result.stdout)
+        # What a lane holds counts, but not past runs' evidence, and never for the reserve.
+        self.fill_lane(1, DerivedData=5, packages=2.5, check=9)
+        result = self.check(check=1, **here, REMOTE_FAKE_FREE_GB="32.4")
+        self.assertIn(refused + "32.4 GB free, under the 32.5 GB a check there needs on top of its lane's build "
+                      "output.", result.stdout)
+        self.fill_lane(1, DerivedData=30)
+        result = self.check(check=1, **here, REMOTE_FAKE_FREE_GB="19")
+        self.assertIn(refused + "19.0 GB free, under the 20.0 GB", result.stdout)
+        self.assertIn("swift-format lint", self.steps())
+        self.assertNotIn("Running on the second Mac", result.stderr)
+
+    def test_runs_there_with_room_for_what_its_lane_lacks_or_a_report_without_free_space(self):
+        def runs_there(**env):
+            result = self.check(check=1, **ENDS_SOON, **env)
+            self.assertIn("Running on the second Mac", result.stderr)
+            self.assertNotIn("Running on this Mac", result.stdout)
+        runs_there(REMOTE_FAKE_FREE_GB="40")
+        self.fill_lane(1, DerivedData=5, packages=2.5)
+        runs_there(REMOTE_FAKE_FREE_GB="32.6")
+        host_side = self.repo / "bin/_ios_lane_host.py"
+        text = host_side.read_text()
+        self.assertEqual(text.count('report["free"] ='), 1)
+        host_side.write_text(text.replace("    print(json.dumps(report))", '    del report["free"]\n'
+                                          "    print(json.dumps(report))"))
+        self.git("commit", "--quiet", "--all", "--message", "Report no free space")
+        runs_there()
+
+    def test_runs_here_when_the_lane_it_gets_is_short_of_space(self):
+        # The probe counts the fullest lane, but the check gets the other one.
+        self.fill_lane(2, DerivedData=9)
+        result = self.check(REMOTE_FAKE_FREE_GB="33")
+        self.assertIn("The second Mac can't run the check in lane 1: its disk has 33.0 GB free, under the 40.0 GB a "
+                      "check there needs", result.stderr)
+        self.assertIn(f"Running on this Mac: the second Mac, {HOST}, ended its run with exit status 3 and no result.",
+                      result.stdout)
+        self.assertIn("xcodebuild test", self.steps())
         self.assertNotIn("xcodebuild test", self.remote_steps())
 
     def test_runs_here_when_the_hosts_helper_takes_no_folder_per_lane(self):

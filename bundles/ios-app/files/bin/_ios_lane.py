@@ -103,6 +103,10 @@ class SecondMac:
             return f"its Xcode is {facts.get('xcode')!r}, not this Mac's {xcode!r}"
         if macos and facts.get("macos") != macos:
             return f"its macOS is {facts.get('macos')!r}, not this Mac's {macos!r}"
+        if "free" in facts:
+            short = host_side.shortage(facts["free"], facts.get("built", 0))
+            if short:
+                return short
         self.checkout = re.compile(re.escape(facts["folder"]) + r"/lane-\d+")
         return None
 
