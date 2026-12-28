@@ -9,7 +9,7 @@ from ios_fixture import HANG_GUARD, TEMPLATE, TOOLS_NAMED, Fixture, test_plan as
 from test_stops import Stops
 
 
-def template(kind="iPhone 18 Pro", tools=TOOLS_NAMED, version=1, udid="OLD", state="Shutdown", **more):
+def template(kind="iPhone 18 Pro", tools=TOOLS_NAMED, version=2, udid="OLD", state="Shutdown", **more):
     return {"name": f"ios-app-template {kind}, {tools}, v{version}", "udid": udid, "state": state, **more}
 
 
@@ -49,15 +49,25 @@ class TemplateTests(Simulators):
         self.assertEqual([command[0] for command in self.simctl()], ["clone", "shutdown", "delete"])
         self.assertEqual((list(self.templates()), self.left()), ([udid], []))
 
+    def test_a_clone_of_a_template_plays_no_sound_once_it_boots(self):
+        self.set_simulators()
+        self.check(check=0)
+        (template,) = self.templates()
+        # As xcodebuild clones and boots the check's own clone.
+        clone = self.run_command("xcrun", "simctl", "clone", template, "Clone 1").stdout.strip()
+        self.run_command("xcrun", "simctl", "bootstatus", clone, "-b")
+        (booted,) = [device for device in self.simulators()["default"]["runtime-27-0"] if device["udid"] == clone]
+        self.assertEqual((booted["volume"], booted["services"]), (0, []))
+
     def test_deletes_the_templates_that_no_longer_fit_when_it_makes_one(self):
         self.set_simulators(
             template(tools="iOS 26.4 (23E244), Xcode 27.0 Build version 27A266a", udid="OLD RUNTIME"),
             template(tools="iOS 27.0 (24A434), Xcode 26.4 Build version 17E192", udid="OLD XCODE"),
             template("iPad Pro", "iOS 26.4 (23E244), Xcode 26.4 Build version 17E192", udid="OLD IPAD"),
-            template(version=0, udid="OLD VERSION"),
+            template(version=1, udid="OLD VERSION"),
             # Someone booted it, so simctl can't clone it, and it may no longer be as it was made.
             template(udid="BOOTED", state="Booted"),
-            template(version=2, udid="NEW VERSION"), template("iPad Pro", udid="IPAD"),
+            template(version=3, udid="NEW VERSION"), template("iPad Pro", udid="IPAD"),
             {"name": "ios-app-template of mine", "udid": "MINE", "state": "Shutdown"})
         result = self.check(check=0)
         for udid in ("OLD RUNTIME", "OLD XCODE", "OLD IPAD", "OLD VERSION", "BOOTED"):

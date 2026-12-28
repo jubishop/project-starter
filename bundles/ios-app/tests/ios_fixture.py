@@ -39,7 +39,7 @@ RUNTIMES = {"runtimes": [
     {"platform": "iOS", "isAvailable": False, "version": "28.0", "name": "iOS 28.0", "identifier": "runtime-28-0",
      "supportedDeviceTypes": []}]}
 TOOLS_NAMED = "iOS 27.0 (24A434), Xcode 27.0 Build version 27A266a"
-TEMPLATE = {"name": f"ios-app-template iPhone 18 Pro, {TOOLS_NAMED}, v1", "udid": "TEMPLATE", "state": "Shutdown",
+TEMPLATE = {"name": f"ios-app-template iPhone 18 Pro, {TOOLS_NAMED}, v2", "udid": "TEMPLATE", "state": "Shutdown",
             "deviceTypeIdentifier": "iphone-18-pro"}
 SCHEME = """<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion = "2700" version = "1.7">
@@ -68,7 +68,7 @@ APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n",
              "ios/AppKit/Sources/AppKit/Kit.swift": "struct Kit {}\n",
              "ios/README.md": "# App\n", "README.md": "# Fixture\n"}
 FAKE = r'''
-import fcntl, json, os, resource, sys, time, uuid
+import fcntl, json, os, plistlib, resource, shutil, sys, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
@@ -134,6 +134,31 @@ def simulators():
         state = json.loads(path.read_text() if path.is_file() else setting("FIRST_SIMULATORS"))
         yield state
         path.write_text(json.dumps(state))
+
+
+def data_folder(udid):
+    return Path(setting("SIMULATORS")).parent / "devices" / udid / "data"
+
+
+def boot_sound(device, data):
+    # Set the volume to its default, as a Simulator does at each boot, by replacing its audio settings, and leave them
+    # without a word when it can't. Then load the server of system sounds, which play at any volume, and run the
+    # Simulator's own launch daemons.
+    settings, daemons = data / "var/run/simulatoraudio/audiosettings.plist", data / "Library/LaunchDaemons"
+    for folder in (settings.parent, daemons):
+        folder.mkdir(parents=True, exist_ok=True)
+    new = settings.with_name("new.plist")
+    try:
+        new.write_bytes(plistlib.dumps({"sim_volume": 60, "sim_output_device_uid": "Speakers"}))
+        new.replace(settings)
+    except PermissionError:
+        pass
+    services = ["user/foreground/com.apple.audio.systemsoundserver-simd"]
+    for daemon in daemons.iterdir():
+        command = plistlib.loads(daemon.read_bytes())["ProgramArguments"]
+        if command[:2] == ["/bin/launchctl", "bootout"]:
+            services.remove(command[2])
+    device["volume"], device["services"] = plistlib.loads(settings.read_bytes())["sim_volume"], services
 
 
 def results(name, only):
@@ -234,7 +259,8 @@ elif tool == "xcrun" and args[0] == "simctl":
         elif command == "create":
             output = str(uuid.uuid4()).upper()
             devices.setdefault(rest[3], []).append({"name": rest[1], "udid": output, "state": "Shutdown",
-                                                    "deviceTypeIdentifier": rest[2]})
+                                                    "deviceTypeIdentifier": rest[2],
+                                                    "dataPath": str(data_folder(output))})
         elif not found:
             print("Invalid device: " + udid, file=sys.stderr)
             sys.exit(1)
@@ -244,6 +270,7 @@ elif tool == "xcrun" and args[0] == "simctl":
                 listed.remove(device)
             elif command == "bootstatus":
                 device["state"], output = "Booted", "Device already booted, nothing to do."
+                boot_sound(device, data_folder(udid))
             elif command == "spawn":
                 device["defaults"] = rest[3:]
             elif command == "shutdown":
@@ -255,7 +282,9 @@ elif tool == "xcrun" and args[0] == "simctl":
                     print("Unable to clone a device in current state: " + device["state"], file=sys.stderr)
                     sys.exit(149)
                 output = str(uuid.uuid4()).upper()
-                listed.append({**device, "name": rest[2], "udid": output})
+                listed.append({**device, "name": rest[2], "udid": output, "dataPath": str(data_folder(output))})
+                if data_folder(udid).exists():
+                    shutil.copytree(data_folder(udid), data_folder(output))
     if command != "shutdown":
         hold({"bootstatus": "boot"}.get(command, command))
     print(output)

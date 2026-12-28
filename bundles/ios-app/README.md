@@ -226,9 +226,9 @@ check:
 - **What a template is:** a shut-down Simulator of the default device set,
   named for its device type, runtime, Xcode, and template version, such as
   `ios-app-template iPhone 18 Pro, iOS 27.0 (24A434), Xcode 27.3 Build version
-  27C47, v1`. It carries the mark that its keyboard has shown its introduction
-  to sliding across the letters, which would otherwise cover it once, and never
-  a test or an app.
+  27C47, v2`. It carries the mark that its keyboard has shown its introduction
+  to sliding across the letters, which would otherwise cover it once, and what
+  [mutes it](#muted-simulators), and never a test or an app.
 - **When a check makes one:** when none of that name is shut down, or
   `simctl` can't clone it. That adds about two minutes to the first check
   after an Xcode or runtime update, 90 seconds of them to settle, twice what
@@ -259,6 +259,30 @@ that also built on earlier output. Making the template took two minutes and
 
 A Simulator kept booted between checks would cost less still, but would carry
 one check's apps, Keychain, and permissions into the next.
+
+### Muted Simulators
+
+A Simulator plays its sound through the Mac, window or not, so a test that
+turned on VoiceOver had the Mac read the app aloud
+([issue #282](https://github.com/jubishop/project-starter/issues/282)). A
+template is muted in two ways, which its clones, `xcodebuild`'s included, keep
+through each boot, so the Mac's own volume and output device stay as they are:
+
+- **Speech and an app's audio** play at the volume that
+  `data/var/run/simulatoraudio/audiosettings.plist` sets, here 0. The
+  Simulator's `CoreSimulatorBridge` replaces that file at each boot, with a
+  volume of 60, and when the Mac's audio devices change, so its folder is
+  read-only. An app reads 0 as its output volume, and its audio plays on to its
+  end as usual.
+- **System sounds**, such as VoiceOver's clicks and an app's
+  `AudioServicesPlaySystemSound`, ignore that volume. So a launch daemon in the
+  Simulator's `data/Library/LaunchDaemons` removes their server,
+  `systemsoundserver-simd`, at each boot, and each sound then ends at once.
+
+Naming an output device that the Mac lacks doesn't mute a Simulator, which then
+plays to the Mac's default one, and the preferences that turn macOS's own alert
+sounds off do nothing there. Both ways rest on how Xcode 27.3 and iOS 27.3 work
+inside, so when a check is heard after an update, look there first.
 
 ### Reruns of failures from outside the tests
 
