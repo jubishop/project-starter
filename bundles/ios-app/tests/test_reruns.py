@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import json
 import unittest
 
-from ios_fixture import Fixture
+from ios_fixture import PS, Fixture
 
 STOPPED = {"testName": "testList()", "targetName": "AppUITests", "failureText": "Test crashed with signal term.",
            "testIdentifierString": "ListTests/testList()",
@@ -41,6 +41,10 @@ GAVE_UP = ('failed: caught error: "Error Domain=com.apple.dt.XCTest.XCTFuture Co
            'Timed out while running accessibility audit with config: <XCAXAuditConfiguration: 0x1060e6b20>.}"')
 OUT_OF_TIME = ('failed: caught error: "Error Domain=com.apple.xcode.xctest.accessibilityAudit Code=-56 "Audit failed to '
                'complete in time" UserInfo={NSLocalizedDescription=Audit failed to complete in time}"')
+# How a UI test fails when VoiceOver isn't ready, as one of Honeydo's did on December 28, 2026.
+UNREADY = {**STOPPED, "failureText": 'failed: caught error: "Error Domain=AXVoiceOverAutomationErrorDomain Code=3 '
+                                     '"Failed to send moveForward command" UserInfo={NSLocalizedDescription=Failed to '
+                                     'send moveForward command}"'}
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
 SESSION_LOG = "Session-AppUITests-2026-12-27_160535-HZ7txM.log"
 SERIAL = ["-parallel-testing-enabled", "NO"]
@@ -263,6 +267,38 @@ class RerunTests(Reruns):
                 self.assertIn("Its app never answered a query.\n", self.check_with(1, Tests=hung).stderr)
                 self.assertEqual(len(self.ran_tests()), 1)
         self.assertEqual(self.records(), [])
+
+    def test_reruns_a_ui_test_for_which_voiceover_was_not_ready_once_the_simulator_has_settled(self):
+        self.starve_simulators(3)
+        result = self.check_with(0, Tests={"failures": [UNREADY]})
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
+        self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {UNREADY['failureText']}\n==>", result.stdout)
+        self.assertRegex(result.stdout, r"==> iPhone Simulator boot before the rerun;.*\n"
+                                        r"Waiting for the Simulator to finish setting itself up\.\n==> Rerun on iPhone")
+        self.assertEqual(self.starved_looks(), 0)
+        with self.subTest("a Simulator that never settles"):
+            self.starve_simulators(10_000)
+            result = self.check_with(0, Tests={"failures": [UNREADY]},
+                                     env={"IOS_APP_CHECK_SETTLE_LIMIT_SECONDS": "0.6",
+                                          "IOS_APP_CHECK_PROGRESS_MINUTES": "0.005"})
+            self.assertRegex(result.stdout, r"\n(The Simulator is still setting itself up after 0 minutes\.\n)+"
+                                            r"It hasn't finished within 0\.01 minutes, so this goes on\.\n==> Rerun on")
+        self.starve_simulators(0)
+        with self.subTest("a Simulator that something shuts down meanwhile"):
+            shut_down = 'perl -pi -e s/Booted/Shutdown/ "$FAKE_SIMULATORS"; '
+            (self.tools / "ps").write_text(PS.replace("*pri=*) ", f"*pri=*) {shut_down}"))
+            result = self.check_with(1, Tests={"failures": [UNREADY]})
+            self.assertIn("shut down while it was setting itself up", result.stderr)
+            (self.tools / "ps").write_text(PS)
+        with self.subTest("not ready again"):
+            result = self.check_with(1, Tests={"failures": [UNREADY]}, Rerun={"failures": [UNREADY]})
+            self.assertIn(f"Rerun on iPhone failed from outside the tests too: {STOPPED_NAME}", result.stderr)
+        other = {**UNREADY, "failureText": UNREADY["failureText"].replace("Code=3", "Code=4")}
+        for case, failures in (("beside an assertion", [UNREADY, ASSERTION]),
+                               ("another error of VoiceOver's", [other])):
+            with self.subTest(case):
+                self.check_with(1, Tests={"failures": failures})
+                self.assertEqual(len(self.ran_tests()), 1)
 
     def test_reruns_a_ui_test_whose_audit_only_ran_out_of_time(self):
         gave_up, late = {**STOPPED, "failureText": GAVE_UP}, session_log("asked", "answered", "asked", "gave up",

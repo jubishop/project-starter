@@ -46,6 +46,15 @@ TEMPLATE_VERSION = 2
 TEMPLATE = re.compile(r"ios-app-template (?P<kind>.+), v(?P<version>\d+)")
 # Twice the 45 seconds a new Simulator took to settle after its boot (jubishop/screenr#853). Tests shorten it.
 TEMPLATE_SETTLE_SECONDS = float(os.environ.get("IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS", 90))
+# macOS's background band, in which most of a Simulator's daemons run, and threads of others: macOS runs it far behind
+# everything else, so on a busy Mac a boot can take them ten minutes (jubishop/project-starter#289).
+BACKGROUND_PRIORITY = 4
+# A Simulator has settled once this many looks in a row, this far apart, find at most this many such daemons waiting.
+SETTLED_LOOKS, LOOK_SECONDS, SETTLED_DAEMONS = 3, float(os.environ.get("IOS_APP_CHECK_LOOK_SECONDS", 5)), 2
+# Past this, what waits goes ahead, since a check holds a build slot meanwhile.
+SETTLE_LIMIT_SECONDS = float(os.environ.get("IOS_APP_CHECK_SETTLE_LIMIT_SECONDS", 900))
+# Well under the 30 minutes without output that an agent waiting on the check may take for a stall.
+PROGRESS_MINUTES = float(os.environ.get("IOS_APP_CHECK_PROGRESS_MINUTES", 10))
 
 
 class SimulatorFailure(Exception):
@@ -188,6 +197,32 @@ def template_lock(exclusive):
                   flush=True)
             fcntl.flock(lock, mode)
         yield
+
+
+def starved_daemons(udid):
+    """Count a booted Simulator's daemons in the background band that could run but wait for a core. Raise
+    SimulatorFailure when it no longer runs, as after Device Hub quits, since it would then seem to have settled."""
+    rows = [line.split(None, 4) for line in capture("ps", "-Ao", "pid=,ppid=,pri=,state=,args=").splitlines()]
+    launchd = {row[0] for row in rows if len(row) == 5 and row[4].startswith("launchd_sim ") and f"/{udid}/" in row[4]}
+    if not launchd:
+        raise SimulatorFailure(f"Simulator {udid} shut down while it was setting itself up.")
+    return sum(row[1] in launchd and int(row[2]) <= BACKGROUND_PRIORITY and row[3].startswith("R") for row in rows)
+
+
+def settle(udid):
+    """Wait until a booted Simulator's daemons have set it up, or for SETTLE_LIMIT_SECONDS. simctl calls it booted long
+    before that, and nothing tells when a service such as VoiceOver's answers."""
+    print("Waiting for the Simulator to finish setting itself up.", flush=True)
+    started, settled, notes = time.monotonic(), 0, 1
+    while (waited := time.monotonic() - started) < SETTLE_LIMIT_SECONDS:
+        settled = settled + 1 if starved_daemons(udid) <= SETTLED_DAEMONS else 0
+        if settled == SETTLED_LOOKS:
+            return
+        if waited >= notes * PROGRESS_MINUTES * 60:
+            print(f"The Simulator is still setting itself up after {waited / 60:.0f} minutes.", flush=True)
+            notes += 1
+        time.sleep(LOOK_SECONDS)
+    print(f"It hasn't finished within {SETTLE_LIMIT_SECONDS / 60:g} minutes, so this goes on.", flush=True)
 
 
 def newest_runtime():

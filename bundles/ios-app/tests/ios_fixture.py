@@ -308,6 +308,27 @@ elif tool == "caffeinate":
 else:
     sys.exit("unexpected fake tool call: " + tool + " " + " ".join(args))
 '''
+# The real ps, but where a command asks for priorities, only the processes of each booted Simulator: its launchd, a
+# daemon at work, one that waits for nothing, and for as many looks as the file named starved says, three that can run
+# but get no core.
+PS = r'''#!/bin/sh
+case "$*" in *pri=*) ;; *) exec /bin/ps "$@" ;; esac
+exec python3 - <<'END'
+import json, os
+from pathlib import Path
+simulators = Path(os.environ["FAKE_SIMULATORS"])
+starved = simulators.with_name("starved")
+looks = int(starved.read_text())
+booted = [device["udid"] for listed in json.loads(simulators.read_text()).values() for devices in listed.values()
+          for device in devices if device["state"] == "Booted"]
+for number, udid in enumerate(booted, 1):
+    print(f"99000{number} 1 31 S launchd_sim /Devices/{udid}/data/var/run/launchd_bootstrap.plist")
+    for priority, state in ((37, "R"), (4, "S"), *((4, "R"),) * (3 if looks else 0)):
+        print(f"99100{number} 99000{number} {priority} {state} /usr/libexec/dasd")
+if booted and looks:
+    starved.write_text(str(looks - 1))
+END
+'''
 TOOLS = ("xcodebuild", "xcrun", "swift", "sw_vers", "caffeinate")
 # Python loads this as it starts, and each thread runs first() before its own work. In a command that handles stops, it
 # appends to the file STOPPABLE_THREADS names each thread but the main one that a stop could reach.
@@ -353,6 +374,9 @@ class Fixture(unittest.TestCase):
         for name in TOOLS:
             write_tool(self.tools, name, FAKE)
         (self.tools / "python3").symlink_to(sys.executable)
+        (self.tools / "ps").write_text(PS)
+        (self.tools / "ps").chmod(0o755)
+        self.starve_simulators(0)
         self.events_file = self.base / "events.jsonl"
         gitconfig = self.base / "gitconfig"
         gitconfig.write_text("[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n"
@@ -366,7 +390,7 @@ class Fixture(unittest.TestCase):
                         FAKE_FIRST_SIMULATORS=json.dumps({"default": {"runtime-27-0": [TEMPLATE]}}),
                         PYTHONPATH=str(hooks), STOPPABLE_THREADS=str(self.stoppable_threads),
                         IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="0",
-                        IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2")
+                        IOS_APP_CHECK_LOOK_SECONDS="0.01", IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2")
         self.git("init", "--quiet")
         self.sync("--init", "--bundle", "ios-app")
         manifest = json.loads((self.repo / ".project-starter.json").read_text())
@@ -457,6 +481,13 @@ class Fixture(unittest.TestCase):
         """Give the Mac these Simulators, each by its name, UDID, and state, or whole, and clones in the testing set."""
         state = {"default": {runtime: list(devices)}}
         (self.base / "simulators.json").write_text(json.dumps({**state, **({"testing": testing} if testing else {})}))
+
+    def starve_simulators(self, looks):
+        """Have ps show booted Simulators whose daemons wait for a core, for this many looks."""
+        (self.base / "starved").write_text(str(looks))
+
+    def starved_looks(self):
+        return int((self.base / "starved").read_text())
 
     def left(self):
         """Name each Simulator there is, a template among them only when it isn't shut down."""

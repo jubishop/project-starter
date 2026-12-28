@@ -267,6 +267,60 @@ that also built on earlier output. Making the template took two minutes and
 A Simulator kept booted between checks would cost less still, but would carry
 one check's apps, Keychain, and permissions into the next.
 
+### Simulators that have just booted
+
+`simctl` calls a Simulator booted within seconds, but its daemons go on setting it
+up for minutes, and services such as VoiceOver's answer only near the end
+([issue #289](https://github.com/jubishop/project-starter/issues/289)). The Mac's
+load alone doesn't set how long that takes:
+
+- **Most of its daemons run in macOS's background band,** far behind everything
+  else: about 160 of 230 processes, with Xcode 27.3 and iOS 27.3. On 2026-12-28, on
+  an M5 Pro at a load average of 290, 5 ms of work took 5 ms outside that band, and
+  in it a median of 310 ms and up to 1.7 seconds. Free cores don't settle it: with
+  over 40% of that Mac idle, 40 to 50 processes in the band that were ready to run
+  got a third of one core at most among them.
+- **Most of the load is the boot's own.** Two Simulators that booted together took an
+  idle M2 Pro to a load average of 325.
+- **VoiceOver waits behind the scheduler of background tasks, `dasd`,** which takes
+  about 320 tasks one at a time as a Simulator boots. For each, it looks up a
+  service that no Simulator has, on a thread in that band. That took a median of
+  0.3 to 0.4 seconds there while two booted, and under a millisecond at normal
+  priority.
+
+So before a check [reruns](#reruns-of-failures-from-outside-the-tests) tests on its own
+Simulator, among them one that VoiceOver didn't answer, it waits until the Simulator
+has settled: three looks in a row, 5 seconds apart, find at most two such daemons
+waiting for a core. It waits for 15 minutes at most, since it holds a build slot
+meanwhile. That day, on the M5 Pro at load averages of 50 to 206, VoiceOver answered
+4.5 to 5 minutes after the first of Honeydo's VoiceOver tests began, in both of two
+checks. That test tried for only 3 minutes. In the check that reran it, the Simulator
+settled in under 5 minutes, and the test passed in 27 seconds. So the adopter's page
+has tests try for 5 minutes, which costs less than a rerun.
+
+These remedies were tried on the template, and none is in use:
+
+| Template | Seconds until VoiceOver's voices were listed | Beside it, the one in use | Core-seconds |
+| --- | --- | --- | --- |
+| Settled until its daemons finished | 1.7, 1.2, 2.2, 6.9 | 37, 55, 68, 32 | 73 to 131, not 173 to 186 |
+| Booted again, and settled for 5 minutes | 1.0, 4.1, 2.2 | 35, 26, 29 | 71 to 121, not 175 to 198 |
+| Booted again, with VoiceOver on once | 1.3, 3.7 | 40, 22 | 72 to 132, not 173 to 219 |
+| `dasd` and two daemons behind it at a higher priority | 58 | 76 | 252, not 242 |
+
+Those are clones on the M2 Pro, booted in pairs. The first three seemed to help, but
+each template had been made or booted that day, and the one in use the evening before.
+A new one that settled for 90 seconds, as checks make them, did as well as one settled
+until its daemons finished: VoiceOver first moved after a median of 6 and 7 seconds on
+their clones, and 37 on those of the one in use. So a template's age may be what
+matters, which [issue #296](https://github.com/jubishop/project-starter/issues/296) is
+to find out. Settling until the daemons finish also took 16 minutes on the busy M5 Pro,
+where VoiceOver still took about 4 to 5 minutes to answer on three of four clones of
+that template. The last remedy helps little, since `dasd` itself puts the thread that
+waits in the background band.
+
+Waiting for each clone to settle before its tests was rejected: it costs every check
+that time, and can't reach `xcodebuild`'s clones, which it boots itself.
+
 ### Muted Simulators
 
 A Simulator plays its sound through the Mac, window or not, so a test that
@@ -340,6 +394,12 @@ names them and runs only what failed so once more, on the build it has
   contrast check never finishes at some layouts, whatever the load, and a rerun
   could hide that, so the test runs again, as a stopped one does, only when the
   audit [can't have hung](#slow-audits-and-hangs).
+- **An unready VoiceOver** fails a UI test with "Failed to send … command" and
+  the code 3 of `AXVoiceOverAutomationErrorDomain`, as one did on a Simulator
+  that was [still setting itself up](#simulators-that-have-just-booted). The
+  test runs again, as a stopped one does, once the Simulator has settled. An app
+  that keeps VoiceOver from moving leaves the same text, so its test runs once
+  more too, and fails again.
 - **An unlaunched bundle** fails with "Failed to install or launch the test
   runner", as one did seconds after its clone had booted. It runs whole, with
   any stopped tests of other bundles, on as many Simulators as before. If it
