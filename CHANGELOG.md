@@ -3,6 +3,60 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.53.2 — 2026-12-28
+
+### Synced
+
+In the `ios-app` bundle, `bin/check-ios` now runs a UI test once more when VoiceOver
+didn't answer it, as VoiceOver doesn't until a Simulator that has just booted has
+[set itself up](bundles/ios-app/README.md#simulators-that-have-just-booted). On a busy
+Mac that takes minutes, which failed one of Honeydo's checks
+([issue #289](https://github.com/jubishop/project-starter/issues/289)). The test has to
+fail with VoiceOver's own error for that, as the bundle's page says under
+[VoiceOver tests](bundles/ios-app/files/docs/ios-app/README.md#voiceover-tests).
+
+Before the check reruns any test on its own Simulator, it now waits until that has
+settled, for at most 15 minutes. It says so, and again every 10 minutes.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Honeydo, Pantry Dates,
+PodHaven, and Screenr: the sync changes `bin/check-ios`, `bin/check-swift-results`,
+and `bin/_ios_simulators.py`,
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs the
+iOS checks again, push, and confirm CI. Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+An app whose tests turn VoiceOver on should have them repeat its first move for up to
+5 minutes, as the page says. Honeydo's try for 3, which
+[jubishop/honeydo#92](https://github.com/jubishop/honeydo/issues/92) is to change.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. Before their code, the new tests failed.
+
+With Xcode 27.3 and iOS 27.3, each of these `bin/check-ios` runs had only Honeydo's
+`VoiceOverTests`:
+
+- **A rerun that passed:** on the primary Mac at a load average of up to 183, VoiceOver
+  didn't answer the first test within its 3 minutes. The check waited until its own
+  Simulator had settled, ran the test again, and passed. A second run there failed, but
+  on lost double taps, a flake that
+  [jubishop/honeydo#97](https://github.com/jubishop/honeydo/issues/97) tracks. Both
+  cloned a trial template, which this release leaves out.
+- **Waiting 5 minutes instead of 3:** three runs in a row on the second Mac, with this
+  release's code, passed without a rerun.
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to an earlier
+version of this change, passed their Python tests that name managed scripts or import
+managed modules. Honeydo and Pantry Dates have no such tests.
+
 ## 4.53.1 — 2026-12-28
 
 ### Synced
