@@ -287,6 +287,26 @@ plays to the Mac's default one, and the preferences that turn macOS's own alert
 sounds off do nothing there. Both ways rest on how Xcode 27.3 and iOS 27.3 work
 inside, so when a check is heard after an update, look there first.
 
+### Simulators outside the check
+
+An agent that made its own Simulator with `simctl create`, as adopters' pages told
+it to, had VoiceOver read aloud from the Mac
+([issue #287](https://github.com/jubishop/project-starter/issues/287)). So
+`bin/new-simulator` clones the [check's template](#simulator-templates) under the
+name its caller gives, or that of another device type, and follows the template's
+rules, since both use `clone_template()` in `bin/_ios_simulators.py`:
+
+- **Who deletes it:** its caller. A check deletes only Simulators named as its own
+  or as a template, and the command refuses such a name. A stop before it has
+  printed the UDID deletes the Simulator, which its caller would never learn of.
+- **When it takes a build slot:** only to make a template, whose boot loads the Mac
+  as a check's does, and before it takes the template lock. Checks wait for that
+  lock with a build slot in hand, so a command that held it while it waited for a
+  slot could stop them all. It takes no validation slot. A caller that holds a
+  build slot, such as PodHaven's `bin/simulator-check`, passes it on.
+- **Why a command:** a shell and a script call it alike, and an adopter's script
+  imports nothing that a release might change.
+
 ### Reruns of failures from outside the tests
 
 When every failure of a test run came from outside its tests, `bin/check-ios`

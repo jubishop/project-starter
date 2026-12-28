@@ -79,7 +79,7 @@ class TemplateTests(Simulators):
     def test_makes_a_template_that_cannot_be_cloned_again_but_only_once(self):
         self.set_simulators({**TEMPLATE, "damaged": True})
         result = self.check(check=0)
-        self.assertIn("Making the template again, unless another check has.", result.stdout)
+        self.assertIn("Making the template again, unless another command has.", result.stdout)
         self.assertNotIn(TEMPLATE["udid"], self.templates())
         self.assertEqual(len(self.templates()), 1)
         self.clear_events()
@@ -108,7 +108,7 @@ class TwoCheckTests(Simulators):
         first, first_output = self.start(FAKE_HOLD_boot=str(release))
         self.wait_for(f"{release}.started", "the template's boot", first)
         second, second_output = self.start(checkout=self.other)
-        self.wait_for_text(second_output, "Waiting for another bin/check-ios to finish with the Simulator template",
+        self.wait_for_text(second_output, "Waiting for another command to finish with the Simulator template",
                            second)
         self.assertNotIn("simctl clone", self.steps())
         release.touch()
@@ -125,7 +125,7 @@ class TwoCheckTests(Simulators):
         first, first_output = self.start(FAKE_HOLD_clone=str(release))
         self.wait_for(f"{release}.started", "its clone", first)
         second, second_output = self.start(checkout=self.other, FAKE_XCODE="Xcode 27.4\nBuild version 27E9")
-        self.wait_for_text(second_output, "Waiting for another bin/check-ios to finish with the Simulator template",
+        self.wait_for_text(second_output, "Waiting for another command to finish with the Simulator template",
                            second)
         self.assertIn(TEMPLATE["udid"], self.templates())
         release.touch()
