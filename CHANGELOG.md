@@ -3,6 +3,56 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.52.0 — 2026-12-27
+
+### Synced
+
+In the `ios-app` bundle, `bin/check-ios` runs a UI test again when only an
+accessibility audit that ran out of time failed it, as a starved Mac can make one,
+and names it ([issue #273](https://github.com/jubishop/project-starter/issues/273)).
+That takes a failure that names a check that always finishes, clipped text, Dynamic
+Type, or hit region, or a test runner's log that shows that the audit finished late.
+The contrast check never finishes at some layouts, whatever the load, so a failure
+that names it, or that names no check and has no such log,
+[still fails the check](bundles/ios-app/README.md#slow-audits-and-hangs), which now
+says why. The bundle's page shows how an app's
+[audit helper names the check](bundles/ios-app/files/docs/ios-app/README.md#accessibility-audits).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Honeydo, Pantry Dates,
+PodHaven, and Screenr: the sync changes `bin/check-ios` and
+`bin/check-swift-results`,
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs the
+iOS checks again, push, and confirm CI. Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+Groceries, Honeydo, and Pantry Dates also have their audit helper name the check, in
+`ios/GroceriesUITests/Audit.swift`, `ios/HoneydoUITests/Audit.swift`, and
+`ios/PantryDatesUITests/Audit.swift`, before that check, since most slow audits
+otherwise still fail it. In each, both calls of `performAccessibilityAudit`, the
+audit's own and the one in `keepsFailing`, throw the page's `AuditFailure`. Screenr's
+helper already does, and Health and PodHaven have no audits.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. On 4.51.0's code, the new tests failed.
+
+`bin/check-swift-results` took the failed run of the issue, Honeydo's from
+2026-12-27, as failed only from outside its tests, since its log shows the audit's
+answer 14 seconds after XCTest gave up. With Xcode 27.3, it also took a small app's
+slow clipped-text check, whose failure named it, and failed the check for the same
+app's slow audits that named none. A helper whose error had only an
+`errorDescription` named none either, since XCTest prints an error's `description`.
+No contrast check hung in these runs, so the tests cover that by the text of
+[jubishop/screenr#630](https://github.com/jubishop/screenr/issues/630).
+
 ## 4.51.0 — 2026-12-27
 
 ### Synced
