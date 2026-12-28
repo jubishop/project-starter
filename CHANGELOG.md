@@ -3,6 +3,82 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.54.0 — 2026-12-28
+
+### Synced
+
+In the `ios-app` bundle:
+
+- **A ship-issues run's landing no longer waits behind its own workers.** In the queue
+  for a [validation slot](bundles/ios-app/README.md#slots-and-locks), it takes the place
+  of the first of them, each worker moves one place back, and every other run keeps its
+  place. That needs a `build-slots` that has the command `part`, as the primary Mac's
+  gets with [jubishop/zshrc#1173](https://github.com/jubishop/zshrc/issues/1173).
+  Without one, runs go in the order they began waiting, as before
+  ([issue #288](https://github.com/jubishop/project-starter/issues/288)).
+- **Stopping a step on a Mac no longer needs `ps`,** which didn't answer in time on a
+  Mac under heavy load. The stop then missed processes the step had started, and lost
+  the result bundle of an `xcodebuild` that the step's program ran. It now
+  [asks the kernel](bundles/ios-app/README.md#result-bundles-of-stopped-steps) about
+  only the step's own processes
+  ([issue #290](https://github.com/jubishop/project-starter/issues/290)).
+- **A check killed while it waits for or holds a build slot leaves no temporary folder.**
+  Each used to leave one named `ios-app-build-slot-*`
+  ([issue #293](https://github.com/jubishop/project-starter/issues/293)).
+- **A check stays off a second Mac short of disk space** and runs on the primary Mac,
+  saying how much was free and the limit:
+  [40 GB](bundles/ios-app/README.md#the-second-macs-disk-space), less what its lane
+  already holds ([issue #294](https://github.com/jubishop/project-starter/issues/294)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+- **PodHaven:** in `bin/tests/test_swift_phases.py`,
+  `test_a_phase_stopped_at_its_time_limit_leaves_its_result_bundle_and_its_build` fails,
+  since its fake `xcodebuild` is the system's `bash` under another first argument, and a
+  stop now goes by the name of the file a process runs. Add `shutil` to the imports in
+  `FAKE`, and replace the `os.execv("/bin/bash", ...)` there and its comment. The test
+  then passes with the earlier release too:
+
+  ```python
+          # The step's supervisor finds an xcodebuild by the name of the file it runs. macOS kills a copy of its own bash
+          # unless it is signed again.
+          shell = base / "shell/xcodebuild"
+          shell.parent.mkdir()
+          shutil.copy("/bin/bash", shell)
+          subprocess.run(["codesign", "--force", "--sign", "-", shell], stderr=subprocess.DEVNULL, check=True)
+          os.execv(shell, ["xcodebuild", "-c", INTERRUPTED, "xcodebuild", str(bundle)])
+  ```
+
+- **Each Mac that runs these checks:** once its adopters have synced, delete the folders
+  that killed checks left until then. This leaves those of the last day, whose checks may
+  still run:
+
+  ```sh
+  find "$(getconf DARWIN_USER_TEMP_DIR)" -maxdepth 1 -name 'ios-app-build-slot-*' -mmin +1440 -exec rm -r {} +
+  ```
+
+Every adopter but PodHaven takes the
+[sync-only](docs/releases.md#sync-only-releases) path: no
+[checked file](docs/releases.md#checked-files-in-bundles) changes.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. Before their code, the new tests failed.
+
+- **The queue:** with the branch of `build-slots` that has `part`, a landing took the
+  first place, its worker the second, and `cpu-load --status` still read both tickets.
+- **The stop:** the kernel gave the real `xcodebuild` of Xcode 27.3 the name that a stop
+  looks for.
+- **The disk:** the second Mac, with 149 GB free, took the check. With the limit raised
+  above that, it counted its lanes' output and was refused, within 3 seconds.
+- **The adopters' tests that run these scripts,** in Groceries, Health, PodHaven, and
+  Screenr, passed in clones with this release's files, PodHaven's with the fix above.
+
 ## 4.53.2 — 2026-12-28
 
 ### Synced
