@@ -8,9 +8,11 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 import unittest
 
@@ -109,7 +111,7 @@ class CheckStops(Stops):
 
 
 # A swift whose package tests are the step a test stops, up to the test's own code. A step records each command it
-# starts, itself first, and can wait until ps has listed the processes some number of times.
+# starts, itself first, and can wait until the stop has listed the processes some number of times.
 STEP = """
 import os, signal, subprocess, sys, time
 from pathlib import Path
@@ -131,19 +133,18 @@ def wait_for(name):
 
 
 """
-# A ps that writes what it read to listing-<number>, counting its runs from 1, then runs the test's own code before it
-# prints that. paused says whether the step was paused by then.
-PS = """
-import os, signal, subprocess, sys, time
-from pathlib import Path
-base = Path(os.environ["FAKE_STEP"])
-listing = subprocess.run(["/bin/ps", *sys.argv[1:]], capture_output=True, text=True, errors="replace",
-                         check=True).stdout
-number = len(list(base.glob("listing-*"))) + 1
-(base / f"listing-{number}").write_text(listing)
-states = {row.split()[0]: row.split()[3] for row in listing.splitlines()}
-paused = states.get((base / "command-0").read_text(), "").startswith("T")
+# Has each of a stop's listings make the file listing-<number>, counting from 1, then run the test's own code before the
+# stop gets that listing, found. paused says whether the step was paused by then.
+LISTED = """
+def listed(pids, groups, collect=collect_processes):
+    found = collect(pids, groups)
+    base = Path(os.environ["FAKE_STEP"])
+    number = len(list(base.glob("listing-*"))) + 1
+    (base / f"listing-{number}").touch()
+    paused = found[3] is not None and int((base / "command-0").read_text()) not in found[3]
 """
+# A ps that never answers, as on a Mac so loaded that its kernel keeps ps waiting.
+DEAF_PS = "import time\ntime.sleep(HANG_GUARD)\n"
 # An xcodebuild that runs its tests until it is stopped. At SIGINT, unless that is ignored, it waits FAKE_BUNDLE_WAIT
 # seconds, then prints far more than a pipe holds before its result bundle is whole, as the real one does. SIGTERM ends
 # it with no bundle.
@@ -179,11 +180,18 @@ time.sleep(HANG_GUARD)
 
 
 def name_xcodebuild(folder):
-    """Return a Python for the fakes that ps names xcodebuild, for its first argument on a Mac and its file on Linux."""
-    python = folder / "xcodebuild"
-    # A framework Python, such as Homebrew's, runs this program in place of sys.executable, so ps would name it Python.
+    """Return a Python for the fakes whose processes the system names xcodebuild: a link, or on a Mac, which names one for
+    the file a link leads to, a copy."""
+    python = folder / "bin/xcodebuild"
+    python.parent.mkdir()
+    if sys.platform != "darwin":
+        python.symlink_to(sys.executable)
+        return python
+    # A framework Python, such as Homebrew's, runs this program in place of sys.executable.
     program = Path(sys.base_prefix) / "Resources/Python.app/Contents/MacOS/Python"
-    python.symlink_to(program if program.exists() else sys.executable)
+    shutil.copy(program if program.exists() else sys.executable, python)
+    # Tells the copy where its library is, as a virtual environment's does.
+    (folder / "pyvenv.cfg").write_text(f"home = {Path(sys.executable).resolve().parent}\n")
     return python
 
 
@@ -258,9 +266,9 @@ os.execv({str(fakes / "xcodebuild")!r}, sys.argv)
         self.assert_no_simulators(report)
         self.assertTrue(self.starts_over())
 
-    def test_a_limit_keeps_the_result_bundle_when_ps_cannot_list_the_processes(self):
-        # As when ps outlasts PS_TIMEOUT_SECONDS, which it can on a loaded Mac.
-        write_tool(self.tools, "ps", "raise SystemExit(1)")
+    @unittest.skipUnless(sys.platform == "darwin", "a stop reads the processes from ps on other systems")
+    def test_a_limit_keeps_the_result_bundle_on_a_mac_whose_ps_never_answers(self):
+        write_tool(self.tools, "ps", DEAF_PS)
         process, output = self.start_tests("--test-timeout", "0.1")
         self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
         self.assertTrue((self.bundle() / "Info.plist").exists(), output.read_text())
@@ -275,13 +283,22 @@ os.execv({str(fakes / "xcodebuild")!r}, sys.argv)
 
 
 class StepStops(Stops):
-    """Stop a step that starts commands in sessions of their own meanwhile, and cut a stop short."""
+    """Stop a step that starts commands in sessions of their own meanwhile, and cut a stop short. On a Mac, ps never
+    answers."""
 
-    def stop_step(self, step, ps="", silent=False):
-        """Stop a check whose package tests run the Python code step, with a ps that runs the code ps, and wait until
-        the check has ended. When silent, the check stops the step itself, once that has printed nothing for a while."""
+    def stop_step(self, step, listed="", silent=False):
+        """Stop a check whose package tests run the Python code step, running the code listed after each of the stop's
+        listings, and wait until the check has ended. When silent, the check stops the step itself, once that has printed
+        nothing for a while."""
         write_tool(self.tools, "swift", STEP + step)
-        write_tool(self.tools, "ps", PS + ps + "\nprint(listing, end='')\n")
+        if sys.platform == "darwin":
+            write_tool(self.tools, "ps", DEAF_PS)
+        supervisor, main = self.repo / "bin/_ios_step.py", '\nif __name__ == "__main__":\n'
+        text = supervisor.read_text()
+        self.assertEqual(text.count(main), 1)
+        hook = (f"from pathlib import Path\nHANG_GUARD = {HANG_GUARD}\n{LISTED}{textwrap.indent(listed, '    ')}\n"
+                "    return found\n\n\ncollect_processes = listed\n")
+        supervisor.write_text(text.replace(main, hook + main))
         self.addCleanup(self.end_commands)
         # The limit leaves the step before this one, the format check, time to finish on a loaded Mac.
         limit = {"IOS_APP_CHECK_QUIET_MINUTES": "0.1"} if silent else {}
@@ -308,7 +325,7 @@ class StepStops(Stops):
                 os.kill(pid, signal.SIGKILL)
 
     def test_a_stop_ends_each_command_that_starts_while_it_lists_them(self):
-        # Each command starts the next once ps has read the processes, and only then does the stop get that listing.
+        # Each command starts the next once the stop has read the processes, and only then does it get that listing.
         self.stop_step("""
 number = int(sys.argv[1]) if sys.argv[1].isdigit() else 0
 record(number, os.getpid())
@@ -345,13 +362,13 @@ wait_for("never")
         # Each of the step's six parents ends at once, three on their SIGTERM and three, each an xcodebuild, on the
         # SIGINT that a limit sends. Were a group it started still paused then, the kernel would send that group a
         # SIGHUP. How many commands that would reach depends on timing, so each starts ten.
-        name_xcodebuild(self.base)
+        xcodebuild = name_xcodebuild(self.base)
         write_tool(self.base, "parent.py", STEP + """
 signal.signal(signal.SIGINT, signal.SIG_DFL)
 record(sys.argv[1], os.getpid())
 time.sleep(HANG_GUARD)
 """)
-        self.stop_step("""
+        self.stop_step(f"xcodebuild = {str(xcodebuild)!r}" + """
 def clean_up(*_):
     (base / f"cleaned-up-{number}").touch()
     os._exit(0)
@@ -372,7 +389,7 @@ for parent in range(1, 67, 11):
         os.setpgid(pid, pid)
         record(number, pid)
     if parent % 2:
-        os.execv(base / "xcodebuild", ["xcodebuild", base / "parent.py", str(parent)])
+        os.execv(xcodebuild, ["xcodebuild", base / "parent.py", str(parent)])
     record(parent, os.getpid())
     os.execvp("sleep", ["sleep", str(HANG_GUARD)])
 record(0, os.getpid())
@@ -383,13 +400,13 @@ os.execvp("sleep", ["sleep", str(HANG_GUARD)])
 
     def test_a_limit_interrupts_only_the_xcodebuild_that_a_step_s_program_runs(self):
         # The program would kill its xcodebuild soon after a SIGINT of its own, as subprocess.run() does.
-        name_xcodebuild(self.base)
+        xcodebuild = name_xcodebuild(self.base)
         write_tool(self.base, "tests.py", XCODEBUILD)
-        self.stop_step("""
+        self.stop_step(f"xcodebuild = {str(xcodebuild)!r}" + """
 signal.signal(signal.SIGINT, lambda *_: (base / "step-interrupted").touch())
 signal.signal(signal.SIGTERM, lambda *_: (base / "cleaned-up").touch() or sys.exit())
 build = subprocess.Popen(["xcodebuild", base / "tests.py", "-resultBundlePath", base / "Build.xcresult"],
-                         executable=base / "xcodebuild")
+                         executable=xcodebuild)
 wait_for("testing")
 record(0, os.getpid())
 (base / "status").write_text(str(build.wait()))
@@ -403,15 +420,15 @@ wait_for("never")
 
     def test_a_limit_ends_an_xcodebuild_that_goes_on_after_its_interrupt(self):
         self.env["IOS_APP_CHECK_BUNDLE_SECONDS"] = "0.2"
-        name_xcodebuild(self.base)
+        xcodebuild = name_xcodebuild(self.base)
         write_tool(self.base, "deaf.py", STEP + """
 signal.signal(signal.SIGINT, signal.SIG_IGN)
 signal.signal(signal.SIGTERM, lambda *_: (base / "cleaned-up").touch() or sys.exit())
 record(0, os.getpid())
 time.sleep(HANG_GUARD)
 """)
-        self.stop_step("""
-os.execv(base / "xcodebuild", ["xcodebuild", base / "deaf.py"])
+        self.stop_step(f"xcodebuild = {str(xcodebuild)!r}" + """
+os.execv(xcodebuild, ["xcodebuild", base / "deaf.py"])
 """, silent=True)
         self.assertTrue((self.base / "cleaned-up").exists())
         self.assertEqual(self.running(), {})
@@ -429,20 +446,23 @@ wait_for("go-on")
 (base / "went-on").touch()
 """
 
-    def test_a_step_cleans_up_when_ps_fails_while_a_stop_has_it_paused(self):
+    def test_a_step_cleans_up_when_a_listing_fails_while_a_stop_has_it_paused(self):
         self.stop_step(self.PAUSED_STEP, """
 if paused:
     (base / "failed").touch()
-    sys.exit(1)
+    return *found[:2], None, None, None
 """)
         self.assertTrue((self.base / "failed").exists())
         self.assertTrue((self.base / "cleaned-up").exists())
         self.assertEqual(self.running(), {})
 
+    @unittest.skipIf(sys.platform == "darwin", "a stop on a Mac reads no output of ps")
     def test_a_stop_ends_a_step_while_some_process_has_a_name_that_is_not_utf_8(self):
-        self.stop_step(self.PAUSED_STEP, r"""
-sys.stdout.buffer.write(b"1 0 1 Ss caf\xe9\n")
+        write_tool(self.tools, "ps", r"""
+import subprocess, sys
+sys.stdout.buffer.write(subprocess.check_output(["/bin/ps", *sys.argv[1:]]) + b"1 0 1 Ss caf\xe9\n")
 """)
+        self.stop_step(self.PAUSED_STEP)
         self.assertTrue((self.base / "cleaned-up").exists())
         self.assertEqual(self.running(), {})
 
@@ -450,7 +470,7 @@ sys.stdout.buffer.write(b"1 0 1 Ss caf\xe9\n")
         self.stop_step(self.PAUSED_STEP, """
 if paused:
     (base / "killed").touch()
-    os.kill(os.getppid(), signal.SIGKILL)
+    os.kill(os.getpid(), signal.SIGKILL)
 """)
         self.assertTrue((self.base / "killed").exists())
         self.assertEqual(list(self.running()), ["command-0"])

@@ -161,13 +161,18 @@ hung test, left:
   `keep_bundle=True`.
 - **Only `xcodebuild` gets the SIGINT,** since a program that runs it, such as
   one of PodHaven's Sentry smokes, may kill it soon after its own.
-- **A step that is itself an `xcodebuild` gets it even without `ps`.** On
-  2026-12-28, a Mac with a load average near 600 twice took about a minute to read
-  its process table, past the 30 seconds that a stop gives `ps`. A stop then took
-  the step to run no `xcodebuild` and sent the SIGTERM at once
-  ([jubishop/podhaven#1360](https://github.com/jubishop/podhaven/issues/1360)).
-  One that a step's program runs still gets only the SIGTERM then
-  ([issue #290](https://github.com/jubishop/project-starter/issues/290)).
+- **A stop on a Mac doesn't run `ps`.** On 2026-12-28, a Mac with a load average
+  near 600 twice took about a minute to answer `ps -A`, past the 30 seconds that a
+  stop gave it. The stop then found no `xcodebuild` to interrupt, and missed what
+  the step had started in a group of its own
+  ([jubishop/podhaven#1360](https://github.com/jubishop/podhaven/issues/1360),
+  [issue #290](https://github.com/jubishop/project-starter/issues/290)). The
+  kernel had kept it waiting on one process that was only just starting, a
+  Simulator's service. So `bin/_ios_step.py` asks the kernel, through `libproc`,
+  about only the step's own processes: the children of each and the members of
+  each group. That took half a millisecond, not `ps`'s 90. Reading every process
+  that way was rejected, since the same one held it up for 13 seconds. Linux,
+  where only the bundle's tests run a stop, keeps `ps`.
 - **Its log ends with about 70 KB of backtraces,** more than a pipe holds, so
   whatever reads its output must keep reading during the stop. A failure shows
   the log from before the stop.
