@@ -223,7 +223,8 @@ def stop(process, control=None):
     Given control, the pipe from the check, keep the result bundle: xcodebuild writes it when a SIGINT ends it, but not
     at SIGTERM. So any the step runs get a SIGINT first, and the SIGTERM waits until they have ended, for BUNDLE_SECONDS
     at most, or until the check asks for a stop now or is gone. Nothing else gets the SIGINT, since a program that runs
-    xcodebuild may kill it soon after its own, as subprocess.run does.
+    xcodebuild may kill it soon after its own, as subprocess.run does. When ps can't list the processes, only the step's
+    own can get it, if its command is xcodebuild.
 
     Before each signal, the processes are listed and paused, so none starts another that the signal misses. A tool can
     start a child in a group of its own, as SwiftPM does swiftpm-testing-helper, and once the child's parent ends,
