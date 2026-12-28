@@ -179,6 +179,27 @@ class BuildSlotTests(BuildSlots):
         process.wait()
         self.wait_until_free(self.slot)
 
+    def test_a_run_killed_while_it_waits_for_or_holds_the_slot_leaves_no_temporary_folder(self):
+        temporary, release = self.base / "temporary", self.base / "release"
+        temporary.mkdir()
+        lock = self.take()
+        waiting, output = self.script("lend", "true", TMPDIR=str(temporary))
+        self.wait_for_text(output, "waiting for one of 1 build slots", waiting)
+        waiting.kill()
+        waiting.wait()
+        lock.close()
+        holding, _ = self.script("lend", "sh", "-c", HOLD, str(release), TMPDIR=str(temporary))
+        self.wait_for(f"{release}.started", "the script's work", holding)
+        holding.kill()
+        holding.wait()
+        release.touch()
+        self.wait_until_free(self.slot)
+        self.assertEqual(list(temporary.iterdir()), [])
+        # What they shared works on once the checkout has moved.
+        self.repo = self.repo.rename(self.base / "moved")
+        self.finish(*self.script("lend", "true"))
+        self.assertEqual(len(self.taken()), 2)
+
     def test_a_run_that_builds_nothing_takes_the_validation_slot_of_a_check_that_waits_for_the_build_slot(self):
         lock = self.take()
         env = {"IOS_APP_VALIDATION_SLOTS": "1", "IOS_APP_CHECK_LEND_SECONDS": "0.2"}

@@ -8,13 +8,14 @@ in BUILD_SLOT_FD, and a call that inherits one so runs at once. When every slot 
 hours, saying so, or give up with an error status. part() asks build-slots what this run does for a ship-issues run,
 which the queue for validation slots goes by too.
 
-held() runs the wrapper as xcodebuild with this file next on PATH under that name. The wrapper takes a slot as for any
-such call and becomes this file, which hands the descriptor to the check over the socket CHANNEL names and stays, as
-the process the slot's record names, until the check lets go. Meanwhile, a check that has to wait lends its validation
-slot to a run that can use it (_ios_slots.py), and leaves the line when it can run elsewhere, as on a second Mac.
+held() runs the wrapper as xcodebuild with this file next on PATH under that name, by the link in LINKED. The wrapper
+takes a slot as for any such call and becomes this file, which hands the descriptor to the check over the socket CHANNEL
+names and stays, as the process the slot's record names, until the check lets go. Meanwhile, a check that has to wait
+lends its validation slot to a run that can use it (_ios_slots.py), and leaves the line when it can run elsewhere, as on
+a second Mac.
 """
 
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, suppress
 import math
 import os
 import select
@@ -22,7 +23,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 sys.dont_write_bytecode = True
@@ -32,6 +32,9 @@ WRAPPER = "build-slots"
 TOOL = "xcodebuild"
 DESCRIPTOR = "BUILD_SLOT_FD"
 CHANNEL = "IOS_APP_BUILD_SLOT_CHANNEL"
+# The folder, in this file's checkout, whose TOOL is a link to this file. Every run shares it, so one that is killed
+# leaves nothing that only it used.
+LINKED = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".build/xcode/build-slot")
 # A check lends its validation slot once it has waited this long. The wrapper gives a slot at once to a call it doesn't
 # limit, such as an interactive one, which only its validation slot holds back, so that check must keep it however
 # slowly a loaded Mac starts the wrapper. Tests shorten this.
@@ -78,15 +81,22 @@ def inherited(environment):
     return (descriptor,)
 
 
+def linked_folder():
+    """Return LINKED, first making it and its link when missing. The link is relative, so it stays right when the checkout
+    moves, and no run ever replaces it, so it's there for the runs that use it meanwhile."""
+    os.makedirs(LINKED, exist_ok=True)
+    with suppress(FileExistsError):
+        os.symlink(os.path.relpath(os.path.realpath(__file__), os.path.realpath(LINKED)), os.path.join(LINKED, TOOL))
+    return LINKED
+
+
 def join(line, wrapper, name, environment, root, passed):
     """Stand in the wrapper's line for a slot under this name until the stack line unwinds, which also gives back a slot
     it handed over. Return the step that waits, and the socket that gets the slot, or ends when the wrapper gives up."""
     channel, theirs = socket.socketpair()
     line.enter_context(channel)
-    folder = line.enter_context(tempfile.TemporaryDirectory(prefix="ios-app-build-slot-"))
-    os.symlink(os.path.abspath(__file__), os.path.join(folder, TOOL))
     environment = {key: value for key, value in environment.items() if passed or key != DESCRIPTOR}
-    environment.update({"PATH": folder + os.pathsep + environment["PATH"], CHANNEL: str(theirs.fileno())})
+    environment.update({"PATH": linked_folder() + os.pathsep + environment["PATH"], CHANNEL: str(theirs.fileno())})
     # The slot's record shows this name, then the checkout. The wrapper reports its wait on the check's standard error.
     with theirs:
         step = steps.Step([wrapper, name], passed=(theirs.fileno(), *passed), cwd=root, env=environment,

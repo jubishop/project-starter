@@ -661,6 +661,12 @@ handed over during a try stays unused until the try ends, usually in seconds.
   the wrapper gave up. Counting runs that build nothing apart would leave a
   waiting check its slot, and need each adopter's script to say which kind it
   is.
+- **What a killed run leaves:** nothing of its own. The wrapper finds the script
+  that waits for the build slot by a link in the checkout's
+  `.build/xcode/build-slot/`, which every run there shares. Until 4.54.0 each
+  run made that link in a temporary folder, `ios-app-build-slot-*`, which only
+  a run that ended by itself deleted
+  ([issue #293](https://github.com/jubishop/project-starter/issues/293)).
 - **What it costs:** more runs can work at once than the count, by at most one
   for each build slot. The Mac already allowed as many, since Screenr's checks
   take build slots but no validation slot. An added slot never keeps a waiting
