@@ -63,9 +63,9 @@ class SimulatorFailure(Exception):
 
 def call(command, timeout=None):
     """Run a tool with its output captured, stopping it with every process it started past timeout or
-    TOOL_SECONDS."""
-    step = steps.Step(command, cwd=app.ROOT, env=app.environment(), text=True, stdout=subprocess.PIPE,
-                      stderr=subprocess.PIPE)
+    TOOL_SECONDS. That output may not be all UTF-8, as when ps lists any process on the Mac."""
+    step = steps.Step(command, cwd=app.ROOT, env=app.environment(), text=True, errors="replace",
+                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     with step.process as process:
         try:
             stdout, stderr = process.communicate(timeout=TOOL_SECONDS if timeout is None else timeout)
@@ -202,8 +202,10 @@ def template_lock(exclusive):
 def starved_daemons(udid):
     """Count a booted Simulator's daemons in the background band that could run but wait for a core. Raise
     SimulatorFailure when it no longer runs, as after Device Hub quits, since it would then seem to have settled."""
-    rows = [line.split(None, 4) for line in capture("ps", "-Ao", "pid=,ppid=,pri=,state=,args=").splitlines()]
-    launchd = {row[0] for row in rows if len(row) == 5 and row[4].startswith("launchd_sim ") and f"/{udid}/" in row[4]}
+    # A process's arguments can hold a line separator, which leaves part of a row.
+    rows = [row for line in capture("ps", "-Ao", "pid=,ppid=,pri=,state=,args=").splitlines()
+            if len(row := line.split(None, 4)) == 5]
+    launchd = {row[0] for row in rows if row[4].startswith("launchd_sim ") and f"/{udid}/" in row[4]}
     if not launchd:
         raise SimulatorFailure(f"Simulator {udid} shut down while it was setting itself up.")
     return sum(row[1] in launchd and int(row[2]) <= BACKGROUND_PRIORITY and row[3].startswith("R") for row in rows)

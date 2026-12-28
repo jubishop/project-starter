@@ -310,12 +310,14 @@ else:
 '''
 # The real ps, but where a command asks for priorities, only the processes of each booted Simulator: its launchd, a
 # daemon at work, one that waits for nothing, and for as many looks as the file named starved says, three that can run
-# but get no core.
+# but get no core; and one from elsewhere on the Mac, whose arguments aren't UTF-8 and end with a line separator.
 PS = r'''#!/bin/sh
 case "$*" in *pri=*) ;; *) exec /bin/ps "$@" ;; esac
 exec python3 - <<'END'
-import json, os
+import json, os, sys
 from pathlib import Path
+sys.stdout.buffer.write(b"990000 1 31 S /bin/echo \xff\xe2\x80\xa8\n")
+sys.stdout.buffer.flush()
 simulators = Path(os.environ["FAKE_SIMULATORS"])
 starved = simulators.with_name("starved")
 looks = int(starved.read_text())

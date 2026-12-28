@@ -50,8 +50,14 @@ With Xcode 27.3 and iOS 27.3, each of these `bin/check-ios` runs had only Honeyd
   on lost double taps, a flake that
   [jubishop/honeydo#97](https://github.com/jubishop/honeydo/issues/97) tracks. Both
   cloned a trial template, which this release leaves out.
-- **Waiting 5 minutes instead of 3:** three runs in a row on the second Mac, with this
-  release's code, passed without a rerun.
+- **Waiting 5 minutes instead of 3:** three runs in a row on the second Mac passed
+  without a rerun, with this release's code but for how the wait for a Simulator to
+  settle reads `ps`.
+
+That wait was then tried by itself on a clone that had just booted on the primary Mac, at
+a load average of up to 176, beside a process whose arguments weren't UTF-8. It counted 60
+to 100 daemons waiting for a core until its limit, set to 2 minutes there, and failed once
+the clone was shut down.
 
 Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to an earlier
 version of this change, passed their Python tests that name managed scripts or import

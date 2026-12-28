@@ -151,7 +151,7 @@ def only_missing_coverage(build):
 
 def build_problems(build, log, outside=None):
     counts = {key: build.get(key, "missing") for key in ("errorCount", "warningCount", "analyzerWarningCount")}
-    # A late answer or a slow audit ends no runner, so it explains neither.
+    # A late answer, a slow audit, or an unready VoiceOver ends no runner, so it explains neither.
     ended = outside and (outside["bundles"] or any(STOPPED.fullmatch(text) for text in outside["tests"].values()))
     if ended and launch_errors(build, outside["bundles"]):
         counts["errorCount"] = 0
