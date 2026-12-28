@@ -292,9 +292,9 @@ inside, so when a check is heard after an update, look there first.
 An agent that made its own Simulator with `simctl create`, as adopters' pages told
 it to, had VoiceOver read aloud from the Mac
 ([issue #287](https://github.com/jubishop/project-starter/issues/287)). So
-`bin/new-simulator` clones the [check's template](#simulator-templates) under the
-name its caller gives, or that of another device type, and follows the template's
-rules, since both use `clone_template()` in `bin/_ios_simulators.py`:
+`bin/new-simulator` clones the [check's template](#simulator-templates), or another
+device type's, under the name its caller gives. Both follow the template's rules,
+since both use `clone_template()` in `bin/_ios_simulators.py`:
 
 - **Who deletes it:** its caller. A check deletes only Simulators named as its own
   or as a template, and the command refuses such a name. A stop before it has

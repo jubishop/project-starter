@@ -7,8 +7,8 @@ iOS runtime, or for the device type that --device-type names. So nobody at the M
 included, except an app that plays audio without activating its AVAudioSession; its first boot has little to set up; and
 its keyboard never covers itself with the introduction to sliding across the letters. The Simulator is shut down.
 
-When there is no such template, as after an Xcode or iOS update, this makes it first, which takes about two minutes,
-and first a build slot where a wrapper limits builds, which can mean hours of waiting. Only the UDID goes to standard
+When there is no such template, as after an Xcode or iOS update, this makes one, which takes about two minutes. Where a
+wrapper limits builds, it takes a build slot for that, which can mean hours of waiting. Only the UDID goes to standard
 output.
 
 The Simulator belongs to whoever asked for it: no check uses or deletes it, so delete it with xcrun simctl delete once

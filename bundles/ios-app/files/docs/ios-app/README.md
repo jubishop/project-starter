@@ -202,7 +202,8 @@ Mac's speakers, and so does one that `simctl erase` has reset.
 It is of the newest iPhone on the newest iOS runtime, unless `--device-type`
 names another device type, such as `"iPad mini (A20 Pro)"`. The first of each type
 after an Xcode or iOS runtime update takes about two minutes more, for its
-template, and first waits for a build slot on a Mac that limits builds.
+template, and first waits for a build slot on a Mac that limits builds. Each
+type's template, about 1.7 GB, stays until the next such update.
 
 ### Releases
 
