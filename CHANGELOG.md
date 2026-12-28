@@ -53,6 +53,10 @@ app's slow audits that named none. A helper whose error had only an
 No contrast check hung in these runs, so the tests cover that by the text of
 [jubishop/screenr#630](https://github.com/jubishop/screenr/issues/630).
 
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed their Python tests that name managed scripts or import
+managed modules. Honeydo and Pantry Dates have no such tests.
+
 ## 4.51.0 — 2026-12-27
 
 ### Synced
