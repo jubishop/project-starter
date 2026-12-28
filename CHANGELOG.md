@@ -7,14 +7,16 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 
 ### Synced
 
-In the `ios-app` bundle, the Simulators that `bin/check-ios` tests on no longer play
-sound through the Mac, so a check whose tests turn on VoiceOver no longer has the Mac
-read the app aloud
+In the `ios-app` bundle, the Simulators that `bin/check-ios` tests on are now
+[muted](bundles/ios-app/README.md#muted-simulators), so a check whose tests turn on
+VoiceOver no longer has the Mac read the app aloud
 ([issue #282](https://github.com/jubishop/project-starter/issues/282)). The template
-that a check clones is now [muted](bundles/ios-app/README.md#muted-simulators), and so
-are `xcodebuild`'s clones for parallel tests. An app's audio still plays to its end, at
-an output volume of 0, and a system sound ends at once. The Mac's own volume and output
-device stay as they are, and a test still reads what VoiceOver says.
+that a check clones is muted, and so are `xcodebuild`'s clones for parallel tests. An
+app's audio still plays to its end, at an output volume of 0, and a system sound ends
+at once. An app that plays audio without activating its `AVAudioSession` is still heard
+([issue #285](https://github.com/jubishop/project-starter/issues/285)); no adopter's app
+does. The Mac's own volume and output device stay as they are, and a test still reads
+what VoiceOver says.
 
 Each Mac's first check on each kind of Simulator, such as an iPhone or an iPad, makes
 a new template, which adds about two minutes to it.
@@ -43,7 +45,9 @@ only VoiceOver and a test sound opened the Mac's output, and Core Audio on the M
 both at a volume of 0. On an unmuted Simulator, measured the same way, it held
 VoiceOver at 0.6 and the server of system sounds, which a muted one no longer runs, at
 1. This read each process's samples and volume, not a recording of the Mac's output,
-which would need its audio capture grant. A change of the Mac's audio devices was
+which would need its audio capture grant. An app that played through `AVAudioPlayer`,
+`AVPlayer`, `AVAudioEngine`, or `AVSpeechSynthesizer` without activating its audio
+session stayed at 1 on a muted Simulator too. A change of the Mac's audio devices was
 simulated inside the Simulators.
 
 Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this

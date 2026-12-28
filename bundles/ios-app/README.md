@@ -273,7 +273,10 @@ through each boot, so the Mac's own volume and output device stay as they are:
   Simulator's `CoreSimulatorBridge` replaces that file at each boot, with a
   volume of 60, and when the Mac's audio devices change, so its folder is
   read-only. An app reads 0 as its output volume, and its audio plays on to its
-  end as usual.
+  end as usual. A process takes that volume only when it activates its
+  `AVAudioSession`, as VoiceOver does, so an app that plays audio without that
+  is still heard
+  ([issue #285](https://github.com/jubishop/project-starter/issues/285)).
 - **System sounds**, such as VoiceOver's clicks and an app's
   `AudioServicesPlaySystemSound`, ignore that volume. So a launch daemon in the
   Simulator's `data/Library/LaunchDaemons` removes their server,

@@ -205,7 +205,8 @@ def newest_kind(family):
 
 
 def mute(data):
-    """Have the shut-down Simulator with this data folder, and each clone of it, play nothing on the Mac.
+    """Have the shut-down Simulator with this data folder, and each clone of it, play nothing on the Mac but the audio of
+    an app that hasn't activated its audio session, which takes no volume from the Simulator.
 
     Each boot, and each change of the Mac's audio devices, replaces the file that sets the Simulator's volume, so this
     makes that file's folder read-only; simctl still deletes it. System sounds, such as VoiceOver's clicks, play at any
