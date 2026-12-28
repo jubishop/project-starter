@@ -196,8 +196,8 @@ xcrun simctl delete "$udid"
 It clones the check's template, so it is muted as the check's Simulators are,
 and so are the clones that `xcodebuild` makes of it. It has also settled, and its
 keyboard never covers a test's taps with the introduction to sliding across the
-letters. One that `simctl create` makes, or that Xcode lists, plays through the
-Mac's speakers, and so does one that `simctl erase` has reset.
+letters. One that `simctl create` or Xcode makes plays through the Mac's
+speakers, and so does one that `simctl erase` has reset.
 
 It is of the newest iPhone on the newest iOS runtime, unless `--device-type`
 names another device type, such as `"iPad mini (A20 Pro)"`. The first of each type

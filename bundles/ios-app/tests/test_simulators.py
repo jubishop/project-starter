@@ -31,7 +31,7 @@ class TemplateTests(Simulators):
     def test_makes_a_settled_template_once_and_clones_it_for_each_check(self):
         self.set_simulators()
         result = self.check(check=0, IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="0.1")
-        self.assertIn(f"Making {TEMPLATE['name']}, which checks clone. It boots once and settles for 0.1 seconds.",
+        self.assertIn(f"Making {TEMPLATE['name']}, to clone. It boots once and settles for 0.1 seconds.",
                       result.stdout)
         create, boot, spawn, shutdown, rename, clone, *_ = self.simctl()
         self.assertRegex(create[1], r"^ios-app-check-template-\d+$")
