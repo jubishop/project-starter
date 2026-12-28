@@ -3,9 +3,11 @@ bin/check-ios takes."""
 
 import fcntl
 import os
+import signal
 import unittest
 
 from ios_fixture import Fixture, HANG_GUARD
+from test_build_slot import BuildSlots
 
 
 class ValidationSlotTests(Fixture):
@@ -83,6 +85,91 @@ class ValidationSlotTests(Fixture):
             self.assertIn(f"{variable} must be a positive integer, not '0'",
                           self.check(check=1, **{variable: "0"}).stderr)
         self.assertNotIn("swift-format lint", self.steps())
+
+
+class QueueOrderTests(BuildSlots):
+    """The order in which scripts that wait for one validation slot get it, some of them a ship-issues run's."""
+
+    def setUp(self):
+        super().setUp()
+        self.held = self.validation_slot(1)
+        self.held.parent.mkdir(parents=True)
+        self.lock = self.held.open("a+")
+        self.addCleanup(self.lock.close)
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+        # A waiting run reports a change only once each slot's holder has recorded itself.
+        self.lock.write("pid 1: bin/check-ios in /elsewhere\n")
+        self.lock.flush()
+        self.waiting = {}
+
+    def wait_in_line(self, name, *part, says="", **env):
+        """Start a script that adds its name to the file order once it has the slot, and wait until it waits for that and
+        says this. Given its part, a ship-issues run and for a worker's script the worker, the wrapper tells it."""
+        if part:
+            env["FAKE_PART"] = "\n".join(map(" ".join, zip(("ship-issues-run", "worker"), part)))
+        self.waiting[name] = self.script("none", "sh", "-c", f'echo "$1" >> {str(self.base / "order")!r}', "sh", name,
+                                         IOS_APP_VALIDATION_SLOTS="1", **env)
+        process, output = self.waiting[name]
+        self.wait_for_text(output, "Waiting for a validation slot", process)
+        self.wait_for_text(output, says, process)
+
+    def order(self):
+        """Free the slot, wait until each script has had it, and return their names in that order."""
+        self.lock.close()
+        for process, output in self.waiting.values():
+            self.finish(process, output)
+        self.assertEqual(list((self.home / ".cache/ios-app/validation-queue").iterdir()), [])
+        return (self.base / "order").read_text().split()
+
+    def test_landings_go_ahead_of_their_own_runs_workers_who_keep_their_order_and_move_no_other_run(self):
+        self.wait_in_line("session")
+        self.wait_in_line("worker", "/run.json", "worker 1")
+        self.wait_in_line("other-worker", "/other.json", "worker 1", says="Queued behind 2 waiting runs")
+        self.wait_in_line("second-worker", "/run.json", "worker 2")
+        self.wait_in_line("landing", "/run.json", says="Queued behind 1 waiting run\n")
+        process, output = self.waiting["worker"]
+        self.wait_for_text(output, "Queued behind 3 waiting runs", process)
+        self.wait_in_line("late-session", says="Queued behind 5 waiting runs")
+        self.wait_in_line("second-landing", "/run.json", says="Queued behind 3 waiting runs")
+        # The worker that has waited longest is still the first of them.
+        self.assertEqual(self.order(), ["session", "landing", "other-worker", "second-landing", "worker",
+                                        "late-session", "second-worker"])
+
+    def test_a_landing_behind_other_runs_only_waits_its_turn(self):
+        self.wait_in_line("session")
+        self.wait_in_line("other-worker", "/other.json", "worker 1")
+        self.wait_in_line("landing", "/run.json", says="Queued behind 2 waiting runs")
+        self.assertEqual(self.order(), ["session", "other-worker", "landing"])
+
+    def test_a_worker_has_one_place_at_a_time(self):
+        self.wait_in_line("first", "/run.json", "worker 1")
+        self.wait_in_line("second", "/run.json", "worker 1",
+                          says="Behind 1 waiting run, whose queue it joins once its worker's earlier run leaves it")
+        self.wait_in_line("session", says="Queued behind 1 waiting run\n")
+        self.wait_in_line("second-worker", "/run.json", "worker 2", says="Queued behind 2 waiting runs")
+        self.assertEqual(self.order(), ["first", "session", "second-worker", "second"])
+
+    def test_a_worker_that_stops_after_a_landing_took_its_place_leaves_the_landing_there(self):
+        # The scripts would inherit an ignored SIGINT, as a shell's background job has; they start with this handled one's
+        # default.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+        self.wait_in_line("worker", "/run.json", "worker 1")
+        self.wait_in_line("session")
+        self.wait_in_line("landing", "/run.json")
+        process, _ = self.waiting.pop("worker")
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=HANG_GUARD)
+        self.wait_in_line("late-session", says="Queued behind 2 waiting runs")
+        self.assertEqual(self.order(), ["landing", "session", "late-session"])
+
+    def test_the_order_is_that_of_arrival_where_no_wrapper_tells_a_runs_part(self):
+        path = os.pathsep.join(self.env["PATH"].split(os.pathsep)[1:])
+        # A wrapper that can't tell, as one from before it could, and none at all.
+        self.wait_in_line("worker", SHIP_ISSUES_RUN_LANDING="")
+        self.wait_in_line("worker-again", PATH=path)
+        self.wait_in_line("landing", SHIP_ISSUES_RUN_LANDING="/run.json")
+        self.wait_in_line("landing-again", SHIP_ISSUES_RUN_LANDING="/run.json", PATH=path)
+        self.assertEqual(self.order(), ["worker", "worker-again", "landing", "landing-again"])
 
 
 if __name__ == "__main__":

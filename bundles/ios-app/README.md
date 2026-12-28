@@ -550,11 +550,27 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
   `IOS_APP_VALIDATION_SLOTS`, 2 by default, except while it waits for a
   [build slot](#validation-and-build-slots-together). Every `ios-app` adopter
   on the Mac shares them in `~/.cache/ios-app/`, since they share its cores.
-  Waiting runs take slots in the order they began waiting, and a command
-  inside a slot's holder, such as a check that the adopter's
-  `bin/check-application` starts while holding one, reuses its slot. A check
-  in a [second Mac's](#second-mac) lane takes none, since the lanes limit the
-  checks there.
+  Waiting runs take slots in the order they began waiting, but for a
+  ship-issues run's, below. A command inside a slot's holder, such as a check
+  that the adopter's `bin/check-application` starts while holding one, reuses
+  its slot. A check in a [second Mac's](#second-mac) lane takes none, since the
+  lanes limit the checks there.
+  - **A ship-issues run's landing goes ahead of its own workers.** Such a run
+    has several agents work on a repository's issues at once and lands what
+    they finish. A landing that has to wait takes the place of the first of its
+    run's workers in the queue, and each of them moves to the next one's, so
+    they keep their order. Each worker has one place there at a time, so its
+    later runs join once its earlier one has left. Every other run keeps its
+    place, so none waits longer
+    ([issue #288](https://github.com/jubishop/project-starter/issues/288)).
+    A landing that only swapped places with the first worker would send the one
+    that had waited longest to the back each time, as happened in the primary
+    Mac's line for build slots
+    ([jubishop/zshrc#1165](https://github.com/jubishop/zshrc/issues/1165)).
+    Only that line's wrapper can tell whose run a check is, so
+    `bin/_ios_slots.py` asks it, with `build-slots part`. Without such a
+    wrapper, or with one that doesn't know that command, runs go in the order
+    they began waiting.
   - **CPU load tests use them too:** the primary Mac's `cpu-load`, in the
     private jubishop/zshrc repository, waits for these slots and its place in
     their queue, then holds every slot, so a load test and a check never

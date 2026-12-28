@@ -17,10 +17,16 @@ from test_second_mac import ENDS_SOON, HOST, SecondMac
 # unless it inherited it already, and records its arguments in FAKE_BUILD_SLOT.taken. It waits for a held one until it
 # is free, for up to HANG_GUARD seconds, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. With FAKE_BUILD_SLOT_BROKEN, it
 # runs the tool without a slot. While the file FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may
-# take the slot.
+# take the slot. Called by its own name with part, it prints FAKE_PART, or without that, fails as one that can't tell a
+# run's part.
 WRAPPER = r'''
 import fcntl, json, os, sys, time
 name, args, path = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["FAKE_BUILD_SLOT"]
+if name == "build-slots":
+    if args != ["part"] or "FAKE_PART" not in os.environ:
+        sys.exit(2)
+    print(os.environ["FAKE_PART"])
+    sys.exit()
 tool = next(tool for tool in (os.path.join(folder, name) for folder in os.environ["PATH"].split(os.pathsep))
             if os.access(tool, os.X_OK) and os.path.basename(os.path.realpath(tool)) != "build-slots")
 
