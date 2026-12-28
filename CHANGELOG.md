@@ -3,6 +3,86 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.53.0 — 2026-12-28
+
+### Synced
+
+In the `ios-app` bundle, the new `bin/new-simulator` makes a muted Simulator for work
+outside `bin/check-ios`, such as trying the app or running one test, and prints its
+UDID ([issue #287](https://github.com/jubishop/project-starter/issues/287)). Agents had
+made theirs with `simctl create`, as adopters' pages told them to, and one had the Mac
+read an app aloud. The command clones the template that a check clones, or that of the
+device type `--device-type` names, under the name its caller gives. When no template
+fits, it makes one, first taking a build slot where a wrapper limits builds. No check
+deletes the Simulator, so its caller does. The bundle's page describes it under
+[Simulators of your own](bundles/ios-app/files/docs/ios-app/README.md#simulators-of-your-own).
+
+Also in `ios-app`:
+
+- The build slot's record, and the error when the wrapper gives up, name the command
+  that asked for the slot, as its `Place` does, such as `bin/simulator-check
+  HubCheck.swift`, instead of always `bin/check-ios`
+  ([issue #286](https://github.com/jubishop/project-starter/issues/286)).
+- AppTelemetry's README gives the package's own platforms, iOS 26 and macOS 26, without
+  naming an app's deployment target
+  ([issue #284](https://github.com/jubishop/project-starter/issues/284)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Honeydo, Pantry Dates,
+PodHaven, and Screenr: the sync changes `bin/check-ios` and `bin/_ios_simulators.py`,
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs the
+iOS checks again, push, and confirm CI. Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+Five of them also stop making Simulators with `simctl create`, before that check:
+
+- **Groceries, Honeydo, and Pantry Dates,** under "Run the Dev app" in
+  `docs/ios-app.md`, **and Screenr,** in `ios/README.md`, make the Simulator with
+  `udid=$(bin/new-simulator groceries-dev)`, or the app's own name, and link the bundle
+  page's section above. Pantry Dates names its other device as
+  `--device-type "iPhone Duo"`. Delete the commands that write
+  `DidShowContinuousPathIntroduction`, in Screenr under "Run one test", since the
+  template has that mark.
+- **PodHaven's** `bin/simulator-check` runs `bin/new-simulator` with its Simulator's
+  name and `--device-type`, in place of `simctl create`. It passes on its build slot's
+  descriptor, and on a stop sends the command a SIGTERM and waits for it, so that it
+  deletes what it was making. `docs/simulator-checks.md` says that the Simulator is
+  muted.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. Before the fix for issue #286, its new test failed, since the record named
+`bin/check-ios`.
+
+With Xcode 27.3 and iOS 27.3, one of Honeydo's `VoiceOverTests` passed on a Simulator
+that `bin/new-simulator` made, and all of them on `xcodebuild`'s clones of another.
+There, Core Audio on the Mac held VoiceOver, and sounds played to test it, at a volume
+of 0, and the server of system sounds didn't run. On an unmuted Simulator, tested at
+the same time, it held them at 0.6, and that server at 1. As for 4.52.1, this read each
+process's samples and volume, not a recording of the Mac's output. The command also
+made a template for another device type under the build slot of the run that called it.
+
+Most other tries of that VoiceOver test failed on a very busy Mac, on muted and unmuted
+Simulators alike, since VoiceOver wasn't ready within the test's three minutes
+([issue #289](https://github.com/jubishop/project-starter/issues/289)).
+
+PodHaven's `bin/simulator-check`, with its change above, ran the app on a muted
+Simulator, whose output volume a test read as 0. Two earlier runs failed because the
+app was still on its loading screen after one and five minutes, as it was on an
+unmuted Simulator launched beside a muted one
+([podhaven#1358](https://github.com/jubishop/podhaven/issues/1358)).
+
+Disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+release's code, passed their Python tests that name managed scripts or import
+managed modules. Honeydo and Pantry Dates have no such tests.
+
 ## 4.52.1 — 2026-12-27
 
 ### Synced
