@@ -280,6 +280,12 @@ names them and runs only what failed so once more, on the build it has
   deadlocked app can leave the same text, and a rerun could hide it, so the
   test runs again, as a stopped one does, only when the app's log
   [shows it at work](#late-answers-and-hangs) until it answered.
+- **A slow audit** fails a UI test when an accessibility audit runs out of time,
+  as one on a starved Mac can
+  ([issue #273](https://github.com/jubishop/project-starter/issues/273)). The
+  contrast check never finishes at some layouts, whatever the load, and a rerun
+  could hide that, so the test runs again, as a stopped one does, only when the
+  audit [can't have hung](#slow-audits-and-hangs).
 - **An unlaunched bundle** fails with "Failed to install or launch the test
   runner", as one did seconds after its clone had booted. It runs whole, with
   any stopped tests of other bundles, on as many Simulators as before. If it
@@ -365,6 +371,41 @@ snapshot of a whole screen, so an app that was only slow fails the check when a
 snapshot takes over 15 seconds amid a late answer. And an app whose main thread
 hangs again and again, for under 15 seconds each time, looks slow, so its test
 runs once more.
+
+#### Slow audits and hangs
+
+An audit runs out of time in one of two ways, and neither text names the check:
+
+- **"Audit failed to complete in time"** comes from the audit's own limit of 15
+  seconds. The UI test runner's session log then has only that error, even when
+  the audit finishes later.
+- **"Timed out while running accessibility audit"** comes from XCTest's limit
+  of 65 seconds. The session log still gets the audit's answer if it finishes
+  after that.
+
+So `bin/check-swift-results` runs the test again in two cases, and otherwise
+fails the check, saying why:
+
+- **The failure names the check**, as the app's
+  [audit helper](files/docs/ios-app/README.md#accessibility-audits) has it do,
+  and that is clipped text, Dynamic Type, or hit region. When it names two, as a
+  helper that tries twice can, both must be. A failure that names contrast, or
+  any other check, always fails.
+- **The session log shows that the audit finished late**, without an error and
+  before the test began another, when the failure names no check.
+
+On 2026-12-27, Honeydo's failed run in the issue settled the second case:
+XCTest gave up on its audit at 65 seconds, and the answer came at 79, while the
+run's 141 other audits took under 6. The same day, a small app on Xcode 27.3
+whose main thread took two seconds for each text size failed its Dynamic Type
+and clipped-text checks at 15 seconds. It had gone through all 12 sizes by 27,
+and the session log never said so. The contrast check's hang is from
+[jubishop/screenr#630](https://github.com/jubishop/screenr/issues/630), where
+it always gave the first text, on Xcode 27.2. A large image of random colors
+didn't make it hang on 27.3.
+
+An app whose main thread hangs for good in a named check looks slow too, so its
+test runs once more.
 
 ### Evidence
 

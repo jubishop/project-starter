@@ -35,7 +35,14 @@ LATE_ERROR = {**STOPPED, "failureText": 'failed: caught error: "Error Domain=com
                                         '"Timed out while evaluating UI query.""'}
 BUSY_TAP = {**STOPPED, "failureText": "Failed to unable to perform work on main run loop, process main thread busy for "
                                       "30.0s"}
+# How a UI test fails when an audit runs out of time, by XCTest's limit of 65 seconds and by the audit's own of 15.
+GAVE_UP = ('failed: caught error: "Error Domain=com.apple.dt.XCTest.XCTFuture Code=1000 "Timed out while running '
+           'accessibility audit with config: <XCAXAuditConfiguration: 0x1060e6b20>." UserInfo={NSLocalizedDescription='
+           'Timed out while running accessibility audit with config: <XCAXAuditConfiguration: 0x1060e6b20>.}"')
+OUT_OF_TIME = ('failed: caught error: "Error Domain=com.apple.xcode.xctest.accessibilityAudit Code=-56 "Audit failed to '
+               'complete in time" UserInfo={NSLocalizedDescription=Audit failed to complete in time}"')
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
+SESSION_LOG = "Session-AppUITests-2026-12-27_160535-HZ7txM.log"
 SERIAL = ["-parallel-testing-enabled", "NO"]
 CLONES = ["-parallel-testing-worker-count", "3"]
 
@@ -70,6 +77,34 @@ def app_log(*steps, reply=None, error="(null)", process=56972, start="2026-12-22
         log += line(reply, 388932, f"Replying to query {query} with results: <XCTElementQueryResults: 0x11c923d20> "
                                    f"(error: {error})")
     return log
+
+
+def audit_failure(check, first=None, reason="Audit failed to complete in time"):
+    """Return the failure of a test whose audit helper names the check that ran out of time, and what failed the first
+    attempt, if there was one."""
+    first = f" Its first attempt, before the screen settled, {first}." if first else ""
+    return {**STOPPED, "failureText": f'failed: caught error: "The audit at AppUITests/ListTests.swift:21 failed in its '
+                                      f'{check} check: {reason}.{first}"'}
+
+
+def session_log(*events, test="testList"):
+    """Return a UI test runner's session log, cut down from Honeydo's of December 27, 2026, of a test that failed after
+    these events of its audits, and of the next test's start, or of what an event after "ended" says came later."""
+    audit = "running accessibility audit with config: <XCAXAuditConfiguration: 0x1060e6b20>"
+    response = "Got accessibility audit response <XCAXAuditResultCollection: 0x10630f300>, error: "
+    said = {"asked": f"Creating future for '{audit}' with timeout 65.00",
+            "gave up": f"<XCTWaiter: 0x1072172a0> reporting timed out failure with {audit}",
+            "answered": response + "(null)",
+            "answered with an error": response + "Error Domain=com.apple.xcode.xctest.accessibilityAudit Code=-56 "
+                                                 '"Audit failed to complete in time"'}
+    case = f"Test Case '-[AppUITests.ListTests {test}]'"
+    lines = [f"{case} started."]
+    for event in events:
+        lines += ([f"{case} failed (141.799 seconds).", "Test Case '-[AppUITests.ListTests testNext]' started."]
+                  if event == "ended" else [f"16:15:37.743 AppUITests-Runner[25774:104606443] {said[event]}"])
+    if "ended" not in events:
+        lines.append(f"{case} failed (141.799 seconds).")
+    return "\n".join(lines) + "\n"
 
 
 class Reruns(Fixture):
@@ -227,6 +262,86 @@ class RerunTests(Reruns):
                         "logs": {RUNNER_LOG: runner_log(text), APP_LOG: app_log(1, 8)}}
                 self.assertIn("Its app never answered a query.\n", self.check_with(1, Tests=hung).stderr)
                 self.assertEqual(len(self.ran_tests()), 1)
+        self.assertEqual(self.records(), [])
+
+    def test_reruns_a_ui_test_whose_audit_only_ran_out_of_time(self):
+        gave_up, late = {**STOPPED, "failureText": GAVE_UP}, session_log("asked", "answered", "asked", "gave up",
+                                                                         "answered")
+        result = self.check_with(0, Tests={"failures": [gave_up], "logs": {SESSION_LOG: late}})
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
+        self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {GAVE_UP}\n==>", result.stdout)
+        self.assertIn(f"after a rerun of what failed only from outside the tests: {STOPPED_NAME}. Evidence:",
+                      result.stdout)
+        after = session_log("asked", "gave up", "ended", "answered", "asked", "answered")
+        slow = audit_failure("clipped-text")
+        cases = {
+            "an answer after the test ended": ([gave_up], after),
+            "beside a stopped test": ([gave_up, KILLED], late),
+            "a named check": ([slow], None),
+            "a named check past XCTest's own limit": (
+                [audit_failure("Dynamic Type", reason="Timed out while running accessibility audit with config: "
+                                                      "<XCAXAuditConfiguration: 0x1060e6b20>.")], None),
+            "a named check twice": ([audit_failure("hit-region", "failed in its Dynamic Type check: Audit failed to "
+                                                                 "complete in time")], None),
+            "a named check after an issue that didn't last": (
+                [audit_failure("clipped-text", "found an unexpected contrast issue")], None)}
+        for case, (failures, session) in cases.items():
+            with self.subTest(case):
+                self.check_with(0, Tests={"failures": failures, "logs": {SESSION_LOG: session} if session else {}})
+                self.assertEqual(len(self.ran_tests()), 2)
+        with self.subTest("out of time again"):
+            result = self.check_with(1, Tests={"failures": [slow]}, Rerun={"failures": [slow]})
+            self.assertIn(f"Rerun on iPhone failed from outside the tests too: {STOPPED_NAME}: {slow['failureText']}",
+                          result.stderr)
+            self.assertEqual(len(self.ran_tests()), 2)
+        with self.subTest("beside an assertion"):
+            self.assertIn("2 failed test(s)", self.check_with(1, Tests={"failures": [slow, ASSERTION]}).stderr)
+            self.assertEqual(len(self.ran_tests()), 1)
+
+    def test_a_ui_test_whose_audit_may_never_finish_fails_the_check(self):
+        gave_up, unnamed = {**STOPPED, "failureText": GAVE_UP}, {**STOPPED, "failureText": OUT_OF_TIME}
+        contrast = "Its contrast check may have hung."
+        unfinished = ("It doesn't name the audit's check, as docs/ios-app/README.md#accessibility-audits has it do, and "
+                      "no log shows that the audit finished late.")
+        cases = {
+            "a contrast check": (contrast, [audit_failure("contrast")], None),
+            "a contrast check on the first attempt": (
+                contrast, [audit_failure("clipped-text", "failed in its contrast check: Audit failed to complete in "
+                                                         "time")], None),
+            "a contrast check that finished late": (
+                contrast, [audit_failure("contrast", reason="Timed out while running accessibility audit with config: "
+                                                            "<XCAXAuditConfiguration: 0x1060e6b20>.")],
+                session_log("asked", "gave up", "answered")),
+            "another failure after a first attempt out of time": (
+                "Its clipped-text check failed otherwise.",
+                [audit_failure("clipped-text", "failed in its hit-region check: Audit failed to complete in time",
+                               reason="Error getting main window")], None),
+            "a check of another name": ("Its other check may have hung.", [audit_failure("other")], None),
+            # The audit's own limit answers with an error, whatever the check, and says nothing once it finishes.
+            "a check that nothing names": (unfinished, [unnamed], session_log("asked", "answered with an error")),
+            "no answer": (unfinished, [gave_up], session_log("asked", "answered", "asked", "gave up")),
+            "an answer with an error": (unfinished, [gave_up],
+                                        session_log("asked", "gave up", "answered with an error")),
+            # The later audit's own answer, by all the log tells.
+            "another audit before the answer": (unfinished, [gave_up],
+                                                session_log("asked", "gave up", "asked", "answered")),
+            "another audit that never finished": (
+                unfinished, [gave_up, gave_up], session_log("asked", "gave up", "answered", "asked", "gave up")),
+            "one of each kind": (unfinished, [gave_up, unnamed],
+                                 session_log("asked", "gave up", "answered", "asked", "answered with an error")),
+            "another test's audit": (unfinished, [gave_up], session_log("asked", "gave up", "answered", test="testAdd")),
+            "no log": (unfinished, [gave_up], None)}
+        for case, (problem, failures, session) in cases.items():
+            with self.subTest(case):
+                result = self.check_with(1, Tests={"failures": failures,
+                                                   "logs": {SESSION_LOG: session} if session else {}})
+                self.assertIn(f"{STOPPED_NAME} failed: {failures[0]['failureText'].rstrip('.')}. {problem}\n",
+                              result.stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
+        with self.subTest("a failure that only the summary gives"):
+            hung = {"failures": [audit_failure("contrast"), UNLAUNCHED], "silent": [STOPPED["testIdentifierURL"]]}
+            self.assertIn(contrast, self.check_with(1, Tests=hung).stderr)
+            self.assertEqual(len(self.ran_tests()), 1)
         self.assertEqual(self.records(), [])
 
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
