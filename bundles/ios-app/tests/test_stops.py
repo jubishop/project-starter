@@ -258,6 +258,14 @@ os.execv({str(fakes / "xcodebuild")!r}, sys.argv)
         self.assert_no_simulators(report)
         self.assertTrue(self.starts_over())
 
+    def test_a_limit_keeps_the_result_bundle_when_ps_cannot_list_the_processes(self):
+        # As when ps outlasts PS_TIMEOUT_SECONDS, which it can on a loaded Mac.
+        write_tool(self.tools, "ps", "raise SystemExit(1)")
+        process, output = self.start_tests("--test-timeout", "0.1")
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
+        self.assertTrue((self.bundle() / "Info.plist").exists(), output.read_text())
+        self.assertFalse((self.base / "terminated").exists(), output.read_text())
+
     def test_a_limit_stops_a_test_run_whose_log_is_gone(self):
         process, output = self.start_tests("--test-timeout", "0.1")
         (self.runs()[-1] / "tests-iPhone.log").unlink()

@@ -3,6 +3,37 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.53.1 — 2026-12-28
+
+### Synced
+
+In the `ios-app` bundle, a check that stops a hung step at a limit now keeps the result
+bundle of a step that is itself an `xcodebuild` even when `ps` can't list the processes
+within 30 seconds, as on a Mac so loaded that the kernel took about a minute
+([jubishop/podhaven#1360](https://github.com/jubishop/podhaven/issues/1360)). The stop
+had sent a SIGTERM at once, which left no bundle to name the hung test. An `xcodebuild`
+that a step's program runs still loses its bundle then
+([issue #290](https://github.com/jubishop/project-starter/issues/290)).
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None. No file here is a
+[production](docs/releases.md#production-files-in-bundles) or a
+[checked](docs/releases.md#checked-files-in-bundles) file, so every adopter
+takes the [sync-only](docs/releases.md#sync-only-releases) path. Groceries', Health's,
+PodHaven's, and Screenr's own tests that run the changed script passed with this
+release's files.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Python 3.15.3, and `bin/check-linux` passed
+the `ios-app` suite on Ubuntu. On 4.53.0's code, the new test failed. With a `ps` that
+failed only for the stop, PodHaven's test of a phase stopped at its limit lost its
+bundle with 4.53.0's `bin/_ios_step.py` and kept it with this one.
+
 ## 4.53.0 — 2026-12-28
 
 ### Synced
