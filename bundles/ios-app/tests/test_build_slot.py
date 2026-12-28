@@ -73,8 +73,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.getcwd(), "bin"))
 import _ios_build_slot as build_slot, _ios_slots as slots
 mode, *command = sys.argv[1:]
-place = slots.Place("a script")
-with slots.validation_slot("a script", place):
+holder = "bin/a-script Driver.swift in " + os.getcwd()
+place = slots.Place(holder)
+with slots.validation_slot(holder, place):
     if mode == "none":
         sys.exit(subprocess.run(command).returncode)
     with build_slot.held(os.environ, os.getcwd(), *([place] if mode == "lend" else [])) as slot:
@@ -277,6 +278,16 @@ class BuildSlotTests(BuildSlots):
         self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         self.assertEqual(self.taken(), [])
         self.assertNotIn("swift", self.steps())
+
+    def test_the_wrapper_s_record_and_its_failure_name_the_command_that_asked_for_the_slot(self):
+        # The wrapper adds the checkout to its record itself.
+        self.finish(*self.script("lend", "true"))
+        self.check(check=0)
+        self.assertEqual(self.taken(), [["xcodebuild", "bin/a-script Driver.swift"], ["xcodebuild", "bin/check-ios"]])
+        self.take()
+        script, output = self.script("lend", "true", FAKE_BUILD_SLOT_GIVE_UP="1")
+        self.assertEqual(script.wait(timeout=HANG_GUARD), 1)
+        self.assertIn("NoBuildSlot: bin/a-script Driver.swift got no build slot: ", output.read_text())
 
     def test_runs_without_a_slot_when_the_wrapper_can_take_none(self):
         self.take()

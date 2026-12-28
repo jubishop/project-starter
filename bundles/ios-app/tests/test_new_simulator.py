@@ -95,7 +95,8 @@ class NewSimulatorSlotTests(BuildSlots, NewSimulators):
             fcntl.flock(template, fcntl.LOCK_EX | fcntl.LOCK_NB)
         lock.close()
         self.finish(process, output)
-        self.assertEqual((len(self.taken()), len(self.templates()), self.left()), (1, 1, ["app-dev"]))
+        self.assertEqual(self.taken(), [["xcodebuild", "bin/new-simulator"]])
+        self.assertEqual((len(self.templates()), self.left()), (1, ["app-dev"]))
 
 
 if __name__ == "__main__":

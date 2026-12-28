@@ -543,7 +543,9 @@ can work meanwhile
 the build slot in hand, it takes a validation slot again without waiting: a
 free one, or when none is free or another run waits for one, one more than the
 count. An adopter's script that takes both does the same when it passes
-`_ios_build_slot.held()` its `Place`.
+`_ios_build_slot.held()` its `Place`, whose holder then names the script in the
+build slot's record too
+([issue #286](https://github.com/jubishop/project-starter/issues/286)).
 
 A check that can use the [second Mac](#second-mac) still tries for a lane
 there while it waits, and runs in the first it gets
