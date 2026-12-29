@@ -1488,12 +1488,15 @@ fcntl.flock = flock
                    "note('started')\n"
                    "while True:\n"
                    "    time.sleep(60)\n")
+        # The command creates the events file before it writes to it, so the stop waits for its line.
         runner = ("import os, signal, sys, threading, time\n"
+                  "from pathlib import Path\n"
                   "sys.path.insert(0, 'bin')\n"
                   "import _checks\n"
                   "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
                   "def stop():\n"
-                  "    while not os.path.exists(os.environ['APP_EVENTS']):\n"
+                  "    events = Path(os.environ['APP_EVENTS'])\n"
+                  "    while not (events.exists() and 'started\\n' in events.read_text()):\n"
                   "        time.sleep(0.02)\n"
                   "    os.kill(os.getpid(), int(sys.argv[2]))\n"
                   "threading.Thread(target=stop).start()\n"
