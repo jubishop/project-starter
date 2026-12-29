@@ -160,8 +160,8 @@ def shortage(free, held):
     limit = RESERVE_BYTES + max(BUILD_BYTES - held, 0)
     if free >= limit:
         return None
-    # Rounded down, so it never reads as the limit itself.
-    return ("its disk has " + str(free * 10 // GB / 10) + " GB free, under the " + str(round(limit / GB, 1))
+    # The space is rounded down and the limit up, so they never read alike.
+    return ("its disk has " + str(free * 10 // GB / 10) + " GB free, under the " + str(-(-limit * 10 // GB) / 10)
             + " GB a check there needs" + (" on top of its lane's build output" if held else ""))
 
 

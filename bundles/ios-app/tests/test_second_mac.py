@@ -380,8 +380,8 @@ class SecondMacTests(SecondMac):
         result = self.check(check=1, **here, REMOTE_FAKE_FREE_GB="39.99")
         self.assertIn(refused + "39.9 GB free, under the 40.0 GB a check there needs.", result.stdout)
         # What a lane holds counts, but not past runs' evidence, and never for the reserve.
-        self.fill_lane(1, DerivedData=5, packages=2.5, check=9)
-        result = self.check(check=1, **here, REMOTE_FAKE_FREE_GB="32.4")
+        self.fill_lane(1, DerivedData=5.06, packages=2.5, check=9)
+        result = self.check(check=1, **here, REMOTE_FAKE_FREE_GB="32.42")
         self.assertIn(refused + "32.4 GB free, under the 32.5 GB a check there needs on top of its lane's build "
                       "output.", result.stdout)
         self.fill_lane(1, DerivedData=30)
