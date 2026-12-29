@@ -3,6 +3,64 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.54.3 — 2026-12-28
+
+### Synced
+
+In the `ios-app` bundle, a muted Simulator no longer leaves its data on the Mac once it
+is deleted ([issue #297](https://github.com/jubishop/project-starter/issues/297)). Since
+4.52.1, each check's Simulator, each clone that `xcodebuild` made of it, and each one
+from `bin/new-simulator` left 3 to 5 GiB by `du` in the Mac's temporary folder, though
+`simctl delete` exited with 0. Their
+[read-only folder](bundles/ios-app/README.md#data-of-deleted-simulators) that keeps the
+sound off now lets its files be deleted. It works whoever deletes the Simulator, and the
+sound stays off.
+
+Templates are now version 3, so the first check or `bin/new-simulator` on each Mac makes
+one again for each kind of Simulator, in about two minutes, and deletes the older ones
+with their data. A checkout with an earlier release goes on leaving data until it syncs,
+as does a Simulator that `bin/new-simulator` made before then.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Honeydo, Pantry Dates,
+PodHaven, and Screenr: the sync changes `bin/_ios_simulators.py`, a
+[checked file](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs the iOS
+checks again, push, and confirm CI. Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. Before their code, the new tests failed.
+
+On the primary Mac, with Xcode 27.3 and iOS 27.3, each Simulator's data folder was
+followed by its inode into the temporary folder:
+
+- **No data stayed** of any of five Simulators, 50 seconds after the last was deleted: a
+  template, one from `bin/new-simulator`, deleted with `simctl delete` while booted, and
+  those of a `bin/check-ios` run, its own and `xcodebuild`'s two clones. Two muted as
+  4.54.0 mutes them, and deleted the same way, left theirs.
+- **Nor of any of three that never booted, on either Mac:** one muted by this release, a
+  clone of it, and one of version 2, which gets the rule only as it is deleted. A fourth,
+  of version 2 and deleted with `simctl delete` alone, left its data. On the primary Mac,
+  busy then and with GNU's `chmod` first on `PATH`, the last data went after 132 seconds.
+- **The sound stayed off.** Through two boots and two simulated changes of the Mac's audio
+  devices, the Simulator from `bin/new-simulator` kept a volume of 0 and no server of
+  system sounds. The check ran 11 of Honeydo's UI tests, seven of them with VoiceOver,
+  and passed, and its clones' volume read 0 each of the 883 times it was looked up.
+
+That template was a clone of the one in use, muted again by this release's code, since
+making one from nothing boots a Simulator that isn't muted yet.
+
+In disposable clones of Groceries, Health, PodHaven, and Screenr, synced to the fix on
+top of 4.53.2, their tests that name managed scripts passed.
+
 ## 4.54.2 — 2026-12-28
 
 ### Synced
