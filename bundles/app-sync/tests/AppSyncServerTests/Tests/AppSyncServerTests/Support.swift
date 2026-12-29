@@ -163,13 +163,15 @@ extension TestServer {
   @discardableResult
   func query(_ statements: String...) async throws -> [SQLiteRow] {
     let connection = try await SQLiteConnection.open(storage: .file(path: databasePath))
+    // In a task of its own, since a cancelled task runs nothing on the connection.
+    func close() async throws { try await Task { try await connection.close() }.value }
     do {
       var rows: [SQLiteRow] = []
       for statement in statements { rows = try await connection.query(statement) }
-      try await connection.close()
+      try await close()
       return rows
     } catch {
-      try await connection.close()
+      try await close()
       throw error
     }
   }

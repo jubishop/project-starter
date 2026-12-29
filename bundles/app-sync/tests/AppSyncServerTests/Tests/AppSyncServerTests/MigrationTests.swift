@@ -112,4 +112,17 @@ struct MigrationTests {
     let version = try await server.query("PRAGMA user_version").first
     #expect(version?.column("user_version")?.integer == 2)
   }
+
+  // As a test's time limit cancels one. A connection left open would end the whole test process.
+  @Test func aStartCancelledInAMigrationClosesTheDatabase() async throws {
+    let server = try TestServer(ChoresServer())
+    defer { server.remove() }
+    let cancelled = ChoresServer(
+      laterMigrations: [Migration { _ in unsafe withUnsafeCurrentTask { unsafe $0?.cancel() } }]
+    )
+    let start = Task { try await rotateFeeds(of: cancelled, databasePath: server.databasePath) }
+    await #expect(throws: CancellationError.self) { try await start.value }
+    // The next start opens it and goes on from there.
+    try await server.runKeepingFiles { _ in }
+  }
 }
