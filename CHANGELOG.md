@@ -7,6 +7,57 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 
 ### Synced
 
+In the `ios-app` bundle, **a check that finished on the second Mac keeps its result when
+the connection drops** before its evidence is back. `bin/check-ios` used to throw the
+result away and run every step again on the primary Mac. It now
+[fetches the result](bundles/ios-app/README.md#second-mac) over a new connection, trying
+10 times in about 5 minutes. A check that hadn't finished starts over, once, in the first
+lane or slots to free, and never counts as a pass. The output says that a pass is
+recorded only once the Mac that started the check has it
+([issue #299](https://github.com/jubishop/project-starter/issues/299)).
+
+In the `app-sync` bundle, **`bin/smoke-server` says why a server didn't start:** the
+status it exited with, the signal that ended it, or that it didn't answer within 30
+seconds. It said only "The server didn't start." It names the signal that ends a server
+as it stops, or `rotate-feed`, too
+([issue #300](https://github.com/jubishop/project-starter/issues/300)).
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+- **For an adopter that enables `ios-app`,** Groceries, Health, Honeydo, Pantry Dates,
+  PodHaven, and Screenr: the sync changes `bin/check-ios`, a
+  [checked file](docs/releases.md#checked-files-in-bundles), so commit it without
+  `[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs the iOS
+  checks again, push, and confirm CI.
+- **For Groceries and Honeydo,** which also enable `app-sync`: the same steps cover
+  `bin/smoke-server`, a checked file too, which their CI runs on the server it builds.
+
+Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. Before their code, the new tests failed.
+
+- **On the real second Mac,** two checks of a badly formatted commit each lost their
+  connection. One lost it as its evidence came back, and fetched its result with nothing
+  run again. The other lost it as its steps began, heard that the check there hadn't
+  finished, and started over in a lane.
+- **The sample servers:** `bundles/app-sync/tests/test-linux` passed. It now runs them
+  under its container's own QEMU 10.2.1, which crashed none of 3,040 starts. The QEMU
+  7.0.0 that Colima runs x86-64 programs with crashed 31 of 720 in the same virtual
+  machine.
+- **The adopters' tests that run these scripts,** in Groceries, Health, PodHaven, and
+  Screenr, passed in clones with this release's files.
+
+## 4.54.3 — 2026-12-28
+
+### Synced
+
 In the `ios-app` bundle, a muted Simulator no longer leaves its data on the Mac once it
 is deleted ([issue #297](https://github.com/jubishop/project-starter/issues/297)). Since
 4.52.1, each check's Simulator, each clone that `xcodebuild` made of it, and each one
