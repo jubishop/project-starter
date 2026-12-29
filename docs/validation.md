@@ -350,11 +350,12 @@ In the sync suite, the real bundle syncs the package into a fixture adopter,
 its manifest and sources as production code, and removing the bundle
 removes it.
 
-The ClipArt tests read the catalog that apps ship and use a fake model. They
-cover search, names matched whatever their case, accents, spacing, and
+The ClipArt tests read the catalog that Groceries and Pantry Dates ship, joined
+from their sets as sync does it, and use a fake model. They cover an app's sets
+and fallback, search, names matched whatever their case, accents, spacing, and
 plurals, what a name begins and ends in, each way `ArtPicker` picks a drawing,
-and the set limited to what expires, whose categories, searches, and picks hold
-nothing else.
+and the drawings limited to what expires, whose categories, searches, and picks
+hold nothing else.
 
 ## Current real-QMD commands
 

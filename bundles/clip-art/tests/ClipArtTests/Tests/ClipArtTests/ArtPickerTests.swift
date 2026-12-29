@@ -3,6 +3,28 @@ import Testing
 @testable import ClipArt
 
 struct ArtPickerTests {
+  // The on-device model reads shopping lists only for an app that takes the groceries set.
+  @Test func theOnDeviceModelFitsTheAppsSets() throws {
+    let model = OnDeviceArtModel()
+    #expect(model.fitting(try clipArt()).isShopping)
+    #expect(model.fitting(try clipArt().expiring).isShopping)
+    let household = model.fitting(try clipArt(["household"], fallback: "sponges"))
+    #expect(!household.isShopping)
+    #expect(household.fitting(try clipArt()).isShopping)
+  }
+
+  @Test func aPickerFitsItsModelToItsSets() async throws {
+    let household = try clipArt(["household"], fallback: "sponges")
+    #expect(
+      try await ArtPicker(catalog: household, model: FittedArtModel()).picks(for: "Acme").match?.key
+        == "trash-bags"
+    )
+    #expect(
+      try await ArtPicker(catalog: try clipArt(), model: FittedArtModel()).picks(for: "Acme").match?
+        .key == "soda"
+    )
+  }
+
   @Test func aListedNameNeedsNoModel() async throws {
     let model = FakeArtModel()
     let picks = try await ArtPicker(catalog: try clipArt(), model: model).picks(for: "oat milk")

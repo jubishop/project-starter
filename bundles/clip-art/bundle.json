@@ -1,5 +1,15 @@
 {
-  "description": "The clip art set of grocery and household items that apps share, with the ClipArt Swift package that searches it and matches items to drawings, on their own or with Apple's on-device model",
+  "description": "Clip art that apps share, in sets each app chooses from, with the ClipArt Swift package that searches it and matches names to drawings, on their own or with Apple's on-device model",
+  "settings": {
+    "sets": {
+      "description": "The clip art sets the app takes, those that suit it best first",
+      "choices": {
+        "groceries": "Food and drink",
+        "household": "Supplies such as cleaning, personal care, baby, and pet items, and jobs around the home",
+        "universal": "Things any app might picture, such as travel and places"
+      }
+    }
+  },
   "production": [
     "Packages/ClipArt/*"
   ]

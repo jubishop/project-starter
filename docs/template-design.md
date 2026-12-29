@@ -1940,6 +1940,12 @@ set (the user's decision, 2026-12-22;
   production code. The style guide and the tools for adding a drawing stay
   here, since an adopter can't change a managed drawing.
 - The catalog marks what expires, so an app can offer only those drawings.
+- The drawings come in sets, and each app picks those that are right for it (the
+  user's decision, 2026-12-29;
+  [issue #326](https://github.com/jubishop/project-starter/issues/326)). A
+  bundle setting can therefore offer
+  [choices](releases.md#choices-in-bundle-settings), whose files sync copies and
+  whose catalogs it joins into one, so an app's code never deals with sets.
 - The bundle's [README](../bundles/clip-art/README.md) records the rest for its
   maintainers.
 

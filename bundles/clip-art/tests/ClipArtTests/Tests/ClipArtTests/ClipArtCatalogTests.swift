@@ -4,7 +4,7 @@ import Testing
 @testable import ClipArt
 
 struct ClipArtCatalogTests {
-  @Test func readsTheCatalogAppsShip() throws {
+  @Test func readsTheCatalogGroceriesAndPantryDatesShip() throws {
     let catalog = try clipArt()
     #expect(catalog.fallback.key == "grocery-bag")
     #expect(catalog.categories.first?.name == "Produce")
@@ -12,6 +12,40 @@ struct ClipArtCatalogTests {
     for drawing in catalog.categories.flatMap(\.drawings) {
       #expect(catalog.drawing(drawing.key) == drawing)
     }
+  }
+
+  // A category that several sets have, such as Other, has the drawings of each.
+  @Test func setsShareACategory() throws {
+    let other = try #require(try clipArt().categories.last)
+    #expect(other.name == "Other")
+    #expect(other.drawings.map(\.key) == ["flowers", "greeting-cards", "grocery-bag"])
+  }
+
+  @Test func anAppHasOnlyItsSets() throws {
+    let catalog = try clipArt(["household"], fallback: "sponges")
+    #expect(catalog.categories.first?.name == "Household")
+    #expect(catalog.named("paper towels")?.key == "paper-towels")
+    #expect(catalog.named("apples") == nil)
+    #expect(catalog.search("apples").isEmpty)
+    #expect(catalog.drawing("apples").key == "sponges")
+  }
+
+  // An app can name its own fallback, and must when none of its sets does.
+  @Test func theFallbackIsTheAppsOrElseItsSets() throws {
+    #expect(try clipArt(["household", "groceries"]).fallback.key == "grocery-bag")
+    let catalog = try clipArt(fallback: "flowers")
+    #expect(catalog.fallback.key == "flowers")
+    #expect(catalog.expiring.fallback.key == "flowers")
+    #expect(throws: ClipArtCatalog.Failure.noFallback) { try clipArt(["household"]) }
+    #expect(throws: ClipArtCatalog.Failure.missingFallback("grocery-bag")) {
+      try clipArt(["household"], fallback: "grocery-bag")
+    }
+  }
+
+  @Test func onlyTheGroceriesSetIsForShoppingLists() throws {
+    #expect(try clipArt().isShopping)
+    #expect(try clipArt().expiring.isShopping)
+    #expect(try !clipArt(["household"], fallback: "sponges").isShopping)
   }
 
   // An item has no art until one is picked, and a newer build may name a drawing this one lacks.

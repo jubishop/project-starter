@@ -28,7 +28,8 @@ BLOCKS = (AGENTS, GITIGNORE)
 PROJECT_OWNED = {"README.md", "docs/README.md", "memory/README.md", "docs/development-workflow.md",
                  "docs/git-remotes.md", ".config/knowledge.json", ".github/workflows/check.yml"}
 EXTRAS = {".github/workflows/check.yml": "extras/github/.github/workflows/check.yml"}
-# Opt-in bundles: bundles/<name>/bundle.json describes one, and bundles/<name>/files holds what it syncs. The manifest
+# Opt-in bundles: bundles/<name>/bundle.json describes one, bundles/<name>/files holds what it syncs, and
+# bundles/<name>/choices/<setting>/<choice> what it also syncs for each choice an adopter's setting lists. The manifest
 # maps each enabled bundle to its settings and lists the managed files that are production code, and those that are
 # checked: files outside production that decide whether the project's checks pass, whose change makes those checks run
 # again rather than reuse an earlier pass, such as a formatter's rules or the scripts that apply them. A bundle's
@@ -37,6 +38,7 @@ EXTRAS = {".github/workflows/check.yml": "extras/github/.github/workflows/check.
 # as "rules" holds, or at the end of the foundation's block when that is the root one.
 BUNDLES = "bundles"
 RULES = "rules"
+CHOICES = "choices"
 PRODUCTION = "production"
 CHECKED = "checked"
 BUNDLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -102,8 +104,9 @@ def release(ref):
                 raw.setdefault(name, {})["details"] = data
             elif rest == AGENTS:
                 raw.setdefault(name, {})[RULES] = data.decode()
-            elif rest.startswith("files/"):
-                raw.setdefault(name, {}).setdefault("files", {})[rest.removeprefix("files/")] = (data, executable)
+            for kind in ("files", CHOICES):
+                if rest.startswith(kind + "/"):
+                    raw.setdefault(name, {}).setdefault(kind, {})[rest.removeprefix(kind + "/")] = (data, executable)
             return
         relative = {source: target for target, source in EXTRAS.items()}.get(source, source.removeprefix("starter/"))
         files[relative] = (data, executable)
@@ -131,26 +134,33 @@ def release(ref):
 
 
 def checked_settings(settings, problem):
-    """Return a bundle's settings as {name: (description, unset while)}, raising problem(text) for a malformed one.
+    """Return a bundle's settings as {name: (description, unset while, choices)}, raising problem(text) for a malformed
+    one.
 
     A setting's "unset while" maps other settings to the values that together leave it unneeded, and is empty for one
-    the bundle always needs.
+    the bundle always needs. Its choices map each value it may list to a description, and are empty for one that takes
+    any value.
     """
     if not isinstance(settings, dict):
         raise problem("settings must map each setting to its description")
     result = {}
     for name, value in settings.items():
-        description, unset_while = value, {}
+        description, unset_while, choices = value, {}, {}
         if isinstance(value, dict) and set(value) == {"description", "unsetWhile"}:
             description, unset_while = value["description"], value["unsetWhile"]
             if (not isinstance(unset_while, dict) or not unset_while or None in unset_while.values()
                     or not set(unset_while) <= set(settings) - {name}):
                 raise problem(name + "'s unsetWhile must map other settings the bundle lists to the values that leave "
                               + name + " unset")
+        elif isinstance(value, dict) and set(value) == {"description", CHOICES}:
+            description, choices = value["description"], value[CHOICES]
+            if (not isinstance(choices, dict) or not choices or not all(map(BUNDLE_NAME.fullmatch, choices))
+                    or not all(isinstance(text, str) and text.strip() for text in choices.values())):
+                raise problem(name + "'s choices must map lowercase words joined by hyphens to their descriptions")
         if not isinstance(description, str) or not description.strip():
             raise problem("settings must map each setting to its description, or to an object of its description and"
-                          " unsetWhile")
-        result[name] = (description, unset_while)
+                          " unsetWhile or choices")
+        result[name] = (description, unset_while, choices)
     return result
 
 
@@ -158,8 +168,9 @@ def checked_rules(where, setting, settings, page):
     """Return a bundle's rules as (the setting that says where they go, the page that holds them), or None without any."""
     if setting is None and page is None:
         return None
-    if page is None or not isinstance(setting, str) or setting not in settings:
-        raise RuntimeError(where + "/bundle.json: rules must name one of its settings, and need " + where + "/" + AGENTS)
+    if page is None or not isinstance(setting, str) or setting not in settings or settings[setting][2]:
+        raise RuntimeError(where + "/bundle.json: rules must name one of its settings that has no choices, and need "
+                           + where + "/" + AGENTS)
     try:
         block = managed_block(page)
         relative = [link for link in link_targets(block or "") if not re.match(r"[a-z]+:", link)]
@@ -171,11 +182,76 @@ def checked_rules(where, setting, settings, page):
     return setting, page
 
 
+def json_text(value, indent=""):
+    """Return JSON with a line for each entry of an object or list, but one line for one that holds no other."""
+    if not isinstance(value, (dict, list)) or not any(
+            isinstance(entry, (dict, list)) for entry in (value.values() if isinstance(value, dict) else value)):
+        return json.dumps(value, ensure_ascii=False)
+    inner = indent + "  "
+    if isinstance(value, dict):
+        lines = [json.dumps(key, ensure_ascii=False) + ": " + json_text(entry, inner) for key, entry in value.items()]
+    else:
+        lines = [json_text(entry, inner) for entry in value]
+    start, end = "{}" if isinstance(value, dict) else "[]"
+    return start + "\n" + ",\n".join(inner + line for line in lines) + "\n" + indent + end
+
+
+def joined_json(parts):
+    """Join JSON objects, in order: their lists join, an entry that several hold keeping only its last place, and any
+    other value comes from the first that has it."""
+    result = {}
+    for part in map(json.loads, parts):
+        if not isinstance(part, dict):
+            raise ValueError("each must be a JSON object")
+        for key, value in part.items():
+            if key not in result:
+                result[key] = value
+            elif isinstance(result[key], list) != isinstance(value, list):
+                raise ValueError(key + " is a list in only some of them")
+            elif isinstance(value, list):
+                result[key] = [entry for entry in result[key] if entry not in value] + value
+    return (json_text(result) + "\n").encode()
+
+
+def bundle_files(name, bundle, settings):
+    """Return the files a bundle syncs with an adopter's settings, as {path: (bytes, executable)}, and what each comes
+    from, as {path: [(path in this repository, bytes)]}.
+
+    A setting with choices adds the files of each it lists, in its order, and of every choice while it is unset. The
+    parts of a JSON file that several of them hold are joined.
+    """
+    where = BUNDLES + "/" + name + "/"
+    trees = [(where + "files/", bundle["files"])]
+    for setting, choices in bundle[CHOICES].items():
+        chosen = settings.get(setting)
+        chosen = list(choices) if chosen is None else chosen
+        if (not isinstance(chosen, list) or not chosen or not all(isinstance(choice, str) for choice in chosen)
+                or len(set(chosen)) != len(chosen) or not set(chosen) <= set(choices)):
+            raise RuntimeError(MANIFEST + ": " + BUNDLES + "." + name + "." + setting + " must list one or more of "
+                               + ", ".join(choices) + ", each once")
+        trees += [(where + CHOICES + "/" + setting + "/" + choice + "/", choices[choice]) for choice in chosen]
+    files, sources = {}, {}
+    for prefix, tree in trees:
+        for path, (data, executable) in tree.items():
+            sources.setdefault(path, []).append((prefix + path, data))
+            files.setdefault(path, (data, executable))
+    for path, parts in sources.items():
+        if len(parts) > 1:
+            try:
+                if not path.endswith(".json"):
+                    raise ValueError("only the parts of a .json file join")
+                files[path] = (joined_json(data for _, data in parts), files[path][1])
+            except ValueError as error:
+                raise RuntimeError(" and ".join(source for source, _ in parts) + " can't join: " + str(error)) from None
+    return files, sources
+
+
 def checked_bundles(raw, foundation):
     """Check each bundle's bundle.json and files, refusing a release with any bundle that could not sync safely.
 
     Return {name: {"description", "settings": as checked_settings returns them, "rules": as checked_rules returns them,
-    "production": [patterns], "checked": [patterns], "gitignore": [lines], "files"}}.
+    "production": [patterns], "checked": [patterns], "gitignore": [lines], "files",
+    "choices": {setting: {choice: files}}}}.
     """
     result, owners = {}, {}
     taken = set(foundation) | PROJECT_OWNED | set(BLOCKS) | {MANIFEST}
@@ -210,6 +286,20 @@ def checked_bundles(raw, foundation):
             raise problem("gitignore must list one-line patterns, with no comments or Project Starter markers")
         rules = checked_rules(where, details.get(RULES), settings, parts.get(RULES))
         files = parts.get("files", {})
+        choices = {setting: {choice: {} for choice in offered} for setting, (_, _, offered) in settings.items() if offered}
+        for path, entry in sorted(parts.get(CHOICES, {}).items()):
+            setting, choice, relative = (path.split("/", 2) + ["", ""])[:3]
+            if choice not in choices.get(setting, {}):
+                raise RuntimeError(where + "/" + CHOICES + "/" + path + ": bundle.json lists no such choice")
+            choices[setting][choice][relative] = entry
+        for setting, offered in choices.items():
+            for choice, tree in offered.items():
+                if not tree:
+                    raise problem(setting + "'s choice " + choice + " has no files")
+        bundle = {"description": description.strip(), "settings": settings, RULES: rules, **patterns,
+                  "gitignore": gitignore, "files": files, CHOICES: choices}
+        # Every file it can sync, which also checks that the parts of each JSON file join.
+        files, sources = bundle_files(name, bundle, {})
         if not files and not gitignore and not rules:
             raise RuntimeError(where + ": syncs no files, rules, or .gitignore lines")
         for field, listed in patterns.items():
@@ -218,12 +308,11 @@ def checked_bundles(raw, foundation):
                     raise problem(field + " pattern " + pattern + " matches none of its files")
         for path in sorted(files):
             if path in taken:
-                raise RuntimeError(where + "/files/" + path + ": the foundation already syncs " + path)
+                raise RuntimeError(sources[path][0][0] + ": the foundation already syncs " + path)
             if path in owners:
                 raise RuntimeError(BUNDLES + "/" + owners[path] + " and " + where + " both sync " + path)
             owners[path] = name
-        result[name] = {"description": description.strip(), "settings": settings, RULES: rules, **patterns,
-                        "gitignore": gitignore, "files": files}
+        result[name] = bundle
     return result
 
 
@@ -311,13 +400,19 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
     listed = {PRODUCTION: set(), CHECKED: set()}
     for name, settings in sorted(enabled.items()):
         bundle = available[name]
-        for relative, entry in bundle["files"].items():
-            files[relative] = entry
-            sources[relative] = BUNDLES + "/" + name + "/files/" + relative
+        synced, origins = bundle_files(name, bundle, settings)
+        files.update(synced)
+        sources.update(origins)
         for field, paths in listed.items():
-            paths.update(relative for relative in bundle["files"] if matches(relative, bundle[field]))
-        missing = [key + " (" + text + ")" for key, (text, unset_while) in bundle["settings"].items()
-                   if settings.get(key) is None
+            paths.update(relative for relative in synced if matches(relative, bundle[field]))
+        for key, (text, _, choices) in bundle["settings"].items():
+            if choices and settings.get(key) is None:
+                result.notes.append("the " + name + " bundle syncs every choice of its setting " + key + " (" + text
+                                    + ") until " + MANIFEST + " lists some under " + BUNDLES + "." + name + "; list any of "
+                                    + ", ".join(choice + " (" + about + ")" for choice, about in choices.items())
+                                    + ", and sync again")
+        missing = [key + " (" + text + ")" for key, (text, unset_while, choices) in bundle["settings"].items()
+                   if not choices and settings.get(key) is None
                    and not (unset_while and all(settings.get(other) == value for other, value in unset_while.items()))]
         if missing:
             result.notes.append("the " + name + " bundle needs settings that " + MANIFEST + " lacks under "
@@ -371,9 +466,11 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
         if relative in overrides:
             note = relative + " is overridden (" + overrides[relative] + ")"
             old = manifest.get("ref")
-            source = sources.get(relative, "starter/" + relative)
-            if old and old != "worktree" and ref_content(old, source) not in (None, data):
-                note += "; upstream changed since " + old + ": git -C " + str(ROOT) + " diff " + old + " " + label + " -- " + source
+            origins = sources.get(relative, [("starter/" + relative, data)])
+            if old and old != "worktree" and any(ref_content(old, source) not in (None, content)
+                                                 for source, content in origins):
+                note += ("; upstream changed since " + old + ": git -C " + str(ROOT) + " diff " + old + " " + label + " -- "
+                         + " ".join(source for source, _ in origins))
             result.notes.append(note)
             continue
         current = digest(path.read_bytes()) if path.is_file() else None

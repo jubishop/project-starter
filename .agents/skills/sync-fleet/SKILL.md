@@ -25,7 +25,7 @@ Work from this repository's primary checkout, with `main` and its tags even
 with the remote. If the checkout has local work or cannot fast-forward, stop
 and report it. If what sync installs or copies on `main` differs from the
 latest release tag, as
-`git diff --stat <tag> main -- starter extras ':(glob)bundles/*/bundle.json' ':(glob)bundles/*/AGENTS.md' ':(glob)bundles/*/files/**'`
+`git diff --stat <tag> main -- starter extras ':(glob)bundles/*/bundle.json' ':(glob)bundles/*/AGENTS.md' ':(glob)bundles/*/files/**' ':(glob)bundles/*/choices/**'`
 shows, show the unreleased changes and ask whether to cut a release with them
 first. A bundle's tests and maintainer README don't count.
 

@@ -1,22 +1,23 @@
-// Renders the clip art set, or the drawings it names, into one contact sheet
-// PNG for review: each drawing large on a white card, with its name and key,
-// then at list-row size on a light and a dark background. --compact draws
-// each smaller, with only its name, to fit the whole set in one image. AppKit
-// draws the SVGs through CoreSVG, the framework that draws them in iOS asset
-// catalogs, so the sheet shows what the app would. Then it names each drawing
-// that paints outside the canvas's 16-unit margin or more than 4 units off its
-// center, and exits 1 if any does.
+// Renders the clip art sets, the ones --set names, or only the drawings whose
+// keys it is given, into one contact sheet PNG for review: each drawing large
+// on a white card, with its name and key, then at list-row size on a light and
+// a dark background. --compact draws each smaller, with only its name, to fit a
+// whole set in one image. AppKit draws the SVGs through CoreSVG, the framework
+// that draws them in iOS asset catalogs, so the sheet shows what the app would.
+// Then it names each drawing that paints outside the canvas's 16-unit margin or
+// more than 4 units off its center, and exits 1 if any does.
 //
 // Run it from any directory; the sheet goes to .cache/ in this checkout unless
 // --output names another path:
 //
-//   swift bundles/clip-art/contact-sheet.swift [--compact] [--columns N] [--title TEXT]
-//     [--output PATH] [KEY ...]
+//   swift bundles/clip-art/contact-sheet.swift [--set NAME ...] [--compact] [--columns N]
+//     [--title TEXT] [--output PATH] [KEY ...]
 
 import AppKit
 
 private enum SheetError: Error, CustomStringConvertible {
   case usage
+  case unknownSet(String)
   case unknownKey(String)
   case unreadable(URL)
   case drawing(String)
@@ -25,9 +26,10 @@ private enum SheetError: Error, CustomStringConvertible {
   var description: String {
     switch self {
     case .usage:
-      "usage: swift bundles/clip-art/contact-sheet.swift [--compact] [--columns N] [--title TEXT]"
-        + " [--output PATH] [KEY ...]"
-    case .unknownKey(let key): "the catalog has no drawing \(key)"
+      "usage: swift bundles/clip-art/contact-sheet.swift [--set NAME ...] [--compact] [--columns N]"
+        + " [--title TEXT] [--output PATH] [KEY ...]"
+    case .unknownSet(let name): "there is no set \(name)"
+    case .unknownKey(let key): "no set has a drawing \(key)"
     case .unreadable(let url): "AppKit couldn't read \(url.path)"
     case .drawing(let reason): reason
     case .writing(let url): "couldn't write \(url.path)"
@@ -49,6 +51,7 @@ private struct Options {
   var columns: Int?
   var title: String?
   var output: URL
+  var sets: [String] = []
   var keys: [String] = []
 
   init(arguments: [String], defaultOutput: URL) throws {
@@ -61,6 +64,9 @@ private struct Options {
           throw SheetError.usage
         }
         self.columns = columns
+      case "--set":
+        guard let value = remaining.popFirst() else { throw SheetError.usage }
+        sets.append(value)
       case "--compact":
         layout = .compact
       case "--title":
@@ -326,7 +332,7 @@ private func render(_ items: [(Catalog.Item, NSImage)], options: Options) throws
 }
 
 let bundle = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let clipArt = bundle.appending(path: "files/Packages/ClipArt")
+let sets = bundle.appending(path: "choices/sets")
 
 do {
   let options = try Options(
@@ -334,26 +340,34 @@ do {
     defaultOutput: bundle.deletingLastPathComponent().deletingLastPathComponent()
       .appending(path: ".cache/clip-art-contact-sheet.png")
   )
-  let catalog = try JSONDecoder()
-    .decode(
-      Catalog.self,
-      from: try Data(contentsOf: clipArt.appending(path: "catalog.json"))
-    )
-  var chosen = catalog.items
+  let names = try FileManager.default.contentsOfDirectory(atPath: sets.path)
+    .filter { !$0.hasPrefix(".") }.sorted()
+  if let unknown = options.sets.first(where: { !names.contains($0) }) {
+    throw SheetError.unknownSet(unknown)
+  }
+  var drawings: [(item: Catalog.Item, file: URL)] = []
+  for name in options.sets.isEmpty ? names : options.sets {
+    let package = sets.appending(path: "\(name)/Packages/ClipArt")
+    let catalog = try JSONDecoder()
+      .decode(
+        Catalog.self,
+        from: try Data(contentsOf: package.appending(path: "catalog.json"))
+      )
+    drawings += catalog.items.map { ($0, package.appending(path: "Drawings/\($0.key).svg")) }
+  }
   if !options.keys.isEmpty {
-    chosen = try options.keys.map { key in
-      guard let item = catalog.items.first(where: { $0.key == key }) else {
+    drawings = try options.keys.map { key in
+      guard let drawing = drawings.first(where: { $0.item.key == key }) else {
         throw SheetError.unknownKey(key)
       }
-      return item
+      return drawing
     }
   }
-  let items = try chosen.map { item in
-    let url = clipArt.appending(path: "Drawings/\(item.key).svg")
-    guard let image = NSImage(contentsOf: url) else { throw SheetError.unreadable(url) }
+  let items = try drawings.map { item, file in
+    guard let image = NSImage(contentsOf: file) else { throw SheetError.unreadable(file) }
     return (item, image)
   }
-  guard !items.isEmpty else { throw SheetError.drawing("the catalog has no drawings") }
+  guard !items.isEmpty else { throw SheetError.drawing("the sets named have no drawings") }
   let png = try render(items, options: options)
   try FileManager.default.createDirectory(
     at: options.output.deletingLastPathComponent(),

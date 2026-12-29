@@ -1,0 +1,508 @@
+{
+  "categories": [
+    {"key": "household", "name": "Household"},
+    {"key": "personal-care", "name": "Personal care"},
+    {"key": "baby", "name": "Baby"},
+    {"key": "pets", "name": "Pets"},
+    {"key": "other", "name": "Other"}
+  ],
+  "items": [
+    {
+      "key": "air-freshener",
+      "name": "Air freshener",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["room spray", "odor eliminator"]
+    },
+    {
+      "key": "all-purpose-cleaner",
+      "name": "All-purpose cleaner",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["cleaner", "spray cleaner", "multi surface cleaner", "cleaning spray"]
+    },
+    {
+      "key": "aluminum-foil",
+      "name": "Aluminum foil",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["foil", "tin foil", "aluminium foil"]
+    },
+    {
+      "key": "batteries",
+      "name": "Batteries",
+      "category": "household",
+      "expires": true,
+      "synonyms": ["battery", "aa batteries", "aaa batteries"]
+    },
+    {
+      "key": "bleach",
+      "name": "Bleach",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["chlorine bleach"]
+    },
+    {
+      "key": "candles",
+      "name": "Candles",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["candle", "tea lights", "birthday candles"]
+    },
+    {
+      "key": "charcoal",
+      "name": "Charcoal",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["briquettes", "charcoal briquettes", "grill charcoal"]
+    },
+    {
+      "key": "coffee-filters",
+      "name": "Coffee filters",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["coffee filter"]
+    },
+    {
+      "key": "dish-soap",
+      "name": "Dish soap",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["dishwashing liquid", "dish detergent", "dish liquid", "washing up liquid"]
+    },
+    {
+      "key": "dishwasher-detergent",
+      "name": "Dishwasher detergent",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["dishwasher pods", "dishwasher tablets", "dishwasher soap", "rinse aid"]
+    },
+    {
+      "key": "disinfecting-wipes",
+      "name": "Disinfecting wipes",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["cleaning wipes", "antibacterial wipes"]
+    },
+    {
+      "key": "dryer-sheets",
+      "name": "Dryer sheets",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["dryer sheet"]
+    },
+    {
+      "key": "fabric-softener",
+      "name": "Fabric softener",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["softener", "laundry softener"]
+    },
+    {
+      "key": "glass-cleaner",
+      "name": "Glass cleaner",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["window cleaner"]
+    },
+    {
+      "key": "laundry-detergent",
+      "name": "Laundry detergent",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["detergent", "laundry soap", "laundry pods", "washing powder"]
+    },
+    {
+      "key": "light-bulbs",
+      "name": "Light bulbs",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["light bulb", "bulbs", "led bulbs"]
+    },
+    {
+      "key": "matches",
+      "name": "Matches",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["matchbox", "lighter"]
+    },
+    {
+      "key": "napkins",
+      "name": "Napkins",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["paper napkins", "serviettes"]
+    },
+    {
+      "key": "paper-plates",
+      "name": "Paper plates",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["disposable plates", "paper bowls"]
+    },
+    {
+      "key": "paper-towels",
+      "name": "Paper towels",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["paper towel", "kitchen roll"]
+    },
+    {
+      "key": "plastic-cups",
+      "name": "Plastic cups",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["cups", "party cups", "disposable cups"]
+    },
+    {
+      "key": "plastic-wrap",
+      "name": "Plastic wrap",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["cling wrap", "cling film"]
+    },
+    {
+      "key": "rubber-gloves",
+      "name": "Rubber gloves",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["cleaning gloves", "dish gloves", "latex gloves"]
+    },
+    {
+      "key": "scrub-brush",
+      "name": "Scrub brush",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["cleaning brush", "dish brush", "toilet brush"]
+    },
+    {
+      "key": "sponges",
+      "name": "Sponges",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["sponge", "scrub sponge", "scouring pads", "steel wool"]
+    },
+    {
+      "key": "toilet-cleaner",
+      "name": "Toilet cleaner",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["toilet bowl cleaner"]
+    },
+    {
+      "key": "toilet-paper",
+      "name": "Toilet paper",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["tp", "toilet tissue", "bath tissue", "toilet roll"]
+    },
+    {
+      "key": "trash-bags",
+      "name": "Trash bags",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["garbage bags", "bin bags", "bin liners", "trash can liners"]
+    },
+    {
+      "key": "water-filter",
+      "name": "Water filter",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["water filter cartridge", "filter pitcher"]
+    },
+    {
+      "key": "zip-top-bags",
+      "name": "Zip-top bags",
+      "category": "household",
+      "expires": false,
+      "synonyms": ["sandwich bags", "freezer bags", "storage bags", "resealable bags"]
+    },
+    {
+      "key": "allergy-medicine",
+      "name": "Allergy medicine",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["antihistamine", "allergy pills", "allergy tablets"]
+    },
+    {
+      "key": "bandages",
+      "name": "Bandages",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["band aids", "bandaids", "adhesive bandages", "plasters", "first aid"]
+    },
+    {
+      "key": "body-wash",
+      "name": "Body wash",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["shower gel"]
+    },
+    {
+      "key": "conditioner",
+      "name": "Conditioner",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["hair conditioner"]
+    },
+    {
+      "key": "cotton-swabs",
+      "name": "Cotton swabs",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["q tips", "cotton buds", "cotton balls"]
+    },
+    {
+      "key": "cough-syrup",
+      "name": "Cough syrup",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["cough medicine", "cold medicine", "flu medicine", "cough drops"]
+    },
+    {
+      "key": "dental-floss",
+      "name": "Dental floss",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["floss", "floss picks"]
+    },
+    {
+      "key": "deodorant",
+      "name": "Deodorant",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["antiperspirant"]
+    },
+    {
+      "key": "eye-drops",
+      "name": "Eye drops",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["contact solution", "saline"]
+    },
+    {
+      "key": "feminine-care",
+      "name": "Feminine care",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["tampons", "pads", "sanitary pads", "panty liners", "period products", "menstrual cups"]
+    },
+    {
+      "key": "hairbrushes",
+      "name": "Hairbrushes",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["hairbrush", "hair brush", "comb"]
+    },
+    {
+      "key": "hand-sanitizer",
+      "name": "Hand sanitizer",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["sanitizer", "hand gel"]
+    },
+    {
+      "key": "hand-soap",
+      "name": "Hand soap",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["liquid soap", "hand wash"]
+    },
+    {
+      "key": "lip-balm",
+      "name": "Lip balm",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["chapstick", "lip care"]
+    },
+    {
+      "key": "lotion",
+      "name": "Lotion",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["body lotion", "moisturizer", "hand cream", "body butter", "eye cream", "face cream", "micellar water"]
+    },
+    {
+      "key": "makeup",
+      "name": "Makeup",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["make up", "lipstick", "mascara", "foundation", "cosmetics"]
+    },
+    {
+      "key": "mouthwash",
+      "name": "Mouthwash",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["mouth rinse"]
+    },
+    {
+      "key": "pain-reliever",
+      "name": "Pain reliever",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["pain relief", "painkillers", "medicine", "ibuprofen", "acetaminophen", "aspirin"]
+    },
+    {
+      "key": "razors",
+      "name": "Razors",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["razor", "razor blades", "shaving razor"]
+    },
+    {
+      "key": "shampoo",
+      "name": "Shampoo",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["dry shampoo", "kids shampoo"]
+    },
+    {
+      "key": "shaving-cream",
+      "name": "Shaving cream",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["shave gel", "shaving foam"]
+    },
+    {
+      "key": "soap",
+      "name": "Soap",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["bar soap", "soap bar"]
+    },
+    {
+      "key": "sunscreen",
+      "name": "Sunscreen",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["sunblock", "sun cream", "spf"]
+    },
+    {
+      "key": "tissues",
+      "name": "Tissues",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["facial tissues", "tissue box", "kleenex"]
+    },
+    {
+      "key": "toothbrushes",
+      "name": "Toothbrushes",
+      "category": "personal-care",
+      "expires": false,
+      "synonyms": ["toothbrush", "toothbrush heads"]
+    },
+    {
+      "key": "toothpaste",
+      "name": "Toothpaste",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["tooth paste"]
+    },
+    {
+      "key": "vitamins",
+      "name": "Vitamins",
+      "category": "personal-care",
+      "expires": true,
+      "synonyms": ["multivitamin", "supplements", "vitamin c", "vitamin d", "fish oil", "vitamin gummies"]
+    },
+    {
+      "key": "baby-bottles",
+      "name": "Baby bottles",
+      "category": "baby",
+      "expires": false,
+      "synonyms": ["baby bottle", "bottle nipples", "sippy cup"]
+    },
+    {
+      "key": "baby-food",
+      "name": "Baby food",
+      "category": "baby",
+      "expires": true,
+      "synonyms": ["baby food jars", "baby food pouches", "puree"]
+    },
+    {
+      "key": "baby-formula",
+      "name": "Baby formula",
+      "category": "baby",
+      "expires": true,
+      "synonyms": ["formula", "infant formula"]
+    },
+    {
+      "key": "baby-wipes",
+      "name": "Baby wipes",
+      "category": "baby",
+      "expires": false,
+      "synonyms": ["wipes", "wet wipes"]
+    },
+    {
+      "key": "diapers",
+      "name": "Diapers",
+      "category": "baby",
+      "expires": false,
+      "synonyms": ["diaper", "nappies", "pull ups", "training pants"]
+    },
+    {
+      "key": "pacifiers",
+      "name": "Pacifiers",
+      "category": "baby",
+      "expires": false,
+      "synonyms": ["pacifier", "binky", "dummy", "soother"]
+    },
+    {
+      "key": "bird-seed",
+      "name": "Bird seed",
+      "category": "pets",
+      "expires": true,
+      "synonyms": ["birdseed", "bird food", "suet", "suet cakes"]
+    },
+    {
+      "key": "cat-food",
+      "name": "Cat food",
+      "category": "pets",
+      "expires": true,
+      "synonyms": ["cat kibble", "wet cat food", "cat food cans", "cat treats"]
+    },
+    {
+      "key": "cat-litter",
+      "name": "Cat litter",
+      "category": "pets",
+      "expires": false,
+      "synonyms": ["kitty litter", "litter"]
+    },
+    {
+      "key": "dog-food",
+      "name": "Dog food",
+      "category": "pets",
+      "expires": true,
+      "synonyms": ["dog kibble", "wet dog food", "puppy food"]
+    },
+    {
+      "key": "dog-treats",
+      "name": "Dog treats",
+      "category": "pets",
+      "expires": true,
+      "synonyms": ["dog biscuits", "dog chews", "rawhide"]
+    },
+    {
+      "key": "fish-food",
+      "name": "Fish food",
+      "category": "pets",
+      "expires": true,
+      "synonyms": ["fish flakes", "aquarium food"]
+    },
+    {
+      "key": "flowers",
+      "name": "Flowers",
+      "category": "other",
+      "expires": false,
+      "synonyms": ["bouquet", "roses", "tulips", "flower bouquet"]
+    },
+    {
+      "key": "greeting-cards",
+      "name": "Greeting cards",
+      "category": "other",
+      "expires": false,
+      "synonyms": ["greeting card", "birthday card", "card", "cards", "gift card"]
+    }
+  ]
+}

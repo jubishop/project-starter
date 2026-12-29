@@ -1,12 +1,12 @@
 # clip-art bundle
 
-One set of clip art that Groceries and Pantry Dates share: about 430 drawings
-of grocery and household items, and the Swift package that searches them and
-matches items to them. An app enables it with `bin/sync --bundle clip-art`, as
-[bundles](../../docs/releases.md#bundles) describe, and follows the synced
+Clip art that apps share, in [sets](#sets) each app chooses from: about 430
+drawings of grocery and household items, and the Swift package that searches them
+and matches names to them. An app enables it with `bin/sync --bundle clip-art`,
+as [bundles](../../docs/releases.md#bundles) describe, and follows the synced
 [adopter page](files/docs/clip-art/README.md), which also says how an app uses
-the set and how matching works. This page is for whoever changes the set: its
-decisions, catalog, and the style guide that every drawing follows so later
+its sets and how matching works. This page is for whoever changes the sets: their
+decisions, catalogs, and the style guide that every drawing follows so later
 additions match. Sync doesn't install it.
 
 ## Decisions
@@ -54,40 +54,92 @@ about popsicles cherry, the model agreed that they are cherries, so it is asked
 about popsicles first. Telling it in its instructions that a flavor can come
 last made it refuse a sixth of the endings it had rightly confirmed.
 
+On 2026-12-29 the owner chose to divide the one set into several, such as a
+generic universal one, a grocery one, and a household or task one, so that each
+app picks those that are right for it. Routines wants a picture for each routine,
+such as packing for a trip, and has no use for drawings of food. The owner chose
+this over giving Routines emoji or Apple's symbols. An item still looks the same
+in every app that takes its set. The agent decided the rest that day, in
+[issue #326](https://github.com/jubishop/project-starter/issues/326):
+
+- **The [sets](#sets)** are `groceries`, `household`, and `universal`, and a
+  drawing belongs to one.
+- **Sync joins an app's sets** into the one catalog and folder of drawings it
+  had before, so an app's code never deals with sets, and Groceries and Pantry
+  Dates, which take `groceries` and `household`, needed no change.
+- **The app's order counts:** the first of its sets to name a fallback gives it,
+  and a name that two drawings list goes to the first.
+- **One revision for all the sets,** so it never goes down when an app drops one.
+  An app may then pick again after a change to a set it doesn't take, which costs
+  only the time.
+- **The groceries set says that its apps read shopping lists,** and the on-device
+  model is asked about products only for those. For any other app it is asked
+  about names that can also be places and things to do. Of 61 made-up names of
+  routines, tried on `household` and a stand-in for `universal`'s catalog, that
+  got a fitting drawing for 51, where the shopping list's wording got 35. Wording
+  that put the thing cleaned before the tool it is cleaned with was no better
+  over all, but got the hot tub for cleaning one rather than a sponge.
+
+## Sets
+
+| Set | Holds | Fallback |
+| --- | --- | --- |
+| `groceries` | Food and drink. | `grocery-bag` |
+| `household` | Supplies, such as cleaning, personal care, baby, and pet items, and jobs around the home, such as mowing the lawn. | None |
+| `universal` | Things any app might picture, such as travel, places, and a calendar. It is empty until [issue #327](https://github.com/jubishop/project-starter/issues/327) draws them. | None |
+
+To choose a set for a new drawing, ask which apps would want it. What people eat
+or drink goes in `groceries`. What they use up or do to look after a home, its
+people, and its pets goes in `household`. Anything else goes in `universal`, and
+so does something that fits a home but that an app with nothing to do with one
+would also want, such as a house or a gift. A drawing never moves to another set
+once released, since an app may take only the set it was in.
+
+To add a set, give it a folder under `choices/sets/` and a line under `choices`
+in `bundle.json`, as
+[choices](../../docs/releases.md#choices-in-bundle-settings) describes.
+
 ## Files
 
 | Path | Contents |
 | --- | --- |
-| `files/Packages/ClipArt/catalog.json` | The [catalog](#catalog) of drawings. |
-| `files/Packages/ClipArt/Drawings/<key>.svg` | Each catalog item's drawing. |
-| `files/Packages/ClipArt/bundle-clip-art` | Builds the set into an app; see [in an app](#in-an-app). |
+| `choices/sets/<set>/Packages/ClipArt/catalog.json` | A set's [catalog](#catalog) of drawings. |
+| `choices/sets/<set>/Packages/ClipArt/Drawings/<key>.svg` | Each of its items' drawings. |
+| `files/Packages/ClipArt/catalog.json` | The [revision](#catalog) of all the sets. |
+| `files/Packages/ClipArt/bundle-clip-art` | Builds an app's sets into it; see [in an app](#in-an-app). |
 | `files/Packages/ClipArt/Package.swift`, `Sources/` | The ClipArt package. |
-| `check-clip-art` | Checks the catalog, and each drawing's canvas and [SVG features](#svg-features). |
+| `check-clip-art` | Checks each set's catalog, that the sets go together, and each drawing's canvas and [SVG features](#svg-features). |
 | `contact-sheet.swift` | Renders a [contact sheet](#contact-sheet) for review. |
 | `tests/` | The bundle's [tests](#tests). |
 
 ## Catalog
 
-`catalog.json` gives the set's `revision`; names the `fallback` drawing,
-`grocery-bag`; lists the `categories`, each a `key` and a display `name`, in the
-order a picker shows them; and lists the `items`, grouped in the categories'
-order and sorted by key within each.
+A set's `catalog.json` lists its `categories`, each a `key` and a display `name`,
+in the order a picker shows them, and its `items`, grouped in the categories'
+order and sorted by key within each. It can also name a `fallback` among them, to
+show when nothing fits, and say with `shopping` that its apps' items are a
+shopping list's. Sync
+[joins](../../docs/releases.md#choices-in-bundle-settings) the catalogs of an
+app's sets into one. A category that several sets have, such as Other, is the
+same in each, and comes where the last of them lists it.
 
-The `revision` tells an app when a release brings a newer set, to pick again
-from. Two phones can hold different sets, and Groceries has the pick with the
-higher revision win on both, so the revision never goes down. `check-clip-art`
-has the first change to the catalog after a release raise it by one. Raise it too
-when a change to the [matching](files/docs/clip-art/README.md#how-matching-works)
-should reach the items that have a drawing. One drawn anew needs no other
-revision, since apps store only its key.
+The `revision`, in `files/Packages/ClipArt/catalog.json`, tells an app when a
+release brings newer drawings, to pick again from. Two phones can hold different
+releases, and Groceries has the pick with the higher revision win on both, so
+the revision never goes down. `check-clip-art` has the first change to any set
+after a release raise it by one. Raise it too when a change to the
+[matching](files/docs/clip-art/README.md#how-matching-works) should reach the
+items that have a drawing. One drawn anew needs no other revision, since apps
+store only its key.
 
 Each item has:
 
 - `key`: the name in lowercase kebab case without accents, such as
   `jalapenos` for `Jalapeños`, naming its drawing. Apps store it, and
   Groceries syncs it, so never change or remove one a release has shipped,
-  even if the name changes; `check-clip-art` fails if one is gone since the
-  latest release.
+  even if the name changes, or move its drawing to another set;
+  `check-clip-art` fails if one left its set since the latest release. No two
+  sets share a key.
 - `name`: the display name, as a shopping list writes it, in sentence case:
   plural for what is bought several at a time, such as `Apples`, and singular
   otherwise, such as `Milk`.
@@ -191,11 +243,11 @@ file. `check-clip-art` enforces these and the canvas.
 
 1. See whether an existing drawing fits with another synonym, and if so, add
    only that.
-2. Add the item to `catalog.json`, in its category by key, with whether it
-   expires.
-3. Draw `files/Packages/ClipArt/Drawings/<key>.svg` by the style guide.
-4. Run `bundles/clip-art/check-clip-art`, which says when the catalog needs a
-   higher `revision`.
+2. Choose its [set](#sets), and add the item to the set's `catalog.json`, in its
+   category by key, with whether it expires.
+3. Draw `Drawings/<key>.svg` beside that catalog, by the style guide.
+4. Run `bundles/clip-art/check-clip-art`, which says when the `revision` must
+   go up.
 5. Render the new drawing beside a few existing ones on a contact sheet,
    fix any placement it reports, and check that the drawing matches them and
    reads on both backgrounds.
@@ -205,22 +257,23 @@ file. `check-clip-art` enforces these and the canvas.
 
 ## Contact sheet
 
-On a Mac, `swift bundles/clip-art/contact-sheet.swift` renders the whole set,
-or the drawings whose keys follow it, into one PNG: each drawing large on a
-white card with its name and key, then at list-row size on light and dark list
-backgrounds. AppKit draws the SVGs through CoreSVG, as an app will, so the
-sheet shows what an app draws. `--compact` draws each drawing smaller with only
-its name, 14 to a row, to fit the whole set in one image. `--columns` sets the
-columns, `--title` the title, and `--output` the file,
+On a Mac, `swift bundles/clip-art/contact-sheet.swift` renders every set, those
+that `--set` names, or the drawings whose keys follow it, into one PNG: each
+drawing large on a white card with its name and key, then at list-row size on
+light and dark list backgrounds. AppKit draws the SVGs through CoreSVG, as an
+app will, so the sheet shows what an app draws. `--compact` draws each drawing
+smaller with only its name, 14 to a row, to fit a whole set in one image.
+`--columns` sets the columns, `--title` the title, and `--output` the file,
 `.cache/clip-art-contact-sheet.png` by default, which Git ignores. The script
 then names each drawing that paints outside the 16-unit margin or more than 4
 units off the canvas's center, and exits 1 if any does.
 
 ## Size
 
-The bundle's 436 files hold 1.0 MB. On 2026-12-22, when it had 406, enabling it
-in disposable clones of the two apps on an M-series Mac changed no time an
-adopter would notice, so the set stays a bundle:
+With `groceries` and `household`, an app gets 436 files that hold 1.0 MB. On
+2026-12-22, when that was 406, enabling the bundle in disposable clones of the
+two apps on an M-series Mac changed no time an adopter would notice, so the
+drawings stay in a bundle:
 
 | Measure | Before | After |
 | --- | --- | --- |
@@ -237,11 +290,11 @@ KB; later ones name only what changed.
 
 ## Tests
 
-`tests/test_clip_art.py` checks the set with `check-clip-art`, that the check
-finds what would break an app, how `bundle-clip-art` builds a set with a fake
-`actool`, and that the bundle syncs into an adopter as production code. On the
-Mac, it also compiles the real set with Xcode's `actool`, in about 4 seconds.
-`tests/ClipArtTests` holds the package's Swift tests, which
+`tests/test_clip_art.py` checks the sets with `check-clip-art`, that the check
+finds what would break an app, how `bundle-clip-art` builds an app's sets with a
+fake `actool`, and that an adopter gets only the sets it names, as production
+code. On the Mac, it also compiles every drawing with Xcode's `actool`, in about
+4 seconds. `tests/ClipArtTests` holds the package's Swift tests, which
 [`test-swift`](../../docs/validation.md#swift-package-tests) runs in the
 Simulator, with a fake model. That an app loads each drawing shows only once it
 is built, so each adopter's hosted test checks that.

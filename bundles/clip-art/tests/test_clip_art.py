@@ -1,5 +1,5 @@
-"""Check the clip art set, that check-clip-art finds what would break it, how bundle-clip-art builds it into an app, and
-that the bundle syncs into an adopter as production code."""
+"""Check the clip art sets, that check-clip-art finds what would break them, how bundle-clip-art builds an app's into it,
+and that the bundle syncs the sets an adopter chooses, as production code."""
 
 import json
 import os
@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 BUNDLE = ROOT / "bundles/clip-art"
 PACKAGE = "files/Packages/ClipArt"
+SETS = "choices/sets"
 PAGE = "docs/clip-art/README.md"
 DRAWING = ('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">'
            '<circle cx="128" cy="128" r="100" fill="#F26B5B"/></svg>\n')
@@ -32,120 +33,165 @@ def item(key, category="produce", expires=True, **changes):
     return {"key": key, "name": key.capitalize(), "category": category, "expires": expires, "synonyms": [], **changes}
 
 
+CATEGORIES = [{"key": "produce", "name": "Produce"}, {"key": "other", "name": "Other"}]
+
+
+def write_drawings(package, items):
+    (package / "Drawings").mkdir(parents=True)
+    for entry in items:
+        (package / "Drawings" / (entry["key"] + ".svg")).write_text(DRAWING)
+
+
 class ClipArtFixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="clip art ")
         self.addCleanup(temporary.cleanup)
         self.work = Path(temporary.name).resolve()
-        self.package = self.work / "bundle" / PACKAGE
 
-    def write_set(self, items, fallback="bag", revision=1):
-        """Write a set with a drawing for each item."""
-        shutil.rmtree(self.package, ignore_errors=True)
-        (self.package / "Drawings").mkdir(parents=True)
-        categories = [{"key": "produce", "name": "Produce"}, {"key": "other", "name": "Other"}]
-        (self.package / "catalog.json").write_text(json.dumps({"revision": revision, "fallback": fallback,
-                                                               "categories": categories, "items": items}))
-        for entry in items:
-            (self.package / "Drawings" / (entry["key"] + ".svg")).write_text(DRAWING)
+    def git_env(self):
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        return {**env, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 
 
 class CheckTests(ClipArtFixture):
-    def check(self, script=None):
-        return subprocess.run([sys.executable, "-B", str(script or BUNDLE / "check-clip-art")], text=True,
-                              capture_output=True)
+    BAG = item("bag", "other", False)
 
-    def test_the_set_passes(self):
+    def setUp(self):
+        super().setUp()
+        self.bundle = self.work / "bundle"
+        self.script = self.bundle / "check-clip-art"
+
+    def write_sets(self, revision=1, **sets):
+        """Write the named sets, each a list of its items, or a dict that also changes its catalog, with a drawing for
+        each item."""
+        shutil.rmtree(self.bundle, ignore_errors=True)
+        (self.bundle / PACKAGE).mkdir(parents=True)
+        (self.bundle / PACKAGE / "catalog.json").write_text(json.dumps({"revision": revision}))
+        for name, catalog in sets.items():
+            catalog = catalog if isinstance(catalog, dict) else {"items": catalog}
+            used = {entry["category"] for entry in catalog["items"]}
+            catalog = {"categories": [entry for entry in CATEGORIES if entry["key"] in used], **catalog}
+            package = self.package(name)
+            write_drawings(package, catalog["items"])
+            (package / "catalog.json").write_text(json.dumps(catalog))
+        shutil.copy2(BUNDLE / "check-clip-art", self.script)
+
+    def package(self, name):
+        return self.bundle / SETS / name / "Packages/ClipArt"
+
+    def check(self, script=None):
+        return subprocess.run([sys.executable, "-B", str(script or self.script)], text=True, capture_output=True,
+                              env=self.git_env())
+
+    def problems(self):
         result = self.check()
+        self.assertEqual(result.returncode, 1 if result.stderr else 0)
+        return [line.removeprefix("clip-art: ") for line in result.stderr.splitlines()]
+
+    def test_the_sets_pass(self):
+        result = self.check(BUNDLE / "check-clip-art")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_it_names_each_problem_that_would_break_an_app(self):
-        script = self.work / "bundle/check-clip-art"
-        bag = item("bag", "other", False)
-
-        def problems(items, **options):
-            self.write_set(items, **options)
-            shutil.copy2(BUNDLE / "check-clip-art", script)
-            result = self.check(script)
-            self.assertEqual(result.returncode, 1 if result.stderr else 0)
-            return result.stderr.replace("clip-art: ", "").splitlines()
-
-        self.assertEqual(problems([item("apples"), bag]), [])
+    def test_it_names_each_problem_in_a_set_that_would_break_an_app(self):
+        food = {"fallback": "bag", "shopping": True, "items": [item("apples"), self.BAG]}
+        self.write_sets(food=food)
+        self.assertEqual(self.problems(), [])
+        # A set may have no fallback, or nothing yet.
+        self.write_sets(food=[item("apples")], places=[])
+        self.assertEqual(self.problems(), [])
         unmarked = item("pears")
         del unmarked["expires"]
-        self.assertIn("item 2 must be an object with exactly key, name, category, expires, and synonyms",
-                      problems([item("apples"), unmarked, bag]))
-        for expected, items in (
-                ("item apples's expires must be true or false", [item("apples", expires="yes"), bag]),
+        self.write_sets(food=[item("apples"), unmarked, self.BAG])
+        self.assertIn("food: item 2 must be an object with exactly key, name, category, expires, and synonyms",
+                      self.problems())
+        for expected, catalog in (
+                ("item apples's expires must be true or false", [item("apples", expires="yes"), self.BAG]),
                 ("the fallback bag shows for anything, so its expires must be false",
-                 [item("apples"), item("bag", "other")]),
+                 {**food, "items": [item("apples"), item("bag", "other")]}),
+                ("the fallback 'sack' isn't an item", {**food, "fallback": "sack"}),
+                ("shopping must be true, or left out", {**food, "shopping": "yes"}),
+                ("catalog.json must be an object of categories, items, and at most fallback and shopping",
+                 {**food, "revision": 1, "items": []}),
                 ("item apples is out of order: group items in the categories' order, by key in each",
-                 [item("pears"), item("apples"), bag]),
+                 [item("pears"), item("apples"), self.BAG]),
                 (f"item {'a' * 61}'s key is longer than 60 characters, which Groceries can't sync",
-                 [item("a" * 61), bag])):
+                 [item("a" * 61), self.BAG])):
             with self.subTest(expected):
-                self.assertEqual(problems(items), [expected])
-        self.assertEqual(problems([item("apples"), bag], fallback="sack"), ["the fallback 'sack' isn't an item"])
+                self.write_sets(food=catalog)
+                self.assertEqual(self.problems(), ["food: " + expected])
         for revision in (0, True, "2"):
             with self.subTest(revision=revision):
-                self.assertEqual(problems([item("apples"), bag], revision=revision),
-                                 ["the revision must be a whole number from 1"])
+                self.write_sets(revision, food=food)
+                self.assertEqual(self.problems(),
+                                 [PACKAGE + "/catalog.json must hold only the revision, a whole number from 1"])
 
-        self.write_set([item("apples"), bag])
-        drawings = self.package / "Drawings"
+        self.write_sets(food=food)
+        drawings = self.package("food") / "Drawings"
         (drawings / "bag.svg").rename(drawings / "sack.svg")
         (drawings / "apples.svg").write_text(DRAWING.replace("<circle", '<image href="apple.png"/><circle'))
-        self.assertEqual(self.check(script).stderr.replace("clip-art: ", "").splitlines(), [
-            "item bag has no drawing Drawings/bag.svg", "Drawings/sack.svg isn't an item's drawing",
-            "apples.svg uses the element image, which the style guide doesn't allow",
-            "apples.svg's href 'apple.png' must refer to an ID in the drawing"])
+        self.assertEqual(self.problems(), [
+            "food: item bag has no drawing Drawings/bag.svg", "food: Drawings/sack.svg isn't an item's drawing",
+            "food: apples.svg uses the element image, which the style guide doesn't allow",
+            "food: apples.svg's href 'apple.png' must refer to an ID in the drawing"])
 
-    def release(self, tag, items, **options):
-        """Commit a set and tag it as a release."""
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-        self.write_set(items, **options)
+    def test_sets_an_app_takes_together_cannot_clash(self):
+        self.write_sets(food=[item("apples"), self.BAG], home=[item("mops", "other", False)])
+        self.assertEqual(self.problems(), [])
+        self.write_sets(food=[item("apples"), self.BAG], home=[item("bag", "other", False)])
+        self.assertEqual(self.problems(), ["item bag is in food too; a drawing belongs to one set"])
+        self.write_sets(food=[self.BAG], home={"categories": [{"key": "other", "name": "The rest"}],
+                                               "items": [item("mops", "other", False)]})
+        self.assertEqual(self.problems(), ["category other is 'The rest' in home and 'Other' in food"])
+
+    def release(self, tag, revision, **sets):
+        """Commit the sets and tag them as a release."""
+        self.write_sets(revision, **sets)
         for args in (("init", "--quiet"), ("add", "--all"),
                      ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet",
                       "--message", tag), ("tag", tag)):
-            subprocess.run(["git", *args], cwd=self.work, env=env, check=True)
+            subprocess.run(["git", *args], cwd=self.work, env=self.git_env(), check=True)
 
-    def test_a_key_the_latest_release_has_must_stay(self):
-        script = self.work / "bundle/check-clip-art"
-        bag = item("bag", "other", False)
-        self.release("v4.9.0", [item("apples"), item("pears"), bag])
-        self.release("v4.10.0", [item("apples"), bag], revision=2)
-        shutil.copy2(BUNDLE / "check-clip-art", script)
-        self.write_set([item("plums"), item("red-apples"), bag], revision=3)
-        self.assertEqual(self.check(script).stderr,
-                         "clip-art: item apples is gone since v4.10.0; keep it and its key, which apps store\n")
-        self.write_set([item("apples", name="Red apples"), item("plums"), bag], revision=3)
-        self.assertEqual(self.check(script).stderr, "")
+    def test_a_key_the_latest_release_has_must_stay_in_its_set(self):
+        self.release("v4.9.0", 1, food=[item("apples"), item("pears"), self.BAG], home=[])
+        self.release("v4.10.0", 2, food=[item("apples"), self.BAG], home=[])
+        self.write_sets(3, food=[item("plums"), item("red-apples"), self.BAG], home=[])
+        self.assertEqual(self.problems(), ["item apples is gone since v4.10.0; keep it and its key, which apps store"])
+        self.write_sets(3, food=[item("apples")], home=[self.BAG])
+        self.assertEqual(self.problems(),
+                         ["item bag was in food in v4.10.0; keep it there, for apps that take only that set"])
+        self.write_sets(3, food=[item("apples", name="Red apples"), item("plums"), self.BAG], home=[])
+        self.assertEqual(self.problems(), [])
 
     def test_a_set_changed_since_the_latest_release_needs_a_higher_revision(self):
-        script = self.work / "bundle/check-clip-art"
-        bag = item("bag", "other", False)
-        self.release("v4.9.0", [item("apples"), bag], revision=9)
-        self.release("v4.10.0", [item("apples"), bag], revision=10)
-        shutil.copy2(BUNDLE / "check-clip-art", script)
-        changed = "clip-art: the set changed since v4.10.0, so raise the revision to 11\n"
-        for expected, items, revision in (
-                ("", [item("apples"), bag], 10),
+        food = [item("apples"), self.BAG]
+        self.release("v4.9.0", 9, food=food)
+        self.release("v4.10.0", 10, food=food, home=[])
+        changed = ["a set changed since v4.10.0, so raise the revision to 11"]
+        for expected, revision, sets in (
+                ([], 10, {}),
                 # As when only the matching gets better.
-                ("", [item("apples"), bag], 11),
-                ("clip-art: the revision was 10 in v4.10.0 and never goes down\n", [item("apples"), bag], 9),
-                (changed, [item("apples"), item("pears"), bag], 10),
-                (changed, [item("apples", synonyms=["gala"]), bag], 10),
-                ("", [item("apples"), item("pears"), bag], 11)):
-            with self.subTest(expected, revision=revision):
-                self.write_set(items, revision=revision)
-                self.assertEqual(self.check(script).stderr, expected)
+                ([], 11, {}),
+                (["the revision was 10 in v4.10.0 and never goes down"], 9, {}),
+                (changed, 10, {"food": [item("apples"), item("pears"), self.BAG]}),
+                (changed, 10, {"food": [item("apples", synonyms=["gala"]), self.BAG]}),
+                (changed, 10, {"food": {"fallback": "bag", "items": food}}),
+                (changed, 10, {"home": [item("mops", "other", False)]}),
+                (changed, 10, {"places": []}),
+                ([], 11, {"home": [item("mops", "other", False)]})):
+            with self.subTest(expected, revision=revision, sets=sets):
+                self.write_sets(revision, **{"food": food, "home": [], **sets})
+                self.assertEqual(self.problems(), expected)
 
 
 class BuildTests(ClipArtFixture):
     def setUp(self):
         super().setUp()
-        self.write_set([item("apples"), item("bag", "other", False)])
+        # What sync gives an app: its sets' drawings, and one catalog of them.
+        self.package = self.work / "app/Packages/ClipArt"
+        items = [item("apples"), item("bag", "other", False)]
+        write_drawings(self.package, items)
+        (self.package / "catalog.json").write_text(json.dumps({"revision": 1, "fallback": "bag",
+                                                               "categories": CATEGORIES, "items": items}))
         shutil.copy2(BUNDLE / PACKAGE / "bundle-clip-art", self.package)
         tools = self.work / "tools"
         tools.mkdir()
@@ -197,9 +243,9 @@ class BuildTests(ClipArtFixture):
 
     @unittest.skipIf(sys.platform != "darwin" or os.environ.get("GITHUB_ACTIONS") == "true",
                      "a hosted runner's Xcode can lag the Mac's")
-    def test_xcode_compiles_every_drawing_in_the_set(self):
-        shutil.rmtree(self.package)
-        shutil.copytree(BUNDLE / PACKAGE, self.package)
+    def test_xcode_compiles_every_drawing_in_the_sets(self):
+        for path in (BUNDLE / SETS).glob("*/Packages/ClipArt/Drawings/*.svg"):
+            shutil.copy2(path, self.package / "Drawings")
         result = self.build(PATH=os.environ["PATH"], TARGETED_DEVICE_FAMILY="1,2")
         self.assertEqual(result.returncode, 0, result.stderr)
         compiled = json.loads(subprocess.run(["xcrun", "assetutil", "--info", str(self.built / "Assets.car")],
@@ -218,30 +264,91 @@ class BuildTests(ClipArtFixture):
 
 
 class SyncTests(ClipArtFixture):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.work / "adopter"
+        self.repo.mkdir()
+        self.run_command("git", "init", "--quiet")
+
+    def run_command(self, *command, check=True):
+        env = {**self.git_env(), "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+               "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
+        result = subprocess.run(command, cwd=self.repo, env=env, text=True, capture_output=True)
+        if check:
+            self.assertEqual(result.returncode, 0, (command, result.stdout, result.stderr))
+        return result
+
+    def sync(self, *args, check=True):
+        return self.run_command(str(ROOT / "bin/sync"), *args, "--ref", "WORKTREE", str(self.repo), check=check)
+
+    def manifest(self):
+        return json.loads((self.repo / ".project-starter.json").read_text())
+
+    def choose(self, sets):
+        """Have the adopter record its sets and sync them, and return its catalog."""
+        manifest = self.manifest()
+        manifest["bundles"]["clip-art"] = {"sets": sets}
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        self.commit()
+        self.sync()
+        self.commit()
+        return self.catalog()
+
+    def commit(self):
+        self.run_command("git", "add", "--all")
+        self.run_command("git", "commit", "--quiet", "--allow-empty", "--message", "Change")
+
+    def catalog(self):
+        return json.loads((self.repo / "Packages/ClipArt/catalog.json").read_text())
+
+    def built(self, catalog):
+        """Return the paths an app builds from, given its catalog, as production code."""
+        return {"Packages/ClipArt/" + path for path in (
+            "Package.swift", "bundle-clip-art", "catalog.json",
+            *("Drawings/" + entry["key"] + ".svg" for entry in catalog["items"]),
+            *("Sources/ClipArt/" + path.name for path in (BUNDLE / PACKAGE / "Sources/ClipArt").iterdir()))}
+
     def test_it_syncs_what_an_app_builds_from_as_production_code(self):
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-        repo = self.work / "adopter"
-
-        def run(*command, check=True):
-            return subprocess.run(command, cwd=repo, env=env, check=check, text=True, capture_output=True)
-
-        repo.mkdir()
-        run("git", "init", "--quiet")
-        run(str(ROOT / "bin/sync"), "--init", "--bundle", "clip-art", "--ref", "WORKTREE", str(repo))
-        manifest = json.loads((repo / ".project-starter.json").read_text())
-        catalog = json.loads((repo / "Packages/ClipArt/catalog.json").read_text())
-        built = {"Package.swift", "bundle-clip-art", "catalog.json",
-                 *("Drawings/" + entry["key"] + ".svg" for entry in catalog["items"]),
-                 *("Sources/ClipArt/" + path.name for path in (BUNDLE / PACKAGE / "Sources/ClipArt").iterdir())}
-        self.assertEqual(set(manifest["production"]), {"Packages/ClipArt/" + path for path in built})
-        self.assertTrue(os.access(repo / "Packages/ClipArt/bundle-clip-art", os.X_OK))
+        adopted = self.sync("--init", "--bundle", "clip-art").stdout
+        # Until the app chooses, it has every set.
+        self.assertIn("the clip-art bundle syncs every choice of its setting sets", adopted)
+        self.assertEqual(set(self.manifest()["production"]), self.built(self.catalog()))
+        self.assertTrue(os.access(self.repo / "Packages/ClipArt/bundle-clip-art", os.X_OK))
         # The bundle's page, whose steps an adopter takes, is what its docs index must link.
-        unlinked = run("bin/check", "--documents-only", check=False)
+        unlinked = self.run_command("bin/check", "--documents-only", check=False)
         self.assertIn(PAGE + ": active page missing from docs/README.md", unlinked.stderr)
-        index = repo / "docs/README.md"
+        index = self.repo / "docs/README.md"
         index.write_text(index.read_text() + "- [Clip art](clip-art/README.md): the shared set.\n")
-        run("bin/check", "--documents-only")
+        self.run_command("bin/check", "--documents-only")
+
+    def test_an_app_gets_only_the_sets_it_names(self):
+        sets = {path.parents[2].name: json.loads(path.read_text())
+                for path in (BUNDLE / SETS).glob("*/Packages/ClipArt/catalog.json")}
+
+        def keys(*names, field="items"):
+            return {entry["key"] for name in names for entry in sets[name][field]}
+
+        self.sync("--init", "--bundle", "clip-art")
+        for chosen in (["household"], ["groceries", "household"], ["groceries"], ["household", "groceries"]):
+            with self.subTest(chosen=chosen):
+                catalog = self.choose(chosen)
+                drawings = {path.stem for path in (self.repo / "Packages/ClipArt/Drawings").iterdir()}
+                self.assertEqual(drawings, keys(*chosen))
+                self.assertEqual({entry["key"] for entry in catalog["items"]}, keys(*chosen))
+                self.assertEqual({entry["key"] for entry in catalog["categories"]}, keys(*chosen, field="categories"))
+                self.assertEqual(set(self.manifest()["production"]), self.built(catalog))
+                self.assertEqual("shopping" in catalog, "groceries" in chosen)
+                self.assertEqual(catalog.get("fallback"), "grocery-bag" if "groceries" in chosen else None)
+        self.assertIsInstance(catalog["revision"], int)
+
+    def test_groceries_and_pantry_dates_keep_every_drawing_and_the_order_of_their_categories(self):
+        self.sync("--init", "--bundle", "clip-art")
+        catalog = self.choose(["groceries", "household"])
+        self.assertEqual([entry["key"] for entry in catalog["categories"]], [
+            "produce", "dairy-and-eggs", "bakery", "meat-and-seafood", "pantry", "condiments-and-spices",
+            "snacks-and-sweets", "frozen", "drinks", "household", "personal-care", "baby", "pets", "other"])
+        self.assertGreaterEqual({entry["key"] for entry in catalog["items"]},
+                                {"apples", "paper-towels", "vitamins", "diapers", "cat-food", "flowers", "grocery-bag"})
 
 
 if __name__ == "__main__":

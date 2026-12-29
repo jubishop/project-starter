@@ -175,8 +175,8 @@ def changed_swift_bundles():
     if changed((SWIFT_TESTS,)):
         return bundles
     return [name for name in bundles if changed(tuple(":(glob)bundles/" + name + "/" + pattern for pattern in (
-        "files/**/*.swift", "files/Packages/**/*.json", "files/Packages/**/*.xcprivacy", "tests/**/*.swift",
-        "tests/*/Sources/**", "tests/crash_text.py")))]
+        "files/**/*.swift", "files/Packages/**/*.json", "choices/**/*.json", "files/Packages/**/*.xcprivacy",
+        "tests/**/*.swift", "tests/*/Sources/**", "tests/crash_text.py")))]
 
 
 def suite_python():

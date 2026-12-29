@@ -17,7 +17,7 @@ sync, which commit nothing here, follow the landing.
 
 | Category | Files | Sync behavior |
 | --- | --- | --- |
-| Managed | The foundation, everything in `starter/` not listed below, and `bundles/<name>/files/` for each [bundle](#bundles) the adopter enables | Replaced each release; hashes recorded in `.project-starter.json` and verified by every `bin/check` mode. |
+| Managed | The foundation, everything in `starter/` not listed below, and for each [bundle](#bundles) the adopter enables, `bundles/<name>/files/` and the [choices](#choices-in-bundle-settings) its settings list | Replaced each release; hashes recorded in `.project-starter.json` and verified by every `bin/check` mode. |
 | Managed blocks | The marked sections of `AGENTS.md`, `.gitignore`, whose block ends with the `.gitignore` lines of each [bundle](#bundles) the adopter enables, and each other `AGENTS.md` that holds a [bundle's rules](#rules-in-bundles) | Only the text between the `project-starter:begin` and `project-starter:end` markers is replaced and hashed. |
 | Project-owned | `README.md`, `docs/README.md`, `memory/README.md`, `docs/development-workflow.md`, `docs/git-remotes.md`, `.config/knowledge.json`, `.github/workflows/check.yml` | Copied by `--init` when missing, then never changed. |
 
@@ -36,18 +36,21 @@ a conflict too; move or delete that file first.
 A bundle is an opt-in set of managed files and `.gitignore` lines that
 adopters of one kind share, such as iOS apps. `bundles/<name>/bundle.json`
 describes it, and `bundles/<name>/files/` holds what sync installs, at its
-paths in the adopter. The rest of the bundle's folder stays here: its tests,
-in `tests/`, which `bin/check` runs and which should sync the bundle into a
-fixture adopter and run its files there, and a `README.md` that records its
-choices for maintainers, such as where its commands write output.
+paths in the adopter, beside any files it installs
+[by choice](#choices-in-bundle-settings). The rest of the bundle's folder
+stays here: its tests, in `tests/`, which `bin/check` runs and which should
+sync the bundle into a fixture adopter and run its files there, and a
+`README.md` that records its choices for maintainers, such as where its
+commands write output.
 `bundle.json` holds:
 
 - `description`: one line, which `bin/sync --list-bundles` prints.
 - `settings`: each [setting](#bundle-settings) the bundle needs, mapped to a
-  one-line description, or to an object of its `description` and `unsetWhile`,
-  the values of other settings that together leave it unneeded, such as
-  `{"sentryProjects": []}`.
-- `rules`: the setting that says where the bundle's
+  one-line description, or to an object of its `description` and either
+  `unsetWhile`, the values of other settings that together leave it unneeded,
+  such as `{"sentryProjects": []}`, or its
+  [`choices`](#choices-in-bundle-settings).
+- `rules`: the setting, one without choices, that says where the bundle's
   [rules](#rules-in-bundles) go.
 - `production`: patterns, such as `Packages/Telemetry/*`, where `*` also
   matches `/`, for its [production files](#production-files-in-bundles).
@@ -100,6 +103,31 @@ the adopter lacks, except one whose `unsetWhile` the adopter's other settings
 match. A bundle's scripts read them through the managed `bin/_checks.py`:
 `bundle_settings("ios-app", "scheme")` returns the bundle's settings, or
 exits with a message naming each listed setting that is missing or null.
+
+#### Choices in bundle settings
+
+A setting can choose which of a bundle's optional files an adopter gets, as
+`clip-art`'s `sets` does. `bundle.json` maps each choice it offers to a one-line
+description, and `bundles/<name>/choices/<setting>/<choice>/` holds the choice's
+files, as `files/` holds those every adopter gets. The adopter's setting lists
+the choices it takes:
+
+```json
+"bundles": {
+  "clip-art": {"sets": ["groceries", "household"]}
+}
+```
+
+A sync after a change to the setting adds and removes files to match. Until the
+adopter sets it, sync copies the files of every choice and names the choices, so
+an update never takes away files that an adopter uses. Sync refuses a setting
+that lists none, or one the release doesn't offer.
+
+When several choices, or a choice and `files/`, hold the same `.json` file, such
+as each set's part of a catalog, sync joins them into one, first `files/`'s, then
+the choices' in the setting's order. Each must be an object. Their lists join, an
+entry that several of them hold keeping only its last place, and any other value
+comes from the first that has it. No other file may be in two.
 
 ### Rules in bundles
 
@@ -236,8 +264,9 @@ managed. A listed file that runs no managed script, such as one that names a
 module in a list of paths, costs only a test run.
 
 When a release's diff from the previous tag changes anything under
-`starter/bin/`, or anything but a Markdown page under a bundle's `files/`, as
-`git diff --quiet <previous tag> -- starter/bin ':(glob)bundles/*/files/**' ':(exclude,glob)bundles/*/files/**/*.md'`
+`starter/bin/`, or anything but a Markdown page under a bundle's `files/` or
+`choices/`, as
+`git diff --quiet <previous tag> -- starter/bin ':(glob)bundles/*/files/**' ':(glob)bundles/*/choices/**' ':(exclude,glob)bundles/*/**/*.md'`
 reports by exiting 1, run the listed files' tests before writing its manual
 follow-up: a listed test itself, and for any other listed file, the tests that
 run it, directly or through more of the adopter's own code. A bundle keeps

@@ -230,7 +230,8 @@ class SwiftBundleTests(unittest.TestCase):
         changes = {package + "Package.swift": ["ios-app"],
                    package + "Sources/AppTelemetry/PrivacyInfo.xcprivacy": ["ios-app"], package + "README.md": [],
                    ios + "CrashText/Sources/Crashes/crashes.c": ["ios-app"], ios + "crash_text.py": ["ios-app"],
-                   ios + "test-swift": ["clip-art", "ios-app"], ios + "test_sentry.py": []}
+                   ios + "test-swift": ["clip-art", "ios-app"], ios + "test_sentry.py": [],
+                   "bundles/clip-art/choices/sets/groceries/Packages/ClipArt/catalog.json": ["clip-art"]}
         env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GITHUB_"))}
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         with tempfile.TemporaryDirectory() as temporary:

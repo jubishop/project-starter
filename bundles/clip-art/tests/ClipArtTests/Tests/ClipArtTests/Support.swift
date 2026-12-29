@@ -1,13 +1,37 @@
 import Foundation
 import Synchronization
+import Testing
 
 @testable import ClipArt
 
-// The catalog apps ship.
-func clipArt() throws -> ClipArtCatalog {
+// The catalog an app that takes these sets ships, joined from theirs as bin/sync does it. Groceries
+// and Pantry Dates take the default two.
+func clipArt(
+  _ sets: [String] = ["groceries", "household"],
+  fallback: String? = nil
+) throws -> ClipArtCatalog {
   let bundle = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..")
-  let catalog = bundle.standardized.appending(path: "files/Packages/ClipArt/catalog.json")
-  return try ClipArtCatalog(contentsOf: catalog)
+    .standardized
+  func part(_ path: String) throws -> [String: Any] {
+    let file = bundle.appending(path: path).appending(path: "Packages/ClipArt/catalog.json")
+    let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file))
+    return try #require(json as? [String: Any])
+  }
+  var catalog = try part("files")
+  for set in sets {
+    catalog.merge(try part("choices/sets/\(set)")) { held, new in
+      guard let held = held as? [[String: Any]], let new = new as? [[String: Any]] else {
+        return held
+      }
+      // A category that both have keeps its last place.
+      let keys = Set(new.compactMap { $0["key"] as? String })
+      return held.filter { !keys.contains($0["key"] as? String ?? "") } + new
+    }
+  }
+  return try ClipArtCatalog(
+    json: JSONSerialization.data(withJSONObject: catalog),
+    fallback: fallback
+  )
 }
 
 // A model that knows only the products and choices the test gives it, and records what it is asked.
@@ -58,6 +82,26 @@ struct PlainArtModel: ArtModel {
   let isAvailable = true
 
   func product(named name: String) -> String? { nil }
+
+  func choice(
+    for name: String,
+    product: String?,
+    among candidates: [ClipArtCatalog.Drawing]
+  ) -> ClipArtCatalog.Drawing? { nil }
+}
+
+// A model that takes every name for soda on a shopping list, and for trash bags elsewhere.
+struct FittedArtModel: ArtModel {
+  let isAvailable = true
+  private var isShopping = false
+
+  func fitting(_ catalog: ClipArtCatalog) -> Self {
+    var fitted = self
+    fitted.isShopping = catalog.isShopping
+    return fitted
+  }
+
+  func product(named name: String) -> String? { isShopping ? "soda" : "trash bags" }
 
   func choice(
     for name: String,

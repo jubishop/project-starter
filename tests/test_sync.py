@@ -468,6 +468,180 @@ class SyncTests(unittest.TestCase):
         self.assertFalse(set(SERVICE) & set(manifest["managed"]))
         self.check_documents(repo)
 
+    def art_bundle(self, source, tag, rules=None, **changes):
+        """Write a bundle whose setting offers a choice of parts, each with a drawing and its part of a catalog, with
+        any changes to its files by path, and rules beside the path of the setting named, and tag it."""
+        folder = source / "bundles/art"
+        shutil.rmtree(folder, ignore_errors=True)
+        other = {"name": "Other"}
+        details = {"description": "Sample art", "production": ["art/*"], "settings": {
+            "parts": {"description": "The parts the app takes", "choices": {"food": "Food", "home": "Home supplies",
+                                                                           "places": "Places"}}}}
+        files = {"files/art/catalog.json": json.dumps({"revision": 3}), "files/art/draw": "#!/bin/sh\n"}
+        for part, items in (("food", ["apple", "bag"]), ("home", ["mop"]), ("places", ["beach"])):
+            files.update({f"choices/parts/{part}/art/{item}.svg": item + "\n" for item in items})
+            files[f"choices/parts/{part}/art/catalog.json"] = json.dumps({
+                "fallback": items[-1], "groups": [{"name": part}] + [other] * (part != "places"),
+                "items": [{"key": item} for item in items]})
+        if rules:
+            details["settings"]["project"] = "The project's path"
+            details["rules"] = rules
+            files["AGENTS.md"] = APP_RULES
+        files.update(changes)
+        for relative, text in files.items():
+            path = folder / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        (folder / "bundle.json").write_text(json.dumps(details))
+        self.commit(source, tag)
+        self.run_command("git", "tag", tag, cwd=source)
+
+    def test_an_adopter_gets_only_the_choices_its_setting_lists(self):
+        source, repo = self.source(), self.target()
+        self.art_bundle(source, "v2.1.0")
+
+        def drawings():
+            return sorted(path.stem for path in (repo / "art").glob("*.svg"))
+
+        def choose(parts):
+            manifest = self.manifest(repo)
+            manifest["bundles"]["art"] = {"parts": parts}
+            self.write_manifest(repo, manifest, "Choose parts")
+
+        # An adopter that has chosen none gets them all, and is asked to choose.
+        adopted = self.sync("--init", "--bundle", "art", str(repo), source=source).stdout
+        self.assertIn("note: the art bundle syncs every choice of its setting parts (The parts the app takes) until"
+                      " .project-starter.json lists some under bundles.art; list any of food (Food),"
+                      " home (Home supplies), places (Places), and sync again\n", adopted)
+        self.assertNotIn("needs settings", adopted)
+        self.assertEqual(drawings(), ["apple", "bag", "beach", "mop"])
+
+        # Choosing some removes the rest, and the parts of the catalog join in the order chosen: the first value of
+        # anything but a list wins, and an entry two parts list keeps its last place.
+        choose(["food", "home"])
+        self.assertIn("  2 files don't match v2.1.0; run bin/sync to update them", self.status(self.base, source)["adopter"])
+        chosen = self.sync(str(repo), source=source).stdout
+        self.assertIn("  updated: art/catalog.json\n  removed: art/beach.svg\n"
+                      "  production: art/beach.svg, art/catalog.json\n", chosen)
+        self.assertNotIn("every choice", chosen)
+        self.assertEqual(drawings(), ["apple", "bag", "mop"])
+        self.assertEqual((repo / "art/catalog.json").read_text(), """{
+  "revision": 3,
+  "fallback": "bag",
+  "groups": [
+    {"name": "food"},
+    {"name": "home"},
+    {"name": "Other"}
+  ],
+  "items": [
+    {"key": "apple"},
+    {"key": "bag"},
+    {"key": "mop"}
+  ]
+}
+""")
+        manifest = self.manifest(repo)
+        self.assertEqual(manifest["bundles"], {"art": {"parts": ["food", "home"]}})
+        self.assertEqual(manifest["production"],
+                         ["art/apple.svg", "art/bag.svg", "art/catalog.json", "art/draw", "art/mop.svg"])
+        self.check_documents(repo)
+        self.commit(repo, "Sync")
+        self.assertNotIn("match", self.status(self.base, source)["adopter"])
+        choose(["places"])
+        self.sync(str(repo), source=source)
+        self.assertEqual(drawings(), ["beach"])
+        self.assertEqual(json.loads((repo / "art/catalog.json").read_text()),
+                         {"revision": 3, "fallback": "beach", "groups": [{"name": "places"}], "items": [{"key": "beach"}]})
+        self.commit(repo, "Sync")
+
+        # A joined file's override names each part, and only a change to one of them counts as upstream's.
+        choose(["food", "home"])
+        self.sync(str(repo), source=source)
+        manifest = self.manifest(repo)
+        manifest["overrides"] = {"art/catalog.json": "Local names"}
+        self.write_manifest(repo, manifest, "Override the catalog")
+        self.assertNotIn("upstream changed", self.sync("--dry-run", str(repo), source=source).stdout)
+        self.art_bundle(source, "v2.1.1", **{"choices/parts/home/art/catalog.json": '{"items": [{"key": "mop"}]}'})
+        parts = " ".join("bundles/art/" + part + "/art/catalog.json"
+                         for part in ("files", "choices/parts/food", "choices/parts/home"))
+        self.assertIn("upstream changed since v2.1.0: git -C " + str(source) + " diff v2.1.0 v2.1.1 -- " + parts + "\n",
+                      self.sync("--dry-run", str(repo), source=source).stdout)
+
+        # A setting that names no choice, or none this release has, would drop files the app needs.
+        before = snapshot(repo)
+        for parts in ([], "food", ["food", "food"], ["food", "drink"], [1]):
+            with self.subTest(parts=parts):
+                choose(parts)
+                refused = self.sync(str(repo), source=source, check=False)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertEqual(refused.stderr, ".project-starter.json: bundles.art.parts must list one or more of food,"
+                                                 " home, places, each once\n")
+                self.assertIn("files not compared: .project-starter.json: bundles.art.parts must list",
+                              self.status(self.base, source)["adopter"])
+        choose(["food", "home"])
+        self.assertEqual({path for path, data in snapshot(repo).items() if before.get(path) != data}, set())
+
+        # Removing the bundle removes the chosen files.
+        manifest = self.manifest(repo)
+        manifest["overrides"] = {}
+        self.write_manifest(repo, manifest, "Drop the override")
+        self.sync("--remove-bundle", "art", str(repo), source=source)
+        self.assertFalse((repo / "art").exists())
+
+    def test_sync_refuses_a_bundle_whose_choices_could_not_sync(self):
+        source = self.source()
+        for number, (message, changes) in enumerate((
+                ("bundles/art/choices/parts/toys/art/doll.svg: bundle.json lists no such choice",
+                 {"choices/parts/toys/art/doll.svg": "doll\n"}),
+                ("bundles/art/choices/sizes/food/art/pear.svg: bundle.json lists no such choice",
+                 {"choices/sizes/food/art/pear.svg": "pear\n"}),
+                ("bundles/art/choices/parts/food/art/apple.svg and bundles/art/choices/parts/home/art/apple.svg can't"
+                 " join: only the parts of a .json file join", {"choices/parts/home/art/apple.svg": "apple\n"}),
+                ("can't join: items is a list in only some of them", {"files/art/catalog.json": '{"items": {}}'}),
+                ("can't join: each must be a JSON object", {"files/art/catalog.json": "[]"}),
+                ("can't join: ", {"files/art/catalog.json": "{"}),
+                ("bundles/art/choices/parts/food/bin/doctor: the foundation already syncs bin/doctor",
+                 {"choices/parts/food/bin/doctor": "# doctor\n"}))):
+            with self.subTest(message):
+                self.art_bundle(source, "v2.1." + str(number), **changes)
+                refused = self.sync("--list-bundles", source=source, check=False)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn(message, refused.stderr)
+
+    def test_one_bundle_can_offer_choices_and_share_rules(self):
+        source, repo = self.source(), self.target()
+        # The path that says where rules go can't come from a setting that lists choices.
+        self.art_bundle(source, "v2.1.0", rules="parts")
+        refused = self.sync("--list-bundles", source=source, check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("bundles/art/bundle.json: rules must name one of its settings that has no choices", refused.stderr)
+
+        # Until the adopter records either setting, every choice syncs and the rules wait.
+        self.art_bundle(source, "v2.1.1", rules="project")
+        adopted = self.sync("--init", "--bundle", "art", str(repo), source=source).stdout
+        self.assertIn("note: the art bundle syncs every choice of its setting parts", adopted)
+        self.assertIn("note: the art bundle needs settings that .project-starter.json lacks under bundles.art:"
+                      " project (The project's path)\n", adopted)
+        self.assertIn("note: the art bundle's rules go in the AGENTS.md beside its setting project", adopted)
+        self.assertFalse((repo / "ios").exists())
+        manifest = self.manifest(repo)
+        manifest["bundles"]["art"] = {"parts": ["home"], "project": "ios/App.xcodeproj"}
+        self.write_manifest(repo, manifest, "Choose a part and name the project")
+
+        # Then one sync takes away the files not chosen and adds the rules, and removing the bundle removes both.
+        self.assertNotIn("note:", self.sync(str(repo), source=source).stdout)
+        self.assertEqual(sorted(path.name for path in (repo / "art").iterdir()), ["catalog.json", "draw", "mop.svg"])
+        self.assertEqual((repo / "ios/AGENTS.md").read_text(), APP_RULES)
+        manifest = self.manifest(repo)
+        self.assertIn("ios/AGENTS.md", manifest["blocks"])
+        self.assertNotIn("ios/AGENTS.md", manifest["managed"])
+        self.commit(repo, "Sync")
+        self.check_documents(repo)
+        self.assertNotIn("match", self.status(self.base, source)["adopter"])
+        self.sync("--remove-bundle", "art", str(repo), source=source)
+        self.assertFalse((repo / "art").exists())
+        self.assertEqual((repo / "ios/AGENTS.md").read_text(), "# App rules\n\n## This app\n")
+
     def test_bundles_gitignore_lines_join_the_managed_block_until_each_bundle_is_removed(self):
         source = self.source()
         self.add_bundle(source, "service", SERVICE, {**SERVICE_DETAILS, "gitignore": ["/ops/*.local"]})
@@ -655,6 +829,11 @@ class SyncTests(unittest.TestCase):
             ("settings must map each setting to its description",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": {"unsetWhile": {"name": ""}}}}),
             ("syncs no files, rules, or .gitignore lines", {}, {"description": "Broken", "gitignore": []}),
+            ("parts's choices must map lowercase words joined by hyphens to their descriptions",
+             {"bin/broken": "# broken\n"},
+             {"description": "Broken", "settings": {"parts": {"description": "Its parts", "choices": {"Red": "Red"}}}}),
+            ("parts's choice red has no files", {"bin/broken": "# broken\n"},
+             {"description": "Broken", "settings": {"parts": {"description": "Its parts", "choices": {"red": "Red"}}}}),
         ]
         cases += [("gitignore must list one-line patterns, with no comments or Project Starter markers",
                    {}, {"description": "Broken", "gitignore": lines})
@@ -671,7 +850,8 @@ class SyncTests(unittest.TestCase):
         # Rules need a setting that says where they go, and a block whose text reads the same at any depth.
         ruled = {"description": "Broken", "settings": {"project": "The project's path"}, "rules": "project"}
         linked = APP_RULES.replace("the command line", "[a script](bin/build)")
-        cases += [("rules must name one of its settings, and need bundles/broken/AGENTS.md", {}, details, rules)
+        cases += [("rules must name one of its settings that has no choices, and need bundles/broken/AGENTS.md", {}, details,
+                   rules)
                   for details, rules in ((ruled, None), ({**ruled, "rules": "path"}, APP_RULES),
                                          ({"description": "Broken", "gitignore": [".build/"]}, APP_RULES))]
         cases += [("bundles/broken/AGENTS.md: needs a title, then a managed block with no relative links", {}, ruled, rules)
