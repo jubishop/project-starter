@@ -78,6 +78,16 @@ ShellCheck, and actionlint checks that every batch of changes needs.
 since merge preparation records a suite's test count from its last unittest
 summary, which had been one suite's alone.
 
+Merge preparation stops a suite that seems hung, 45 minutes after it starts or
+last gave a sign of progress, and in any case after three times that. The sign
+is a change to the file that `RUN_SUITES_PROGRESS` names, which `bin/check`
+touches as each of its suites' tests ends. So a check whose suites are only
+slow, as on a busy Mac, goes on, while one with a hung test stops. Without that
+variable, as in CI or by hand, nothing is touched. On 2026-12-28, before the
+sign, a busy Mac's check was stopped with its tests still passing
+([jubishop/zshrc#1183](https://github.com/jubishop/zshrc/issues/1183)).
+The Swift package tests, which run after the suites, give no sign.
+
 Since 2.0.0, the behavior suite runs only here, against copies of the starter
 itself, so adopter documents never become test fixtures. It covers:
 

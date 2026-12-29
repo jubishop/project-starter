@@ -35,6 +35,33 @@ KNOWLEDGE_TOOLS = ("bin/smoke-qmd", "starter/.config/knowledge.json", "starter/b
 SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
 # The python3 that Homebrew installs on Apple silicon, the one GitHub's macOS runner finds first.
 HOMEBREW_PYTHON = "/opt/homebrew/bin/python3"
+# Runs a suite as python -m unittest does. A suite runner that stops a check once it seems hung, as merge preparation's
+# does, names a file in RUN_SUITES_PROGRESS, whose changes tell it that a slow check still gets somewhere. So this
+# touches that file as each test ends, and keeps its name from the tests, since a check that one runs isn't this one's
+# progress.
+UNITTEST = """
+from contextlib import suppress
+import os
+from pathlib import Path
+import unittest
+
+progress = os.environ.pop("RUN_SUITES_PROGRESS", None)
+
+
+class Result(unittest.TextTestResult):
+    def stopTest(self, test):
+        super().stopTest(test)
+        if progress:
+            with suppress(OSError):
+                Path(progress).touch()
+
+
+class Runner(unittest.TextTestRunner):
+    resultclass = Result
+
+
+unittest.main(module=None, testRunner=Runner)
+"""
 # The summary line unittest prints once a suite's tests finish.
 TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
 # How long the suites get to end by themselves after Ctrl-C.
@@ -125,7 +152,7 @@ def run_suites():
 
     def run_suite(tests):
         processes[tests] = process = subprocess.Popen(
-            [python, "-B", "-m", "unittest", "discover", "-s", tests, "-v"], cwd=root, env=env, stdout=outputs[tests],
+            [python, "-B", "-c", UNITTEST, "discover", "-s", tests, "-v"], cwd=root, env=env, stdout=outputs[tests],
             stderr=subprocess.STDOUT)
         # A stop may have come while the suite started.
         if stopped.is_set():

@@ -39,6 +39,28 @@ class PythonTests(unittest.TestCase):
                                  stdout=subprocess.PIPE, check=True)
         self.fail("suite: " + os.environ["PYTHON_NAME"] + ", commands: " + command.stdout)
 '''
+# A suite whose tests check that the file a suite runner names changes as each test ends, and not while one runs. They
+# don't get its name, so a check that a test runs gives no sign for the check that runs the test.
+PROGRESS_SUITE = '''import os, time, unittest
+from pathlib import Path
+
+PROGRESS = Path(os.environ["PROGRESS_FILE"])
+
+class ProgressTests(unittest.TestCase):
+    def test_1_starts_with_no_sign(self):
+        self.assertFalse(PROGRESS.exists())
+        self.assertIsNone(os.environ.get("RUN_SUITES_PROGRESS"))
+        self.skipTest("A skipped test ends too.")
+
+    def test_2_gets_the_first_tests_sign_and_gives_none_while_it_runs(self):
+        os.utime(PROGRESS, (0, 0))
+        time.sleep(1)
+        self.assertEqual(PROGRESS.stat().st_mtime, 0)
+        PROGRESS.unlink()
+
+    def test_3_gets_the_second_tests_sign(self):
+        PROGRESS.unlink()
+'''
 
 
 class CheckCommandLineTests(unittest.TestCase):
@@ -184,6 +206,17 @@ class CheckSuiteTests(unittest.TestCase):
         totals = re.findall(r"(?m)^Ran \d+ tests? in .*$", result.stdout)
         self.assertRegex(totals[-1], r"^Ran 3 tests in \d+\.\d{3}s across 3 suites\.$", result.stdout)
         self.assertEqual(result.stderr, "Tests failed in bundles/one/tests.\n")
+
+    def test_a_suite_runner_gets_a_sign_as_each_test_ends_and_none_while_one_runs(self):
+        shutil.rmtree(self.repo / "bundles")
+        (self.repo / "tests/test_suite.py").write_text(PROGRESS_SUITE)
+        progress = self.repo.parent / "suite.progress"
+        self.env.update(RUN_SUITES_PROGRESS=str(progress), PROGRESS_FILE=str(progress))
+        result = subprocess.run([str(self.repo / "bin/check")], cwd=self.repo, env=self.env, text=True,
+                                capture_output=True, timeout=3 * HANG_GUARD)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("\nOK (skipped=1)\n", result.stdout)
+        self.assertTrue(progress.exists())
 
     def test_on_a_mac_outside_github_the_suites_run_with_homebrews_python_when_it_is_installed(self):
         suites = ("tests", "bundles/one/tests", "bundles/two/tests")
