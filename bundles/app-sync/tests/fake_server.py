@@ -45,7 +45,8 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in headers.items():
             self.send_header(name, value)
         if status not in (204, 304):
-            self.send_header("Content-Length", str(len(body)))
+            cut = 5 if FAULT == "breaks off" and self.path != "/health" else 0
+            self.send_header("Content-Length", str(len(body) + cut))
         self.end_headers()
         if status not in (204, 304):
             self.wfile.write(body)

@@ -35,17 +35,23 @@ else:
     print(os.environ.get("FAKE_SWIFT_SAYS", "Build complete!"))
     sys.exit(int(os.environ.get("FAKE_SWIFT_STATUS", 0)))
 """
-# Python loads this as it starts, so that build-server gets the replies of network.json, by URL, and nothing else.
-NETWORK = """import io, json, pathlib, urllib.error, urllib.request
+# Python loads this as it starts, so that build-server gets the replies of network.json, by URL, and nothing else. The
+# connection of a null reply closes before its end.
+NETWORK = """import http.client, io, json, pathlib, urllib.error, urllib.request
+
+class CutShort(io.BytesIO):
+    def read(self, *_):
+        raise http.client.IncompleteRead(b"", 5)
 
 def urlopen(url, timeout=None):
     replies = json.loads(pathlib.Path(__file__).with_name("network.json").read_text())
     if url not in replies:
         raise urllib.error.URLError("the test has no reply for " + url)
-    return io.BytesIO(replies[url].encode())
+    return CutShort() if replies[url] is None else io.BytesIO(replies[url].encode())
 
 urllib.request.urlopen = urlopen
 """
+RELEASES = "https://www.swift.org/api/v1/install/releases.json"
 SDK = "swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz"
 SETTINGS = {
     "name": "Chores", "serverPackage": "backend", "serverProduct": "chores-server",
@@ -69,6 +75,7 @@ FAULTS = {
     "rejects records": "The push was rejected: ",
     "loses photos": " answered 404, not 200",
     "cuts photos": "The downloaded photo differs from the upload.",
+    "breaks off": "IncompleteRead(0 bytes read, 5 more expected)\nThe server's log:\n",
     "repeats itself": " answered 200, not 304",
     "never waits": "A pull held for a second answered 304 after ",
     "stops badly": "The server exited with status 3.",
@@ -138,7 +145,7 @@ class ServerCommandTests(unittest.TestCase):
         release = {"tag": "swift-6.4.4-RELEASE", "platforms": [
             {"platform": "static-sdk", "version": "0.1.0", "checksum": hashlib.sha256(b"the SDK").hexdigest()}]}
         return self.build(FAKE_SWIFT_SDKS="swift-6.4.3-RELEASE_static-linux-0.1.0", network={
-            "https://www.swift.org/api/v1/install/releases.json": json.dumps([release]),
+            RELEASES: json.dumps([release]),
             f"https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/{SDK}": archive})
 
     def test_it_builds_the_settings_product_and_names_its_revision(self):
@@ -191,6 +198,10 @@ class ServerCommandTests(unittest.TestCase):
         self.assertEqual(refused.returncode, 1)
         self.assertIn(f"not the {hashlib.sha256(b'the SDK').hexdigest()} that swift.org lists", refused.stderr)
         self.assertFalse((self.work / "installed.json").exists())
+
+    def test_a_list_of_sdks_that_breaks_off_fails_the_build_with_one_line(self):
+        broken = self.build(FAKE_SWIFT_SDKS="", network={RELEASES: None})
+        self.assertEqual((broken.returncode, broken.stderr), (1, "IncompleteRead(0 bytes read, 5 more expected)\n"))
 
     def test_it_refuses_xcodes_toolchain(self):
         refused = self.build(FAKE_SWIFT_VERSION=XCODE)
