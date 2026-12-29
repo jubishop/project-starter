@@ -143,6 +143,15 @@ def listed(pids, groups, collect=collect_processes):
     (base / f"listing-{number}").touch()
     paused = found[3] is not None and int((base / "command-0").read_text()) not in found[3]
 """
+# Follows the fixture's hook in each Python as it starts, and has time stand still for the check until its step has
+# recorded itself. So a limit reaches neither the steps before that one nor the step while it starts, however long a
+# loaded Mac takes for them.
+HELD_TIME = """
+import time
+if os.path.basename(sys.argv[0]) == "check-ios":
+    recorded, clock, begun = os.path.join(os.environ["FAKE_STEP"], "command-0"), time.monotonic, time.monotonic()
+    time.monotonic = lambda: clock() if os.path.exists(recorded) else begun
+"""
 # A ps that never answers, as on a Mac so loaded that its kernel keeps ps waiting.
 DEAF_PS = "import time\ntime.sleep(HANG_GUARD)\n"
 # An xcodebuild that runs its tests until it is stopped. At SIGINT, unless that is ignored, it waits FAKE_BUNDLE_WAIT
@@ -300,15 +309,17 @@ class StepStops(Stops):
                 "    return found\n\n\ncollect_processes = listed\n")
         supervisor.write_text(text.replace(main, hook + main))
         self.addCleanup(self.end_commands)
-        # The limit leaves the step before this one, the format check, time to finish on a loaded Mac.
-        limit = {"IOS_APP_CHECK_QUIET_MINUTES": "0.1"} if silent else {}
+        limit = {"IOS_APP_CHECK_QUIET_MINUTES": "0.02"} if silent else {}
+        if silent:
+            with (self.base / "hooks/sitecustomize.py").open("a") as hooks:
+                hooks.write(HELD_TIME)
         process, output = self.start(FAKE_STEP=str(self.base), **limit)
         self.wait_for(self.base / "command-0", "its step", process)
         if not silent:
             process.terminate()
         self.assertEqual(process.wait(timeout=HANG_GUARD), 1 if silent else 130, output.read_text())
         if silent:
-            self.assertIn("Package tests in ios/AppKit: stopped after 0.1 minutes without output", output.read_text())
+            self.assertIn("Package tests in ios/AppKit: stopped after 0.02 minutes without output", output.read_text())
 
     def running(self):
         """Return each command the step recorded that still runs, with its process ID."""
@@ -392,6 +403,8 @@ for parent in range(1, 67, 11):
         os.execv(xcodebuild, ["xcodebuild", base / "parent.py", str(parent)])
     record(parent, os.getpid())
     os.execvp("sleep", ["sleep", str(HANG_GUARD)])
+# The limit can stop this one as soon as it has recorded itself.
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
 record(0, os.getpid())
 os.execvp("sleep", ["sleep", str(HANG_GUARD)])
 """, silent=True)
