@@ -399,6 +399,13 @@ names them and runs only what failed so once more, on the build it has
   contrast check never finishes at some layouts, whatever the load, and a rerun
   could hide that, so the test runs again, as a stopped one does, only when the
   audit [can't have hung](#slow-audits-and-hangs).
+- **A late word of a launch** fails a UI test with "Application '…' does not have
+  a process ID", when the Simulator takes over XCTest's 60 seconds to say that an
+  app Xcode launched is running, as one that had just booted on a starved Mac did
+  ([issue #301](https://github.com/jubishop/project-starter/issues/301)). An app
+  that never ran may leave the same text, so the test runs again, as a stopped
+  one does, only when the UI test runner's session log
+  [shows that it ran](#late-word-of-a-launch).
 - **An unready VoiceOver** fails a UI test with "Failed to send … command" and
   the code 3 of `AXVoiceOverAutomationErrorDomain`, as one did on a Simulator
   that was [still setting itself up](#simulators-that-have-just-booted). The
@@ -536,6 +543,27 @@ didn't make it hang on 27.3.
 
 An app whose main thread hangs for good in a named check looks slow too, so its
 test runs once more.
+
+#### Late word of a launch
+
+`bin/check-swift-results` runs such a test again only when the session log has,
+for the app the failure names:
+
+1. **Xcode's launch, with a process ID,** in that test: "Launched app with
+   identifier: … (pid = 97401)". A later launch of the app replaces it.
+2. **XCTest giving up** on its wait for `isProcessIDValid`.
+3. **The Simulator's word that this same process runs,** after that and before
+   Xcode launches the app again: "(pid:97401) application state Not Running (1) ->
+   Running Foreground (4)". The test may have ended by then.
+
+A test that fails so twice needs all three for each. Otherwise the check fails,
+and says that no log shows it.
+
+On 2026-12-28, Honeydo's failed run in the issue settled these rules. Its clone
+had booted 32 seconds before the test, and the Mac's 15-minute load average was
+175 some minutes later. Xcode launched the app within 30 milliseconds, and the
+Simulator said so 87 seconds later, while the screen recording showed the app's
+first screen from the third second on.
 
 ### Evidence
 

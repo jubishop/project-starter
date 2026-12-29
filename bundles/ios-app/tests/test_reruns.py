@@ -47,6 +47,8 @@ UNREADY = {**STOPPED, "failureText": 'failed: caught error: "Error Domain=AXVoic
                                      'send moveForward command}"'}
 # How a UI test fails when VoiceOver took none of its double taps, beginning as the adopter page asks.
 LOST_TAPS = {**STOPPED, "failureText": "failed - VoiceOver failed to double tap: nothing changed in 6 minutes."}
+# How a UI test fails when the Simulator hasn't said within 60 seconds that the app it launched runs.
+UNREPORTED = {**STOPPED, "failureText": "Application 'com.example.App' does not have a process ID"}
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
 SESSION_LOG = "Session-AppUITests-2026-12-27_160535-HZ7txM.log"
 SERIAL = ["-parallel-testing-enabled", "NO"]
@@ -94,20 +96,27 @@ def audit_failure(check, first=None, reason="Audit failed to complete in time"):
 
 
 def session_log(*events, test="testList"):
-    """Return a UI test runner's session log, cut down from Honeydo's of December 27, 2026, of a test that failed after
-    these events of its audits, and of the next test's start, or of what an event after "ended" says came later."""
+    """Return a UI test runner's session log, cut down from Honeydo's of December 27 and 28, 2026, of a test that failed
+    after these events of its audits and launches, and of the next test's start, or of what an event after "ended" says
+    came later. An event that isn't among those below is the rest of a line."""
     audit = "running accessibility audit with config: <XCAXAuditConfiguration: 0x1060e6b20>"
     response = "Got accessibility audit response <XCAXAuditResultCollection: 0x10630f300>, error: "
     said = {"asked": f"Creating future for '{audit}' with timeout 65.00",
             "gave up": f"<XCTWaiter: 0x1072172a0> reporting timed out failure with {audit}",
             "answered": response + "(null)",
             "answered with an error": response + "Error Domain=com.apple.xcode.xctest.accessibilityAudit Code=-56 "
-                                                 '"Audit failed to complete in time"'}
+                                                 '"Audit failed to complete in time"',
+            "launching": "D5339896-608A: Launching app with identifier: com.example.App and options: {",
+            "launched": "D5339896-608A: Launched app with identifier: com.example.App (pid = 97401)",
+            "unreported": "<XCTWaiter: 0x105c3ebe0> reporting timed out failure with Expect value of "
+                          "'isProcessIDValid' of com.example.App (pid:0) to be '1'",
+            "reported": "com.example.App (pid:97401) application state Not Running (1) -> Running Foreground (4)"}
     case = f"Test Case '-[AppUITests.ListTests {test}]'"
     lines = [f"{case} started."]
     for event in events:
         lines += ([f"{case} failed (141.799 seconds).", "Test Case '-[AppUITests.ListTests testNext]' started."]
-                  if event == "ended" else [f"16:15:37.743 AppUITests-Runner[25774:104606443] {said[event]}"])
+                  if event == "ended" else
+                  [f"16:15:37.743 AppUITests-Runner[25774:104606443] {said.get(event, event)}"])
     if "ended" not in events:
         lines.append(f"{case} failed (141.799 seconds).")
     return "\n".join(lines) + "\n"
@@ -399,6 +408,64 @@ class RerunTests(Reruns):
             self.assertIn(contrast, self.check_with(1, Tests=hung).stderr)
             self.assertEqual(len(self.ran_tests()), 1)
         self.assertEqual(self.records(), [])
+
+    def test_reruns_a_ui_test_whose_app_ran_before_the_simulator_said_so(self):
+        text, late = UNREPORTED["failureText"], ("launching", "launched", "unreported", "reported")
+        first = {"failures": [UNREPORTED], "logs": {SESSION_LOG: session_log(*late)}}
+        result = self.check_with(0, Tests=first)
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
+        self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {text}\n==>", result.stdout)
+        self.assertIn(f"after a rerun of what failed only from outside the tests: {STOPPED_NAME}. Evidence:",
+                      result.stdout)
+        again = {"nodeType": "Test Case", "nodeIdentifier": "ListTests/testList()", "result": "Failed",
+                 "nodeIdentifierURL": STOPPED["testIdentifierURL"],
+                 "children": [{"nodeType": "Failure Message", "name": text}]}
+        ended = "launching", "launched", "unreported", "ended", "reported", "launching", "launched"
+        for case, run in {"said so once the test had ended": {"logs": {SESSION_LOG: session_log(*ended)}},
+                          "beside a stopped test": {"failures": [UNREPORTED, KILLED]},
+                          "two launches": {"nodes": [again], "logs": {SESSION_LOG: session_log(*late, *late)}}}.items():
+            with self.subTest(case):
+                self.check_with(0, Tests={**first, **run})
+                self.assertEqual(len(self.ran_tests()), 2)
+        with self.subTest("late again"):
+            result = self.check_with(1, Tests=first, Rerun=first)
+            self.assertIn(f"Rerun on iPhone failed from outside the tests too: {STOPPED_NAME}: {text}", result.stderr)
+            self.assertEqual(len(self.ran_tests()), 2)
+        with self.subTest("beside an assertion"):
+            self.assertIn("2 failed test(s)",
+                          self.check_with(1, Tests={**first, "failures": [UNREPORTED, ASSERTION]}).stderr)
+            self.assertEqual(len(self.ran_tests()), 1)
+        cases = {
+            "no launch": session_log("launching", "unreported", "reported"),
+            "an earlier launch": session_log("launching", "launched", "launching", "unreported", "reported"),
+            "no word of the app": session_log("launching", "launched", "unreported"),
+            "word of another process": session_log(
+                "launching", "launched", "unreported",
+                "com.example.App (pid:97402) application state Not Running (1) -> Running Foreground (4)"),
+            "word of another app": session_log(
+                "launching", "launched", "unreported",
+                "com.example.Other (pid:97401) application state Not Running (1) -> Running Foreground (4)"),
+            "word that the app had ended": session_log(
+                "launching", "launched", "unreported",
+                "com.example.App (pid:97401) application state Unknown (0) -> Not Running (1)"),
+            "word in time": session_log("launching", "launched", "reported"),
+            "only the next test's launch": session_log("launching", "launched", "unreported", "ended", "launching",
+                                                       "launched", "reported"),
+            "another test's launch": session_log(*late, test="testAdd"),
+            "no log": None}
+        for case, log in cases.items():
+            with self.subTest(case):
+                result = self.check_with(1, Tests={"failures": [UNREPORTED], "logs": {SESSION_LOG: log} if log else {}})
+                self.assertIn(f"{STOPPED_NAME} failed: {text}. No log shows that its app ran before the Simulator said "
+                              "so.\n", result.stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
+        for case, run in {"one of two launches": {"nodes": [again], "logs": first["logs"]},
+                          "a failure that only the summary gives": {
+                              "failures": [UNREPORTED, UNLAUNCHED], "silent": [STOPPED["testIdentifierURL"]]}}.items():
+            with self.subTest(case):
+                result = self.check_with(1, Tests={"failures": [UNREPORTED], **run})
+                self.assertIn("No log shows that its app ran before the Simulator said so.\n", result.stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
 
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
         # The clone that was shut down first failed to launch the app again, and then ran its other tests.

@@ -137,9 +137,10 @@ Make a Simulator for anything else with
 When tests fail only because something stopped their runner, as quitting
 Xcode's Simulator app does, or because a Simulator didn't launch it, the check
 runs those once more, says so, and passes if they pass. It does the same for a
-UI test that only a starved Mac made late, in a query or an
+UI test that only a starved Mac made late, in its app's launch, a query, or an
 [accessibility audit](#accessibility-audits), and for one that
-[VoiceOver](#voiceover-tests) didn't answer. Any other failure fails the check.
+[VoiceOver](#voiceover-tests) didn't answer or failed to double tap in. Any other
+failure fails the check.
 
 Each step's output goes only to the log that the check names as the step starts.
 Every 10 minutes in which that log grew, the check prints that the step is still
