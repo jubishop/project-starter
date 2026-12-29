@@ -85,7 +85,7 @@ struct PushTests {
       )
       #expect(response.status == .ok)
       let rejections = try response.decode(PushResponse.self).rejections
-      #expect(
+      try #require(
         rejections.map(\.reason) == [
           .immutableChanged, .unknownField, .unknownType, .idNotDerived, .photoMissing,
         ]

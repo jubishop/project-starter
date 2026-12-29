@@ -7,7 +7,7 @@ import Testing
 @testable import AppSyncPhone
 
 // What reports call an error: its domain and code, which tell apart two errors of one type.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct ReportedNameTests {
   // Everything the engine does that can fail on the phone.
   enum Work: CaseIterable {

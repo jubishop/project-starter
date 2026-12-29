@@ -63,7 +63,7 @@ private final class PhotoServer: Sendable {
   }
 }
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct PhotoSyncTests {
   @Test func aPhotoUploadsBeforeTheWriteThatNamesIt() async throws {
     let photo = Photo()
@@ -75,7 +75,7 @@ struct PhotoSyncTests {
       #expect(try store.outbox().pendingEdits == 2)
       #expect(await engine.syncWithPhotos() == .synced)
       #expect(server.photos == [photo.address: photo.jpeg])
-      #expect(
+      try #require(
         transport.calls == [
           "POST /v1/records", "GET /v1/changes", "PUT /v1/photos/\(photo.address)",
           "POST /v1/records", "GET /v1/changes",

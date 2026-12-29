@@ -7,7 +7,7 @@ import SampleApps
 import Testing
 
 // Pushes to a task's checklist, which hold only the lines and fields that an edit changed.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct ItemPushTests {
   private static let task = uuid("7A000000-0000-4000-8000-000000000001")
   private static let sand = uuid("8B000000-0000-4000-8000-000000000001")

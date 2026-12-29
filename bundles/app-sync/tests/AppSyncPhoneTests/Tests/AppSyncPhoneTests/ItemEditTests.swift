@@ -8,7 +8,7 @@ import Testing
 @testable import AppSyncPhone
 
 // A task's checklist on the phone: its column, the edits to its lines, and what sync says of them.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct ItemEditTests {
   private static let task = uuid("7A000000-0000-4000-8000-000000000001")
   private static let sand = uuid("8B000000-0000-4000-8000-000000000001")

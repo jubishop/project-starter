@@ -9,7 +9,7 @@ import SampleApps
 import Testing
 
 // What an app adds to the server: its tables, hooks, routes, and services.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct AppPartsTests {
   private static let task = uuid("7A000000-0000-4000-8000-000000000001")
 

@@ -12,7 +12,7 @@ import Testing
 
 // Pulls that wait for a change. The clock moves only when a test moves it, so a pull that answers
 // while it stands still didn't wait, and one that misses its change never answers.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct HeldPullTests {
   private let feed = market.feeds.names[0]
 

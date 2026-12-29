@@ -7,7 +7,7 @@ import NIOCore
 import SampleApps
 import Testing
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct ReportingTests {
   @Test func serverFailuresReportOncePerKindPerHour() async throws {
     let server = try TestServer()

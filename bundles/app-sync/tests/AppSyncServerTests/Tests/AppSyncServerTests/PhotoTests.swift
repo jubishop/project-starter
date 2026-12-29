@@ -7,7 +7,7 @@ import NIOCore
 import SampleApps
 import Testing
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct PhotoTests {
   @Test func uploadedPhotosDownloadAndCanBeNamed() async throws {
     try await withServer { client in

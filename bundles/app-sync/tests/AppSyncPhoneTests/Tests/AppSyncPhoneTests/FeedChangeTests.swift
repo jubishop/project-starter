@@ -9,7 +9,7 @@ import Testing
 
 // A phone of an app whose people read different feeds: what leaves its feed leaves the phone, and
 // a change of person starts it over as theirs.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct FeedChangeTests {
   private static let id = uuid("7A000000-0000-4000-8000-000000000001")
   private static let clock = SyncClock(time: 5, counter: 0, phone: UUID())

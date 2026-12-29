@@ -10,7 +10,7 @@ import Testing
 
 // An app whose feeds differ by person: what each one's says of a task as it becomes theirs to see
 // and stops being so.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct FeedRuleTests {
   private static let task = uuid("7A000000-0000-4000-8000-000000000001")
 

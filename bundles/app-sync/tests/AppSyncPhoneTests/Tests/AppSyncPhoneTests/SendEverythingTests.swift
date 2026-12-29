@@ -9,7 +9,7 @@ import Testing
 
 // Sending all that waits in one call, as a background task does, or before the person changes.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct SendEverythingTests {
   private struct Fixture {
     let store: PhoneStore

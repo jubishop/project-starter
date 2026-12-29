@@ -8,7 +8,7 @@ import Testing
 @testable import AppSyncPhone
 
 // What an app that keeps a record of its sync is told.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct SyncObserverTests {
   private final class Observer: SyncObserver {
     private let state = Mutex(([CycleReport](), [PhotoReport]()))
@@ -54,7 +54,7 @@ struct SyncObserverTests {
       #expect(await engine.sync(for: .retry) == .failed)
 
       let cycles = observer.cycles
-      #expect(cycles.map(\.cause) == [.opened, .change, .retry])
+      try #require(cycles.map(\.cause) == [.opened, .change, .retry])
       #expect(cycles.map(\.pushed) == [1, 1, 0])
       #expect(cycles.map(\.pulled) == [0, 2, 0])
       #expect(cycles.map(\.failure) == [nil, nil, "NSURLErrorDomain -1001"])

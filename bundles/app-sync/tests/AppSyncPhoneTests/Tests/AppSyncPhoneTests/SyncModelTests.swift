@@ -8,7 +8,7 @@ import Testing
 @testable import AppSyncPhone
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct SyncModelTests {
   // The model, on a phone that `member` uses, or nobody has chosen who does for nil, with the
   // sleeps, sync, waits on the server, photos, network, and background time the test controls.

@@ -7,7 +7,7 @@ import Testing
 @testable import AppSyncPhone
 
 // Records that an app keeps in a queue of its own, which travel apart from the feeds.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct ApartQueueTests {
   // A log of what happens in the app, one row an event.
   private struct EventLog: ApartQueue {

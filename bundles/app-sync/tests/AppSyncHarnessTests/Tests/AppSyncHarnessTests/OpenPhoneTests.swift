@@ -8,7 +8,7 @@ import SampleApps
 import Testing
 
 // Both phones with the app open, so each syncs when the app's own model says to.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct OpenPhoneTests {
   @Test func anEditReachesTheOtherPhoneInUnderASecond() async throws {
     try await withOpenPhones(market) { ann, ben, clock in

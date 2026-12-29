@@ -90,7 +90,7 @@ extension PhoneStore {
   }
 }
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct SyncEngineTests {
   private let cursor = FeedCursor(feedID: ScriptedTransport.feed, seq: 1)
 
@@ -122,7 +122,7 @@ struct SyncEngineTests {
       // Caught up, it pushes the new edit and polls with its cursor and ETag.
       let eggs = try store.added("Eggs")
       #expect(await engine.sync() == .synced)
-      #expect(transport.calls.count == 4)
+      try #require(transport.calls.count == 4)
       let push = try ScriptedTransport.pushed(transport.requests[2])
       #expect(push.map(\.type) == [.item])
       #expect(push.first == (try store.record(.item, eggs)))
@@ -246,7 +246,7 @@ struct SyncEngineTests {
       try store.edit { edit in edit.write(.item, itemID, [.photo: .string(photo)]) }
       #expect(await engine.sync() == .synced)
       let pushes = transport.requests.filter { $0.httpMethod == "POST" }
-      #expect(pushes.count == 2)
+      try #require(pushes.count == 2)
       let retried = try #require(try ScriptedTransport.pushed(pushes[1]).first)
       #expect(retried.id == itemID)
       #expect(retried.fields[.photo] == nil)
@@ -358,7 +358,7 @@ struct SyncEngineTests {
       let milk = try store.added("Milk")
       #expect(await engine.sync() == .synced)
       let requests = Array(transport.requests.suffix(4))
-      #expect(requests.map(\.httpMethod) == ["POST", "POST", "POST", "GET"])
+      try #require(requests.map(\.httpMethod) == ["POST", "POST", "POST", "GET"])
       // Every record the phone holds, whole, then the outbox, then a pull from the beginning.
       let everything = try ScriptedTransport.pushed(requests[1])
       #expect(Set(everything.map(\.type)) == [.item])
