@@ -115,6 +115,12 @@ class FlakyTests(Flaky):
         self.assertIn("already passed", reused)
         self.assertIn(f"  {ADD} on iPhone: XCTAssertTrue failed", reused)
 
+    def test_a_pass_stands_when_a_failure_cannot_be_printed(self):
+        self.check_with(1, Tests={"failures": [{**ASSERTION, "failureText": "Failed to tap \u201cAdd\u201d"}]})
+        passed = self.check(check=0, PYTHONIOENCODING="ascii").stdout
+        self.assertIn("could not be reported: 'ascii' codec can't encode", passed)
+        self.assertEqual(len(self.records()), 1)
+
     def test_reports_package_tests_by_the_names_in_their_log(self):
         for output in (XCTEST_FAILED, SWIFT_TESTING_FAILED, CRASHED):
             self.check(check=1, FAKE_STATUS_SWIFT="1", FAKE_OUTPUT_SWIFT=output)

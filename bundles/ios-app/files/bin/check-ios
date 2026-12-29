@@ -553,21 +553,20 @@ def report_flaky(found, key, tools, chosen):
     try:
         failed = app.take_failures(key, tools, lambda test: "destination" not in test
                                    or ui_tests.ran(found, chosen, test["test"]))
+        if failed:
+            print("These tests are flaky: each failed a check of these same covered files with this toolchain, and "
+                  "passed another. Fix each one's cause, or file an issue for it with its failure.")
+        for check in failed:
+            where = f"{check['checkout']}, on the second Mac, {check['host']}" if check["host"] else check["checkout"]
+            gone = "" if Path(check["evidence"]).is_dir() else ", since deleted"
+            print(f"The check that failed at {check['failedAt']} in {where}; evidence: {check['evidence']}{gone}")
+            for test in check["tests"]:
+                place = f"on {test['destination']}" if "destination" in test else f"in {test['package']}"
+                text = "\n    ".join(test["text"].splitlines()) or "no failure text"
+                print(f"  {test['test']} {place}: {text}")
+        sys.stdout.flush()
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
-        print(f"Whether these tests failed an earlier check could not be read: {error}", flush=True)
-        return
-    if failed:
-        print("These tests are flaky: each failed a check of these same covered files with this toolchain, and passed "
-              "another. Fix each one's cause, or file an issue for it with its failure.")
-    for check in failed:
-        where = f"{check['checkout']}, on the second Mac, {check['host']}" if check["host"] else check["checkout"]
-        gone = "" if Path(check["evidence"]).is_dir() else ", since deleted"
-        print(f"The check that failed at {check['failedAt']} in {where}; evidence: {check['evidence']}{gone}")
-        for test in check["tests"]:
-            place = f"on {test['destination']}" if "destination" in test else f"in {test['package']}"
-            text = "\n    ".join(test["text"].splitlines()) or "no failure text"
-            print(f"  {test['test']} {place}: {text}")
-    sys.stdout.flush()
+        print(f"Whether these tests failed an earlier check could not be reported: {error}", flush=True)
 
 
 def named(chosen):
