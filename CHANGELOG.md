@@ -3,6 +3,85 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.56.0 — 2026-12-29
+
+### Synced
+
+**Every iOS app gets one shared set of rules.** The `ios-app` bundle now carries the rules
+for iOS code that its adopters share, in a managed block of the `AGENTS.md` beside each
+app's Xcode project
+([issue #321](https://github.com/jubishop/project-starter/issues/321)). An app adds only its
+own rules and its deliberate exceptions, each with its reason, after the block. The rules
+began as what the four newer apps' `ios/AGENTS.md` files already shared, and now also say
+that an app with a real interface has UI tests, and where unit, hosted, and UI tests go.
+
+`bin/sync` can place such a block for any bundle, as
+[rules in bundles](docs/releases.md#rules-in-bundles) describes. An adopter's `project`
+setting says where the iOS rules go: `ios/AGENTS.md` for Groceries, Honeydo, Pantry Dates,
+Routines, and Screenr, `ios/HealthBridge/AGENTS.md` for Health, and the end of the root
+`AGENTS.md`'s managed block for PodHaven.
+
+**The testing policy says when to reuse, add, and delete a test**
+([issue #330](https://github.com/jubishop/project-starter/issues/330)). A change extends or
+replaces an existing test before it adds one, and adds one only for a distinct break that no
+other test would catch. It deletes the tests it makes redundant, and may delete one that
+isn't worth its cost when it says what would now go unnoticed.
+
+### Manual follow-up
+
+For the adopters that enable `ios-app`, except Routines, whose new `ios/AGENTS.md` waits for
+its app. Remove what the block now says from the app's own text, and keep the rest. Where
+this list names no exception, any difference from the block is drift, so remove it too.
+Except in Health, the follow-up changes only text, so it may come after the sync in a commit
+of its own, with `bin/check --documents-only`.
+
+- **Groceries, Honeydo, Pantry Dates, and Screenr:** in `ios/AGENTS.md`, keep the paragraph
+  that links the app's pages, without the sentence on which app's rules it adapts, and then
+  one section of the app's own rules: its dependencies, its privacy, Sentry, app key,
+  drawing, sync, fixture, and migration rules, and its own helpers, such as those that end
+  editing.
+  - **Screenr** keeps its 1,000-line limit, its rules on screen readers, sheets, navigation,
+    extensions, iPad, and `SimulatorRelay`.
+  - **Pantry Dates** keeps its rules on iPhone Duo, dark mode, view files, and its
+    replacements for what the audit fails.
+- **Groceries:** also remove the Parity rule from the root `AGENTS.md`, once
+  [jubishop/zshrc#1201](https://github.com/jubishop/zshrc/issues/1201) lands the home rule
+  that replaces it, and say in `docs/architecture.md`'s parity decision that the owner widened
+  it to every app with the bundle.
+- **PodHaven:** in the root `AGENTS.md`, remove each rule the block now gives, and add a
+  section of exceptions with their reasons:
+  - `AppIcon`, which gives each action one title, symbol, and color, and the `LucideIcon`
+    images of tags and Smart Lists.
+  - The default isolation of `nonisolated`, since much of the app runs off the main actor.
+  - `try?` around `Task.checkCancellation()` and `sleeper.sleep()`, `Assert` in place of
+    `fatalError()`, the Dynamic Type clamps, and the two functions that silence a warning.
+  - Its code in the app target until jubishop/podhaven#1407, build settings in
+    `project.pbxproj` until jubishop/podhaven#1405, no UI tests until jubishop/podhaven#1401
+    or audits until jubishop/podhaven#1404, and the test target's looser Swift rules until
+    jubishop/podhaven#1409.
+
+  Say beside its Factory rules why it keeps Factory, which the block leaves to each app.
+- **Health:** move the root rule that the app needs no UI tests to
+  `ios/HealthBridge/AGENTS.md`, as an exception beside two more: its logic stays in its small
+  app target, and it keeps Swift 5 mode and its settings in `project.pbxproj` until
+  [jubishop/health#81](https://github.com/jubishop/health/issues/81). Link that file from the
+  root one. Add `":(exclude,glob)**/*.md"` to `checkedPaths`, so that a change to the rules
+  needs no iOS check. The new setting needs a new pass, so commit the sync and this together
+  without `[skip ci]`, run `bin/check --full`, push, and confirm CI.
+
+Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+
+The new sync test failed on 4.55.1's code, which knows no such rules. This release was also
+synced into disposable clones of the seven `ios-app` adopters, where the block landed in the
+files named above. With the follow-up made there, each passed
+`bin/check --documents-only`.
+
 ## 4.55.1 — 2026-12-29
 
 ### Synced
