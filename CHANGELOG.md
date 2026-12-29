@@ -3,6 +3,51 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.55.1 — 2026-12-29
+
+### Synced
+
+In the `ios-app` bundle, a worker of a ship-issues run no longer waits without limit for a
+[validation slot](bundles/ios-app/README.md#slots-and-locks)
+([issue #319](https://github.com/jubishop/project-starter/issues/319)). Each of the run's
+landings went ahead of all its workers in the queue, so steady landings could hold a
+worker's check back for hours. Now a worker's run that joined the queue over 60 minutes ago
+keeps its place, the limit that
+[jubishop/zshrc#1190](https://github.com/jubishop/zshrc/issues/1190) sets for the Mac's line
+for build slots.
+
+`bin/_ios_slots.py` records in each ticket when its run joined. A landing doesn't pass a
+worker's ticket from an older copy of the file, which doesn't say. An older copy's landings
+still pass every worker of their run until their checkout has this release.
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+Only for PodHaven; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+- **PodHaven:** its `bin/check-application`, `bin/simulator-check`, `bin/with-my-mac-lock`,
+  and `bin/_swift_phases.py` [import](docs/releases.md#imports-of-managed-modules) `Place`
+  or `validation_slot()`, which now order the queue as described above. None of them needs a
+  change, but commit the sync without `[skip ci]`, run `bin/check --full`, push, and confirm
+  CI.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+
+- **The limit:** the new tests failed on 4.54.5's code, where a landing that joined 61
+  minutes after a worker still passed it. Their scripts wait in a real queue, with clocks
+  set ahead rather than an hour's wait.
+- **Other readers of the queue:** 4.54.5's `bin/_ios_slots.py` and the home repository's
+  `cpu-load` read a ticket that this release writes.
+- **Adopters:** in disposable clones of Groceries, Health, PodHaven, and Screenr, their
+  Python tests that name managed scripts passed, except Screenr's `tests/test_pre_push.py`,
+  which first needs 4.55.0's follow-up.
+
 ## 4.55.0 — 2026-12-29
 
 ### Synced
