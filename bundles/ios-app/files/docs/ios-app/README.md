@@ -162,6 +162,15 @@ on its own Simulator once that has settled, which can take longer than the wait
 would have. It can do that only when the test fails with that error itself, not
 with an assertion of its own.
 
+While VoiceOver runs late, a Simulator can also lose most double taps for minutes
+on end, or press twice for one, and XCTest reports neither. Have a helper repeat a
+double tap until what it should change has. Once some minutes have passed, or the
+element is no longer hittable since the second press opened something over it, have
+it call `XCTFail("VoiceOver failed to double tap: nothing changed in 6 minutes.")`,
+or give another reason. When the text begins "VoiceOver failed to double tap: ",
+`bin/check-ios` runs that test once more in the same way. A button that takes no
+double tap fails that run too.
+
 #### Accessibility audits
 
 A starved Mac can make a UI test's accessibility audit run out of time, and the

@@ -45,6 +45,8 @@ OUT_OF_TIME = ('failed: caught error: "Error Domain=com.apple.xcode.xctest.acces
 UNREADY = {**STOPPED, "failureText": 'failed: caught error: "Error Domain=AXVoiceOverAutomationErrorDomain Code=3 '
                                      '"Failed to send moveForward command" UserInfo={NSLocalizedDescription=Failed to '
                                      'send moveForward command}"'}
+# How a UI test fails when VoiceOver took none of its double taps, beginning as the adopter page asks.
+LOST_TAPS = {**STOPPED, "failureText": "failed - VoiceOver failed to double tap: nothing changed in 6 minutes."}
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
 SESSION_LOG = "Session-AppUITests-2026-12-27_160535-HZ7txM.log"
 SERIAL = ["-parallel-testing-enabled", "NO"]
@@ -296,6 +298,20 @@ class RerunTests(Reruns):
         other = {**UNREADY, "failureText": UNREADY["failureText"].replace("Code=3", "Code=4")}
         for case, failures in (("beside an assertion", [UNREADY, ASSERTION]),
                                ("another error of VoiceOver's", [other])):
+            with self.subTest(case):
+                self.check_with(1, Tests={"failures": failures})
+                self.assertEqual(len(self.ran_tests()), 1)
+
+    def test_reruns_a_ui_test_that_voiceover_failed_to_double_tap_in(self):
+        result = self.check_with(0, Tests={"failures": [LOST_TAPS]})
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
+        self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {LOST_TAPS['failureText']}\n==>", result.stdout)
+        with self.subTest("failed again, as when the app takes no double tap"):
+            result = self.check_with(1, Tests={"failures": [LOST_TAPS]}, Rerun={"failures": [LOST_TAPS]})
+            self.assertIn(f"Rerun on iPhone failed from outside the tests too: {STOPPED_NAME}", result.stderr)
+        other = {**LOST_TAPS, "failureText": "failed - The list lost a task. VoiceOver failed to double tap: nothing changed."}
+        for case, failures in (("beside an assertion", [LOST_TAPS, ASSERTION]),
+                               ("other words before it", [other])):
             with self.subTest(case):
                 self.check_with(1, Tests={"failures": failures})
                 self.assertEqual(len(self.ran_tests()), 1)

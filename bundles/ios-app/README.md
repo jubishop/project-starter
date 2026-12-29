@@ -405,6 +405,17 @@ names them and runs only what failed so once more, on the build it has
   test runs again, as a stopped one does, once the Simulator has settled. An app
   that keeps VoiceOver from moving leaves the same text, so its test runs once
   more too, and fails again.
+- **A failed double tap for VoiceOver** fails a UI test in words of its own,
+  which the adopter page's
+  [VoiceOver tests](files/docs/ios-app/README.md#voiceover-tests) gives, since
+  XCTest reports nothing. When VoiceOver answers a touch late, the app gets the
+  double tap's first tap as a raw touch too, and a button then passes over
+  VoiceOver's press, or both press. On December 28, 2026, on Simulators that
+  lost none otherwise, 16 of 18 were lost while VoiceOver's process was paused
+  for 100 to 400 ms at a time, and 5 of 7 while it only ran in macOS's
+  background band. In a check, such a run outlasted a test's three minutes of
+  trying ([jubishop/honeydo#96](https://github.com/jubishop/honeydo/issues/96)).
+  The test runs again as an unready VoiceOver's does.
 - **An unlaunched bundle** fails with "Failed to install or launch the test
   runner", as one did seconds after its clone had booted. It runs whole, with
   any stopped tests of other bundles, on as many Simulators as before. If it
