@@ -214,10 +214,11 @@ for offset in offsets:
 
 
 class SentryApi:
-    """A fake Sentry REST API: respond(method, path, params, body) gives each answer, and calls records requests."""
+    """A fake Sentry REST API: respond(method, path, params, body) gives each answer, calls records requests, and each
+    answer is cut short while cut_short is true."""
 
     def __init__(self, respond):
-        self.calls = []
+        self.calls, self.cut_short = [], False
 
         class Handler(BaseHTTPRequestHandler):
             def handle_request(handler, method):
@@ -231,7 +232,7 @@ class SentryApi:
                 data = json.dumps(payload).encode()
                 handler.send_response(status)
                 handler.send_header("Content-Type", "application/json")
-                handler.send_header("Content-Length", str(len(data)))
+                handler.send_header("Content-Length", str(len(data) + (5 if self.cut_short else 0)))
                 if following:
                     handler.send_header("Link", f'<{self.url}{following}>; rel="next"; results="true"; cursor="1"')
                 handler.end_headers()

@@ -340,6 +340,13 @@ class AppStore(Fixture):
         result = self.run_command("bin/appstore", "--status", code=1)
         self.assertEqual(result.stderr, "error: App Store Connect GET /v1/apps failed with 403: Refused: The API key "
                                         "can't read apps\n")
+        # A read whose answer is cut short, whatever its status, is repeated as one that Apple refuses for a moment is.
+        calls = len(self.asc.calls)
+        self.asc.fail("GET", "/v1/apps", 503)
+        self.asc.cut_short = [("GET", "/v1/apps"), ("GET", "/v1/apps/app-1/appStoreVersions")]
+        self.assertEqual(self.run_command("bin/appstore", "--status", env={"TZ": "UTC"}).stdout.splitlines(), lines)
+        self.assertEqual([call["path"] for call in self.asc.calls[calls:]][:4],
+                         ["/v1/apps"] * 2 + ["/v1/apps/app-1/appStoreVersions"] * 2)
         # The API key's token goes only to Apple or a loopback fake.
         result = self.run_command("bin/appstore", "--status", code=1, env={"ASC_API_URL": "https://asc.invalid"})
         self.assertEqual(result.stderr, "error: ASC_API_URL must be https://api.appstoreconnect.apple.com or a "

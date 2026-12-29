@@ -67,6 +67,8 @@ class AppStoreConnect:
         self.groups, self.builds, self.testers, self.versions, self.reviews = {}, {}, {}, {}, {}
         self.tester_apps = {}
         self.calls, self.hits, self.failures, self.verified = [], set(), {}, set()
+        # The method and path of each request whose next answer is to be cut short.
+        self.cut_short = []
         self.lock = threading.Lock()
         self.counter = 0
         # How many days ago the builds that the fake xcodebuild uploads arrived.
@@ -84,7 +86,11 @@ class AppStoreConnect:
                 data = json.dumps(payload).encode() if payload is not None else b""
                 handler.send_response(status)
                 handler.send_header("Content-Type", "application/json")
-                handler.send_header("Content-Length", str(len(data)))
+                # The connection closes after the answer, so one that promised more bytes ends partway.
+                missing = 5 if (method, parts.path) in fake.cut_short else 0
+                if missing:
+                    fake.cut_short.remove((method, parts.path))
+                handler.send_header("Content-Length", str(len(data) + missing))
                 handler.end_headers()
                 handler.wfile.write(data)
 

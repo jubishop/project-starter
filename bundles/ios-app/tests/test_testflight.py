@@ -626,6 +626,18 @@ class Testers(Fixture):
         self.assertIn("Tester invite cannot be sent",
                       self.run_command("bin/testflight", "--add-tester", "cam@example.com", code=1).stderr)
 
+    def test_a_change_whose_answer_is_cut_short_fails_and_is_sent_once(self):
+        invitations = "/v1/betaTesterInvitations"
+        self.asc.add_tester("cam@example.com", "NOT_INVITED", [self.group])
+        # Refused, and then carried out.
+        self.asc.fail("POST", invitations, 409, "Tester invite cannot be sent")
+        for sent in (1, 2):
+            self.asc.cut_short = [("POST", invitations)]
+            result = self.run_command("bin/testflight", "--add-tester", "cam@example.com", code=1)
+            self.assertEqual(result.stderr, f"error: App Store Connect POST {invitations} failed: the connection "
+                                            "closed partway through the answer\n")
+            self.assertEqual(len(self.asc.requests("POST", invitations)), sent)
+
 
 class Version(Fixture):
     def test_version_prints_and_sets_the_version(self):

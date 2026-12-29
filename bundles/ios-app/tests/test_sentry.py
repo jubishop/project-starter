@@ -359,7 +359,11 @@ class IntakeTests(AdopterTests):
         self.assertIn("Sentry returned HTTP 500 for GET /api/0/organizations/example-org/issues/", failed)
         self.assertNotIn("a person's text", failed)
         self.assertEqual(self.calls(self.gh_state), [])
-        self.failing = {"issues/1006/"}
+        self.failing, self.api.cut_short = set(), True
+        failed = self.run_command("bin/sentry-intake", code=1).stderr
+        self.assertEqual(failed, "Error: Sentry gave no readable response for GET /api/0/organizations/example-org/"
+                                 "projects/.\n")
+        self.failing, self.api.cut_short = {"issues/1006/"}, False
         output = self.run_command("bin/sentry-intake", code=1)
         self.assertIn("could not restore APP-IOS-6's resolution", output.stderr)
         self.assertIn("1 probe-only regression(s) stay unresolved", output.stdout)
