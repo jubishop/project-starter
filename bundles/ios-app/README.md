@@ -771,13 +771,14 @@ for no more lanes.
   refs and `git gc` need it alone, so they wait for a later check while
   another check uses the mirror.
 - **Lost connection:** the evidence comes back on the connection that ran the
-  check, once it ends. When that connection fails first, the check asks the
-  host for the result over a new one, 10 times in about 5 minutes. A run that
-  had ended, passed or failed, left its evidence in its lane, so it counts and
-  nothing runs again. One that hadn't is stopped by the host, and the check
-  starts over, once, in the first lane or slots to free. A pass is recorded,
-  and the output says so, only once its evidence is here. On 2026-12-28 a check
-  that had passed there after 25 minutes was about to run whole again here
+  check, once it ends. When that connection fails after a run there began, the
+  check asks the host for the result over a new one, 10 times in about 5
+  minutes. A run that had ended, passed or failed, left its evidence in its
+  lane, so it counts and nothing runs again. One that hadn't is stopped by the
+  host, and the check starts over, once, in the first lane or slots to free. A
+  pass is recorded, and the output says so, only once its evidence is here. On
+  2026-12-28 a check that had passed there after 25 minutes was about to run
+  whole again here
   ([issue #299](https://github.com/jubishop/project-starter/issues/299)).
 - **Open files:** a process there starts with a limit of 256, against
   1,048,576 in an agent's session on the primary Mac, so package tests that

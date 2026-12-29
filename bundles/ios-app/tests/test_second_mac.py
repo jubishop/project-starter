@@ -6,7 +6,8 @@ Xcode tools on PATH. It passes on the check's environment, with each variable sp
 unprefixed one there, and relays its input to the session, closing the session's input when its own ends. A SIGTERM ends
 it with 255, as it does ssh. While the file FAKE_SSH_DROPS names holds a number above 0, each connection that a check's
 evidence comes back on fails once that begins, taking 1 off. A connection that fetches a check's result waits until the
-file FAKE_SSH_HOLD_FETCH names exists, when it's set.
+file FAKE_SSH_HOLD_FETCH names exists, when it's set, after it writes .started beside it. When FAKE_SSH_LOST names a
+file, the connection that would run a check there makes it, and that one and each later one finds the host unreachable.
 """
 
 import ast
@@ -32,18 +33,23 @@ index = 0
 while args[index].startswith("-"):
     index += 2 if len(args[index]) == 2 and args[index][1] in "BbcDEeFIiJLlmOoPpQRSWw" else 1
 host, command = args[index], " ".join(args[index + 1:])
+words = shlex.split(command)
+mode, lost = words[words.index("-c") + 2], os.environ.get("FAKE_SSH_LOST")
 with open(os.environ["FAKE_SSH_EVENTS"], "a") as stream:
     stream.write(command.split()[0] + "\n")
-if os.environ.get("FAKE_SSH_UNREACHABLE"):
+if lost and mode == "run":
+    open(lost, "w").close()
+if os.environ.get("FAKE_SSH_UNREACHABLE") or lost and os.path.exists(lost):
     print("ssh: connect to host " + host + " port 22: Host is down", file=sys.stderr)
     sys.exit(255)
 env = {key: value for key, value in os.environ.items() if not key.startswith("REMOTE_")}
 env.update({key[len("REMOTE_"):]: value for key, value in os.environ.items() if key.startswith("REMOTE_")})
-words, drops = shlex.split(command), os.environ.get("FAKE_SSH_DROPS")
-mode, release = words[words.index("-c") + 2], os.environ.get("FAKE_SSH_HOLD_FETCH")
+drops, release = os.environ.get("FAKE_SSH_DROPS"), os.environ.get("FAKE_SSH_HOLD_FETCH")
 left = int(open(drops).read()) if drops and mode in ("run", "fetch") else 0
-while mode == "fetch" and release and not os.path.exists(release):
-    time.sleep(0.05)
+if mode == "fetch" and release:
+    open(release + ".started", "w").close()
+    while not os.path.exists(release):
+        time.sleep(0.05)
 session = subprocess.Popen(["/bin/sh", "-c", command], cwd=env["HOME"], env=env, stdin=subprocess.PIPE,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
 
@@ -545,6 +551,21 @@ class SecondMacTests(SecondMac):
         self.assertGreater(result.stdout.index("Recorded this pass"), result.stdout.index(gave_up))
         (record,) = self.records()
         self.assertIsNone(record["host"])
+
+    def test_runs_here_at_once_when_the_second_mac_is_lost_before_the_check_starts_there(self):
+        # The check there never began, so it left no result to ask for, which would keep this one from a free slot here.
+        result = self.check(check=0, FAKE_SSH_LOST=str(self.base / "lost"))
+        self.assertNotIn("asks it for the check's result", result.stdout)
+        self.assertIn(f"Running on this Mac: the second Mac, {HOST}, can't run it: sending the commit to it failed: ",
+                      result.stdout)
+        self.assertIn("xcodebuild test", self.steps())
+
+    def test_a_stop_ends_a_check_that_waits_for_its_result(self):
+        fetch = self.base / "fetch"
+        process, output = self.start(FAKE_SSH_HOLD_FETCH=str(fetch), **ENDS_SOON, **self.drop_evidence(1))
+        self.wait_for(f"{fetch}.started", "the connection that fetches its result", process)
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
 
     def test_starts_over_in_a_free_lane_when_the_connection_fails_during_the_run(self):
         release, shutdown = self.base / "release", self.base / "shutdown"

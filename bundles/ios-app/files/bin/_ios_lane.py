@@ -63,14 +63,14 @@ def last_line(text):
 
 def extract(stream, evidence):
     """Extract the tar archive in the stream into the folder evidence, and read the stream to its end."""
-    # A run that made no evidence sends none; a damaged archive leaves what it held.
     try:
         with tarfile.open(fileobj=stream, mode="r|") as archive:
             archive.extractall(evidence, filter="data")
-    except (tarfile.TarError, OSError):
+    except Exception:
+        # A run that made no evidence sends none; a damaged archive leaves what it held. A stop isn't an Exception, so
+        # it doesn't wait for the rest.
         pass
-    finally:
-        stream.read()
+    stream.read()
 
 
 def end(process):
@@ -212,10 +212,10 @@ class SecondMac:
         return None if status == BUSY else status
 
     def fetch(self, evidence):
-        """After the connection failed during the last run, fetch its check's evidence into the empty folder evidence
-        over a new one. Return the check's exit status, the host's UNFINISHED unless it ended by itself, or UNREACHABLE
-        when this connection fails too."""
-        process = subprocess.Popen(self.ssh(self.host_command("fetch", self.remote or "")), cwd=self.root,
+        """After the connection failed during the last run, whose check had named its evidence folder, fetch that into
+        the empty folder evidence over a new one. Return the check's exit status, the host's UNFINISHED unless it ended
+        by itself, or UNREACHABLE when this connection fails too."""
+        process = subprocess.Popen(self.ssh(self.host_command("fetch", self.remote)), cwd=self.root,
                                    env=self.environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL)
         try:

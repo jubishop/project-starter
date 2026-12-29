@@ -496,8 +496,9 @@ class RunThere:
         """Try for a lane, unless the last try began under REMOTE_POLL_SECONDS ago, and run in one it gets, calling
         started once it has it. Return whether the check passed there, and fail the check when it failed there.
 
-        The evidence goes in the folder output, when given, or else in one of its own. When the second Mac can't take
-        the check, or the run there ends without a result, say so and leave the check to this Mac."""
+        The evidence goes in the folder output, when given, or else in one of its own. When the connection is lost
+        before the check there ends, try once more at once. When the second Mac can't take the check, or the run there
+        ends without a result, say so and leave the check to this Mac."""
         if not self.lane or self.tried is not None and time.monotonic() - self.tried < REMOTE_POLL_SECONDS:
             return False
         self.tried = time.monotonic()
@@ -512,7 +513,8 @@ class RunThere:
                 evidence.rmdir()
             return False
         if status == lanes.UNREACHABLE:
-            status = self.fetch(evidence)
+            # A check that never named its evidence folder has no result there to wait for.
+            status = self.fetch(evidence) if self.lane.remote else lanes.host_side.UNFINISHED
         try:
             remote = json.loads((evidence / "run.json").read_text())
         except (OSError, ValueError):
