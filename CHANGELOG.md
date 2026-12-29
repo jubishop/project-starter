@@ -3,6 +3,56 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.54.1 — 2026-12-28
+
+### Synced
+
+In the `app-sync` bundle, a record erased from the server of an app whose feeds have
+a rule no longer comes back when a phone that still holds it pushes it
+([issue #295](https://github.com/jubishop/project-starter/issues/295)). A phone
+pushes everything it holds before it pulls when an update adds a field, so one that
+hadn't pulled the removals yet brought nine erased test tasks back to Honeydo. Now
+the server stores nothing of such a push, tells the app nothing of it, and sends the
+phone the removal. After a restore, it still takes back the records that the backup
+lacks.
+
+The adopter page gives the statements that
+[erase a record](bundles/app-sync/files/docs/app-sync/README.md#erasing-a-record).
+They are those that Honeydo's script already runs, so what it erased before counts
+too.
+
+A server with one feed does what it did. An adopter that doesn't enable `app-sync`
+receives only the new version.
+
+### Manual follow-up
+
+Only for the adopters that enable `app-sync`, Groceries and Honeydo; every other
+takes the [sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles) of the server's
+package, so it takes each app's path for production code, with `bin/check --full`,
+and deploys the server. No phone needs a new build.
+
+- **Honeydo:** with the sync, have its sync design say that an erased task stays
+  erased. Once the server is deployed, list the test tasks with
+  `bin/erase-test-tasks`, and erase those that came back.
+- **Groceries** needs nothing else.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+with `app-sync`'s Swift package tests on the Mac and in the iOS 27.3 Simulator with
+Xcode 27.3, and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4
+and Git 2.56.1. In the `swift:latest` container, the shared and server packages'
+tests passed, and both sample apps' static servers passed `bin/smoke-server`.
+
+On 4.53.2's code, the new tests of erased records failed. In disposable clones of
+Groceries and Honeydo, synced to this release's code, each app's server and harness
+tests and Groceries' script tests passed. In Honeydo's, its own
+`bin/erase-test-tasks` erased a task that two phones held, which both then pushed as
+they reconciled. With this release, the task was gone from both. With 4.53.1's
+server, which Honeydo ran, both got it back.
+
 ## 4.54.0 — 2026-12-28
 
 ### Synced
