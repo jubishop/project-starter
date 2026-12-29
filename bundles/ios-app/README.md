@@ -453,9 +453,10 @@ names them and runs only what failed so once more, on the build it has
   trying ([jubishop/honeydo#96](https://github.com/jubishop/honeydo/issues/96)).
   The test runs again as an unready VoiceOver's does.
 - **An unlaunched bundle** fails with "Failed to install or launch the test
-  runner", as one did seconds after its clone had booted. It runs whole, with
-  any stopped tests of other bundles, on as many Simulators as before. If it
-  fails to launch again, what failed so runs a last time, as stopped tests do.
+  runner", as one did seconds after its clone had booted. It runs whole, or in
+  a landing check only the classes selected from it, with any stopped tests of
+  other bundles, on as many Simulators as before. If it fails to launch again,
+  what failed so runs a last time, as stopped tests do.
 - **Missing code coverage** is the one build warning that may come with a
   stopped test or an unlaunched bundle. A test plan collects coverage unless it
   says not to, and when no test runner ended by itself, as when none launched,

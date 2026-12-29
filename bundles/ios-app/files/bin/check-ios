@@ -22,12 +22,12 @@ shuts its Simulator down, each UI test that VoiceOver didn't answer, as it doesn
 or failed to double tap in, as it does while it runs late, and each UI test whose app answered a query past XCTest's
 30-second limit, whose accessibility audit ran out of time, or whose app ran before the Simulator said so, past XCTest's
 60-second limit, as a starved Mac can make any of these, one at a time on the check's own Simulator once that has booted
-and settled; and each test bundle whose runner a Simulator didn't install or launch, whole, with any such tests, on as
-many Simulators as before. A bundle that fails to launch again runs a last time on the check's own Simulator. The report
-and the recorded pass list what ran again. A UI test whose app's log doesn't show it at work on the query all along
-fails the check instead, with the end of that log, since the app may have hung. So does one whose audit may never
-finish, as the contrast check doesn't at some layouts: one that names that check, or names none, unless the test
-runner's log shows that it finished late; and one whose app may never have run, by that log.
+and settled; and each test bundle whose runner a Simulator didn't install or launch, all that this check runs of it,
+with any such tests, on as many Simulators as before. A bundle that fails to launch again runs a last time on the
+check's own Simulator. The report and the recorded pass list what ran again. A UI test whose app's log doesn't show it
+at work on the query all along fails the check instead, with the end of that log, since the app may have hung. So does
+one whose audit may never finish, as the contrast check doesn't at some layouts: one that names that check, or names
+none, unless the test runner's log shows that it finished late; and one whose app may never have run, by that log.
 
 A pass on a checkout whose covered files, those the checkedPaths setting names and the bundle's .swift-format and
 AppTelemetry Package.swift and sources, match HEAD is recorded in the clone's Git directory for those files, the
@@ -318,14 +318,17 @@ def failed_outside(failures):
     return {**{name: texts[0].partition(" (")[0] for name, texts in failures["bundles"].items()}, **failures["tests"]}
 
 
-def rerun(name, failures, report, run_tests, workers, start_simulator, settle):
+def rerun(name, failures, report, run_tests, workers, start_simulator, settle, only):
     """Run what failed from outside the tests once more, and a bundle whose runner failed to launch again a last time,
     failing the check on any other failure.
 
     run_tests runs these tests with these options and returns their failures from outside, if any. A last run, and a
     run of tests without a bundle, go one at a time on the check's own Simulator, once start_simulator has booted it and
-    settle has waited until it set itself up. On My Mac, which has none, each runs as before, with no last time."""
-    names = [*failures["bundles"], *failures["tests"]]
+    settle has waited until it set itself up. On My Mac, which has none, each runs as before, with no last time. only
+    names the part of the test plan that this check runs, so a bundle runs again without its other tests."""
+    names = [test for bundle in failures["bundles"]
+             for test in [test for test in only if test.partition("/")[0] == bundle] or [bundle]]
+    names += failures["tests"]
     for kind in ("Rerun", "Last rerun"):
         failed = failed_outside(failures)
         report.setdefault("reruns", []).append({"destination": name, "run": kind, "failures": failed})
@@ -396,7 +399,7 @@ def test_destination(found, name, output, minutes, report, limit, only=()):
         app.prepare_builds(DERIVED_DATA, found)
         failures = run_tests("Tests", workers)
         if failures:
-            rerun(name, failures, report, run_tests, workers, start_simulator, settle)
+            rerun(name, failures, report, run_tests, workers, start_simulator, settle, only)
 
 
 def check_here(found, args, output, report, place, there, only):

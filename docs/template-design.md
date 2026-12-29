@@ -1868,8 +1868,8 @@ running no UI tests before a landing, and over running all of them once. The
 cost is that a UI bug outside a change's own screens can reach `main`, to be
 found by the next full check.
 
-- **The full check stays the default,** so a release gate, or a
-  script written before this can't take a landing check for a full one. A
+- **The full check stays the default,** so a release gate or a script written
+  before this can't take a landing check for a full one. A
   landing check's pass has its own record, which names the UI tests it ran.
 - **Each adopter keeps a map** rather than having coverage choose, since Xcode
   reports a run's coverage as a whole, not each test's, and almost every UI
@@ -1881,7 +1881,6 @@ found by the next full check.
 - **The selection counts from where the branch left the default branch,** as the
   push gate's does, so a later push of the branch still needs the UI tests of
   its earlier commits.
-
 - **A TestFlight release runs every test,** rather than a nightly job, since the
   user retired the Mac mini's nightly runs the same day. So a release can be the
   first to see a failure, and `bin/testflight` files each one as an issue

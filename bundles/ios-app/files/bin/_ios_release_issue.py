@@ -70,8 +70,8 @@ def description(command, error, since, step, commit, version):
         report, folder = found
         lines += ["", "`bin/check-ios` found:", "",
                   quoted(scrubbed(report.get("detail") or report.get("error") or "It recorded no error.")), "",
-                  f"Its logs and result bundles are in `{scrubbed(folder)}` on the Mac that ran the release, until "
-                  "newer checks replace them."]
+                  f"Its logs and result bundles are in `{scrubbed(folder)}` of the checkout that ran the release, until "
+                  "newer checks replace them, or until that checkout is removed, as bin/refresh-testflight's is."]
     return "\n".join(lines)
 
 

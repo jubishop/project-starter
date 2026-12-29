@@ -4,6 +4,7 @@ import json
 import unittest
 
 from ios_fixture import SETTINGS, Fixture, test_plan
+from test_reruns import STOPPED, STOPPED_NAME, UNLAUNCHED, Reruns
 
 MAP = "ios/ui-tests.json"
 UI_TESTS = {"ios/AppUITests/LaunchTests.swift": "final class LaunchTests: XCTestCase {}\n",
@@ -179,6 +180,26 @@ class LandingCheckTests(LandingFixture):
         (record,) = self.records()
         self.assertIsNone(record["uiTests"])
         self.check("--verify", check=0)
+
+
+class LandingRerunTests(LandingFixture, Reruns):
+    """A landing check runs again what failed only from outside its tests, as a full check does, and no more."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("ios/App/List/Row.swift", "struct Row { let name = 1 }\n")
+        self.commit("Name the row")
+
+    def test_runs_only_the_selected_classes_of_an_unlaunched_ui_test_bundle_again(self):
+        unlaunched = {"failures": [UNLAUNCHED]}
+        self.check_with(0, "--landing", Tests=unlaunched, Rerun=unlaunched)
+        self.assertEqual([names for _, _, names in self.ran_tests()[1:]],
+                         [["AppUITests/ListTests", "AppUITests/RowTests"]] * 2)
+
+    def test_runs_a_class_s_only_test_again_when_something_stopped_it(self):
+        self.check_with(0, "--landing", Tests={
+            "failures": [STOPPED], "unrun": ["test://com.apple.xcode/App/AppUITests/ListTests"]})
+        self.assertEqual([names for _, _, names in self.ran_tests()[1:]], [[STOPPED_NAME]])
 
 
 class PlanOfUITestsAloneTests(LandingFixture):
