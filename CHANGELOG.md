@@ -47,6 +47,18 @@ For the adopters that enable `ios-app`, in the sync's commit, since `bin/check-i
 
 Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
 
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1.
+
+A real landing check, with Xcode 27.3 in a Pantry Dates worktree synced to this
+release's code before its review, ran 2 of the app's 7 UI test classes and passed in 1
+minute 43 seconds. What review changed after it, such as which tests a landing check
+runs again, ran only with the suites' fake Xcode.
+
 ## 4.54.5 — 2026-12-29
 
 ### Synced
