@@ -287,12 +287,20 @@ class RerunTests(Reruns):
         self.assertRegex(result.stdout, r"==> iPhone Simulator boot before the rerun;.*\n"
                                         r"Waiting for the Simulator to finish setting itself up\.\n==> Rerun on iPhone")
         self.assertEqual(self.starved_looks(), 0)
+        with self.subTest("a Simulator that takes a while to settle"):
+            # The pauses between its looks alone outlast the 0.3 seconds until a progress line, however long each look
+            # takes.
+            self.starve_simulators(5)
+            result = self.check_with(0, Tests={"failures": [UNREADY]}, env={"IOS_APP_CHECK_LOOK_SECONDS": "0.1",
+                                                                            "IOS_APP_CHECK_PROGRESS_MINUTES": "0.005"})
+            self.assertRegex(result.stdout, r"\nWaiting for the Simulator to finish setting itself up\.\n"
+                                            r"(The Simulator is still setting itself up after \d+ minutes\.\n)+"
+                                            r"==> Rerun on")
         with self.subTest("a Simulator that never settles"):
             self.starve_simulators(10_000)
             result = self.check_with(0, Tests={"failures": [UNREADY]},
-                                     env={"IOS_APP_CHECK_SETTLE_LIMIT_SECONDS": "0.6",
-                                          "IOS_APP_CHECK_PROGRESS_MINUTES": "0.005"})
-            self.assertRegex(result.stdout, r"\n(The Simulator is still setting itself up after 0 minutes\.\n)+"
+                                     env={"IOS_APP_CHECK_SETTLE_LIMIT_SECONDS": "0.6"})
+            self.assertRegex(result.stdout, r"\nWaiting for the Simulator to finish setting itself up\.\n"
                                             r"It hasn't finished within 0\.01 minutes, so this goes on\.\n==> Rerun on")
         self.starve_simulators(0)
         with self.subTest("a Simulator that something shuts down meanwhile"):
