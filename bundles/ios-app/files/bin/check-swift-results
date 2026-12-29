@@ -55,7 +55,7 @@ VOICEOVER_UNREADY = re.compile(r'failed: caught error: "Error Domain=AXVoiceOver
                                r'"Failed to send \w+ command".*', re.DOTALL)
 # The whole failure text of a UI test whose double taps VoiceOver lost or sent twice, which begins as the adopter page
 # says. It does so for minutes on end while it runs late, and XCTest reports neither.
-VOICEOVER_FAILED_TAP = re.compile(r"(?:failed - )?VoiceOver failed to double tap: .+")
+VOICEOVER_FAILED_TAP = re.compile(r"(?:failed - )?VoiceOver failed to double tap: .+", re.DOTALL)
 # What the failure text says of a UI test whose app left a query unanswered past XCTest's limit, whatever the test asked
 # for, such as 'Failed to tap "Add" Button: ' before it. A deadlocked app leaves either.
 UNANSWERED = re.compile(r"Timed out while evaluating UI query|"

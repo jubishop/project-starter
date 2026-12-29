@@ -306,6 +306,10 @@ class RerunTests(Reruns):
         result = self.check_with(0, Tests={"failures": [LOST_TAPS]})
         self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
         self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {LOST_TAPS['failureText']}\n==>", result.stdout)
+        with self.subTest("a reason of several lines"):
+            lines = {**LOST_TAPS, "failureText": LOST_TAPS["failureText"] + "\nButton, label: 'Add'"}
+            self.check_with(0, Tests={"failures": [lines]})
+            self.assertEqual(len(self.ran_tests()), 2)
         with self.subTest("failed again, as when the app takes no double tap"):
             result = self.check_with(1, Tests={"failures": [LOST_TAPS]}, Rerun={"failures": [LOST_TAPS]})
             self.assertIn(f"Rerun on iPhone failed from outside the tests too: {STOPPED_NAME}", result.stderr)
