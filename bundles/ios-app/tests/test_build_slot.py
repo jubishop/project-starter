@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 import time
 import unittest
@@ -398,7 +399,7 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
         process, output, slot, lane = self.wait_for_both(REMOTE_FAKE_HOLD_test=str(release))
         lane.close()
         self.wait_for(f"{release}.started", "the second Mac's tests", process)
-        self.drop_connection()
+        self.signal_commands(f"{self.lanes}/lane-1/bin/check-ios --here", signal.SIGKILL)
         deadline = time.monotonic() + HANG_GUARD
         while output.read_text().count("waiting for one of 1 build slots") < 2:
             self.assertIsNone(process.poll(), output.read_text())
@@ -406,7 +407,8 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
             time.sleep(0.05)
         slot.close()
         self.finish(process, output)
-        self.assertRegex(output.read_text(), r"Running on this Mac: the (connection to the )?second Mac, mini, ")
+        self.assertIn(f"Running on this Mac: the second Mac, {HOST}, ended its run with exit status 3 and no result.",
+                      output.read_text())
         self.assertIn("iOS checks passed with no warnings", output.read_text())
         self.assertEqual(self.steps().count("xcodebuild test"), 1)
         self.assertEqual(self.report()["result"], "passed")

@@ -3,7 +3,10 @@
 The fake runs each remote command with /bin/sh in a session of its own, in the host's home folder, with the host's
 fakes for home-infra's lane lock helper and for the commands only the host's desktop session takes ahead of the fake
 Xcode tools on PATH. It passes on the check's environment, with each variable spelled REMOTE_* replacing its
-unprefixed one there, and relays its input to the session, closing the session's input when its own ends.
+unprefixed one there, and relays its input to the session, closing the session's input when its own ends. A SIGTERM ends
+it with 255, as it does ssh. While the file FAKE_SSH_DROPS names holds a number above 0, each connection that a check's
+evidence comes back on fails once that begins, taking 1 off. A connection that fetches a check's result waits until the
+file FAKE_SSH_HOLD_FETCH names exists, when it's set.
 """
 
 import ast
@@ -11,6 +14,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import time
@@ -21,7 +25,8 @@ from ios_fixture import Fixture, HANG_GUARD, SETTINGS, TEMPLATE, write_tool
 HOST = "mini"
 SIMULATOR, MY_MAC = "platform=iOS Simulator", "platform=macOS"
 SSH = r'''
-import os, subprocess, sys, threading
+import os, shlex, signal, subprocess, sys, threading, time
+signal.signal(signal.SIGTERM, lambda *_: os._exit(255))
 args = sys.argv[1:]
 index = 0
 while args[index].startswith("-"):
@@ -34,8 +39,13 @@ if os.environ.get("FAKE_SSH_UNREACHABLE"):
     sys.exit(255)
 env = {key: value for key, value in os.environ.items() if not key.startswith("REMOTE_")}
 env.update({key[len("REMOTE_"):]: value for key, value in os.environ.items() if key.startswith("REMOTE_")})
+words, drops = shlex.split(command), os.environ.get("FAKE_SSH_DROPS")
+mode, release = words[words.index("-c") + 2], os.environ.get("FAKE_SSH_HOLD_FETCH")
+left = int(open(drops).read()) if drops and mode in ("run", "fetch") else 0
+while mode == "fetch" and release and not os.path.exists(release):
+    time.sleep(0.05)
 session = subprocess.Popen(["/bin/sh", "-c", command], cwd=env["HOME"], env=env, stdin=subprocess.PIPE,
-                           start_new_session=True)
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
 
 
 def forward():
@@ -51,7 +61,30 @@ def forward():
         pass
 
 
-threading.Thread(target=forward, daemon=True).start()
+def relay(source, target):
+    while chunk := os.read(source.fileno(), 65536):
+        # Only the evidence of a check that ended comes on this output.
+        if left and target == 1:
+            with open(drops, "w") as stream:
+                stream.write(str(left - 1))
+            os.write(target, chunk[:1024])
+            print("client_loop: ssh_packet_write_poll: Connection to " + host + " port 22: Broken pipe",
+                  file=sys.stderr, flush=True)
+            os._exit(255)
+        while chunk:
+            chunk = chunk[os.write(target, chunk):]
+
+
+# The session gets none of this process's own streams, which end with it, as ssh's do. As _ios_stops.start() does, start
+# the threads so that a SIGTERM reaches the main one.
+stops = signal.SIGINT, signal.SIGTERM, signal.SIGHUP
+relays = [threading.Thread(target=relay, args=pair, daemon=True) for pair in ((session.stdout, 1), (session.stderr, 2))]
+signal.pthread_sigmask(signal.SIG_BLOCK, stops)
+for thread in (threading.Thread(target=forward, daemon=True), *relays):
+    thread.start()
+signal.pthread_sigmask(signal.SIG_UNBLOCK, stops)
+for thread in relays:
+    thread.join()
 sys.exit(session.wait())
 '''
 # Relative to the host's home folder, where home-infra installs its lane lock helper.
@@ -259,13 +292,26 @@ class SecondMac(Fixture):
     def remote_tests(self):
         return self.runs_at(self.remote_events)
 
+    def signal_commands(self, pattern, number):
+        found = self.run_command("pgrep", "-f", "--", pattern).stdout.split()
+        self.assertTrue(found)
+        for pid in found:
+            os.kill(int(pid), number)
 
     def drop_connection(self):
         """End the client's ssh, as a lost network does."""
-        ssh = self.run_command("pgrep", "-f", "--", f"{self.tools}/ssh").stdout.split()
-        self.assertTrue(ssh)
-        for pid in ssh:
-            os.kill(int(pid), 9)
+        self.signal_commands(f"{self.tools}/ssh", signal.SIGTERM)
+
+    def wait_for_lanes(self):
+        """Wait until each run on the host has ended, even one that lost its connection, and so writes nothing more."""
+        for number in (1, 2):
+            self.hold(self.lane_locks / f"lane-{number}.lock").close()
+
+    def drop_evidence(self, times):
+        """Return the setting that fails this many connections as a check's evidence comes back on them."""
+        drops = self.base / "ssh-drops"
+        drops.write_text(str(times))
+        return {"FAKE_SSH_DROPS": str(drops)}
 
 
 class SecondMacTests(SecondMac):
@@ -465,20 +511,78 @@ class SecondMacTests(SecondMac):
         # It left the queue here once the lane took it, so no ticket of its waits for a slot.
         self.assertEqual(list((self.home / ".cache/ios-app/validation-queue").iterdir()), [])
 
-    def test_runs_here_when_the_connection_fails_during_the_run(self):
-        release, shutdown = self.base / "release", self.base / "shutdown"
-        process, output = self.start(REMOTE_FAKE_HOLD_test=str(release), REMOTE_FAKE_HOLD_shutdown=str(shutdown))
-        self.wait_for(f"{release}.started", "the second Mac's tests", process)
-        self.drop_connection()
-        # The run there stops, and gets the time to delete its Simulator.
-        self.wait_for(f"{shutdown}.started", "the second Mac's cleanup")
-        shutdown.touch()
-        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
-        text = output.read_text()
-        self.assertRegex(text, r"Running on this Mac: the (connection to the second Mac, mini, failed during its run|"
-                               r"second Mac, mini, ended its run with exit status -?\d+ and no result)")
+    def test_a_pass_there_survives_a_connection_that_fails_before_its_evidence_arrives(self):
+        # The first try to fetch the evidence fails partway too.
+        result = self.check(check=0, **self.drop_evidence(2))
+        self.assertIn(f"The connection to the second Mac, {HOST}, failed during its run, so this Mac asks it for the "
+                      "check's result.", result.stdout)
+        self.assertIn(f"iOS checks passed on the second Mac, {HOST}, with no warnings", result.stdout)
+        # Nothing ran again, there or here.
+        self.assertEqual(self.remote_tests(), [(SIMULATOR, "3")])
+        self.assertNotIn("xcodebuild build", self.steps())
+        (run,) = self.runs()
+        self.assertEqual(json.loads((run / "run.json").read_text())["result"], "passed")
+        self.assertTrue((run / "Tests-iPhone.xcresult/summary.json").is_file())
+        (record,) = self.records()
+        self.assertEqual((record["host"], record["evidence"]), (HOST, str(run)))
+        # The output says so only once this Mac has the pass.
+        self.assertEqual(result.stdout.count("Recorded this pass"), 1)
+        self.assertGreater(result.stdout.index("Recorded this pass"), result.stdout.index("passed on the second Mac"))
+
+    def test_a_failure_there_survives_a_connection_that_fails_before_its_evidence_arrives(self):
+        result = self.check(check=1, **ENDS_SOON, **self.drop_evidence(1))
+        self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}: Swift format check failed", result.stderr)
+        self.assertEqual(self.remote_steps().count("swift-format lint"), 1)
+        self.assertNotIn("swift-format lint", self.steps())
+
+    def test_runs_here_when_a_result_there_never_arrives(self):
+        result = self.check(check=0, **self.drop_evidence(1000))
+        gave_up = (f"Running on this Mac: the connection to the second Mac, {HOST}, failed during its run, and each "
+                   "try to fetch the check's result failed too.")
+        self.assertIn(gave_up, result.stdout)
         self.assertIn("xcodebuild test", self.steps())
+        # The pass there isn't recorded here, and no output says that it is.
+        self.assertGreater(result.stdout.index("Recorded this pass"), result.stdout.index(gave_up))
+        (record,) = self.records()
+        self.assertIsNone(record["host"])
+
+    def test_starts_over_in_a_free_lane_when_the_connection_fails_during_the_run(self):
+        release, shutdown = self.base / "release", self.base / "shutdown"
+        process, output = self.start_there(release, REMOTE_FAKE_HOLD_shutdown=str(shutdown))
+        self.drop_connection()
+        # The run there stops, and gets the time to delete its Simulator, while the check runs in the other lane.
+        self.wait_for(f"{shutdown}.started", "the second Mac's cleanup", process)
+        self.wait_for_text(output, "in lane 2", process)
+        for path in (shutdown, release):
+            path.touch()
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+        self.assertIn(f"The check on the second Mac, {HOST}, hadn't finished, so it starts over, there or here.",
+                      output.read_text())
+        self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
+        self.assertEqual(self.remote_tests(), [(SIMULATOR, "3"), (SIMULATOR, "2")])
+        self.assertNotIn("xcodebuild test", self.steps())
+        self.wait_for_lanes()
         self.assertNotIn("ios-app-check", (self.base / "remote-simulators.json").read_text())
+
+    def test_runs_here_once_the_connection_has_failed_during_two_runs(self):
+        release, started, fetch = (self.base / name for name in ("release", "release.started", "fetch"))
+        process, output = self.start_there(release, FAKE_SSH_HOLD_FETCH=str(fetch))
+        started.unlink()
+        self.drop_connection()
+        # The run there was stopped, which its report says, so its failure isn't the check's.
+        self.wait_for_lanes()
+        (stopped,) = self.lanes.glob("lane-1/.build/xcode/check/*/run.json")
+        report = json.loads(stopped.read_text())
+        self.assertEqual((report["result"], report["stopped"]), ("failed", True))
+        fetch.touch()
+        self.wait_for(started, "the second Mac's tests again", process)
+        self.drop_connection()
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+        self.assertIn(f"Running on this Mac: the connection to the second Mac, {HOST}, failed during its run again.",
+                      output.read_text())
+        self.assertIn("xcodebuild test", self.steps())
+        self.assertEqual([record["host"] for record in self.records()], [None])
+        self.wait_for_lanes()
 
     def mirror_refs(self):
         listing = self.run_command("git", "for-each-ref", "--format=%(refname)", cwd=self.lanes / "mirror.git").stdout

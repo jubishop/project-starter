@@ -758,7 +758,8 @@ here. The check runs here instead, saying why, when the host is unreachable,
 has no one at its desktop, refuses commands there, runs another Xcode, or
 another macOS for My Mac, lacks the helper, or is
 [short of disk space](#the-second-macs-disk-space), and when the connection
-fails during a try or mid-run. After that, it tries for no more lanes.
+fails during a try, or a run there ends without a result. After that, it tries
+for no more lanes.
 
 - **Lanes:** the helper sets how many there are and gives any app's check a
   free one, telling it the lane's number and
@@ -769,6 +770,15 @@ fails during a try or mid-run. After that, it tries for no more lanes.
   after a week. Pushes and checkouts hold `mirror.lock` shared, and deleting
   refs and `git gc` need it alone, so they wait for a later check while
   another check uses the mirror.
+- **Lost connection:** the evidence comes back on the connection that ran the
+  check, once it ends. When that connection fails first, the check asks the
+  host for the result over a new one, 10 times in about 5 minutes. A run that
+  had ended, passed or failed, left its evidence in its lane, so it counts and
+  nothing runs again. One that hadn't is stopped by the host, and the check
+  starts over, once, in the first lane or slots to free. A pass is recorded,
+  and the output says so, only once its evidence is here. On 2026-12-28 a check
+  that had passed there after 25 minutes was about to run whole again here
+  ([issue #299](https://github.com/jubishop/project-starter/issues/299)).
 - **Open files:** a process there starts with a limit of 256, against
   1,048,576 in an agent's session on the primary Mac, so package tests that
   passed on one failed on the other with `unable to open database file`
@@ -808,8 +818,8 @@ the slots and locks, a warning only an earlier build printed, each way to
 stop a check or a release's gate, the push gate, and the lanes: a pass and a
 failure there, two checks at once, the Simulator limit, the shared mirror, My
 Mac tests that wait for each other, each refusal, a busy host, a wait for
-whichever frees first, a lane or a validation or build slot, and a lost
-connection.
+whichever frees first, a lane or a validation or build slot, and a connection
+lost while the check runs or as its evidence comes back.
 
 ## TestFlight and App Store releases
 
