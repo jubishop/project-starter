@@ -1,9 +1,9 @@
-"""Check that each run of test-swift tests on a Simulator of its own and leaves none behind.
+"""Check that each run of test-swift tests on a muted Simulator of its own and leaves none behind.
 
-Copies of test-swift run in checkouts of their own against fake xcrun, xcodebuild, and swift commands, which keep the
-Simulators in a JSON file, replaced whole so the tests can read it at any time. The fake xcodebuild boots the
-Simulator it tests on and fails when another run has it booted. A fake crash_text.py crashes nothing; test_crash_text.py
-tests the real one.
+Copies of test-swift run in checkouts of their own against the fixture's fake xcrun, which keeps the Simulators, and
+fake xcodebuild and swift commands, which note each package they test. The fake xcodebuild boots the Simulator it tests
+on and fails when another run has it booted. A fake crash_text.py crashes nothing; test_crash_text.py tests the real
+one.
 """
 
 import json
@@ -17,11 +17,13 @@ import tempfile
 import time
 import unittest
 
-from ios_fixture import HANG_GUARD, write_tool
+from ios_fixture import FAKE, HANG_GUARD, MAC_CHMOD, RUNTIMES, TEMPLATE, XCODE, write_tool
+from test_build_slot import WRAPPER
 
 ROOT = Path(__file__).resolve().parents[3]
 TEST_SWIFT = "bundles/ios-app/tests/test-swift"
-STOPS = "bundles/ios-app/files/bin/_ios_stops.py"
+# What it imports: the bundle's modules, and the foundation's that they import.
+MODULES = ("bundles/ios-app/files/bin", "starter/bin")
 CRASH_TEXT = '''
 import os
 
@@ -31,73 +33,17 @@ def run(package, cache):
         raise RuntimeError("With .drop, the text arrived.")
     print("Crashed " + package.name + ".", flush=True)
 '''
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
 # A Simulator that no run of test-swift made, which every run must leave alone.
 FOREIGN = {"name": "iPhone 18 Pro", "udid": "FOREIGN-UDID", "state": "Shutdown"}
 # The Simulator every run shared before each had its own, which a run deletes unless a run of that version is using it.
 SHARED = {"name": "Project Starter Swift tests", "udid": "SHARED-UDID", "state": "Shutdown"}
 
-XCRUN = r'''
-import fcntl, json, os, sys, time, uuid
-path = os.environ["FAKE_SIMULATORS"]
+XCODEBUILD = f"XCODE = {XCODE!r}" + r'''
+import json, os, signal, subprocess, sys, time
 args = sys.argv[1:]
-if args[:1] != ["simctl"]:
-    sys.exit("unexpected xcrun call: " + " ".join(args))
-args = args[1:]
-
-
-def hold(name):
-    # Make the file FAKE_HOLD_<name> names, with .started added, then wait until the test makes the file itself.
-    release = os.environ.get("FAKE_HOLD_" + name)
-    if release:
-        open(release + ".started", "w").close()
-        deadline = time.monotonic() + HANG_GUARD
-        while not os.path.exists(release) and time.monotonic() < deadline:
-            time.sleep(0.05)
-
-
-if args[0] == "delete":
-    hold("delete")
-with open(path + ".lock", "w") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    with open(path) as stream:
-        state = json.load(stream)
-    devices = state["devices"]
-    if args[0] == "list" and "runtimes" in args:
-        print(json.dumps({"runtimes": [{
-            "platform": "iOS", "version": "27.0", "name": "iOS 27.0", "isAvailable": True,
-            "identifier": "''' + RUNTIME + '''", "supportedDeviceTypes": [
-                {"productFamily": "iPhone", "name": "iPhone 18 Pro",
-                 "identifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro"},
-                {"productFamily": "iPad", "name": "iPad Pro 13-inch (M6)",
-                 "identifier": "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M6"}]}]}))
-    elif args[0] == "list" and "devices" in args:
-        print(json.dumps({"devices": {"''' + RUNTIME + '''": [dict(device, isAvailable=True) for device in devices]}}))
-    elif args[0] == "create":
-        udid = str(uuid.uuid4()).upper()
-        devices.append({"name": args[1], "udid": udid, "state": "Shutdown"})
-        print(udid)
-    elif args[0] in ("shutdown", "delete"):
-        found = [device for device in devices if device["udid"] == args[1]]
-        if not found:
-            sys.exit("Invalid device: " + args[1])
-        if args[0] == "delete":
-            devices.remove(found[0])
-        else:
-            found[0]["state"] = "Shutdown"
-    else:
-        sys.exit("unexpected simctl call: " + " ".join(args))
-    with open(path + ".new", "w") as stream:
-        json.dump(state, stream)
-    os.replace(path + ".new", path)
-if args[0] == "create":
-    hold("create")
-'''
-
-XCODEBUILD = r'''
-import fcntl, json, os, signal, sys, time
-path = os.environ["FAKE_SIMULATORS"]
-args = sys.argv[1:]
+if args == ["-version"]:
+    print(XCODE)
+    sys.exit()
 
 
 def stop(number, frame):
@@ -105,42 +51,29 @@ def stop(number, frame):
     sys.exit(130)
 
 
+def simctl(*args):
+    return subprocess.run(["xcrun", "simctl", *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def simulator():
+    listed = json.loads(simctl("list", "--json", "devices"))["devices"].values()
+    return next(device for devices in listed for device in devices if device["udid"] == udid)
+
+
 signal.signal(signal.SIGINT, stop)
 udid = args[args.index("-destination") + 1].rpartition("id=")[2]
-
-
-def update(change):
-    with open(path + ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        with open(path) as stream:
-            state = json.load(stream)
-        found = [device for device in state["devices"] if device["udid"] == udid]
-        problem = change(state, found[0] if found else None)
-        with open(path + ".new", "w") as stream:
-            json.dump(state, stream)
-        os.replace(path + ".new", path)
-        return problem
-
-
-def boot(state, device):
-    if device is None:
-        return "No Simulator has the UDID " + udid
-    if device["state"] == "Booted":
-        return "Another test run is using Simulator " + device["name"]
-    device["state"] = "Booted"
-    state["tested"].append({"name": device["name"], "udid": udid, "package": os.path.basename(os.getcwd())})
-
-
 # As SwiftPM can, refuse to drop the packages resolved for another package.
 packages = args[args.index("-clonedSourcePackagesDirPath") + 1]
 if os.path.exists(packages):
     sys.exit("repository in " + packages + " has uncommitted changes")
 os.makedirs(packages)
-problem = update(boot)
-if problem:
-    sys.exit(problem)
+if simulator()["state"] == "Booted":
+    sys.exit("Another test run is using Simulator " + udid)
+simctl("bootstatus", udid, "-b")
+with open(os.environ["FAKE_TESTED"], "a") as stream:
+    stream.write(json.dumps({**simulator(), "package": os.path.basename(os.getcwd())}) + "\n")
 time.sleep(float(os.environ.get("FAKE_TEST_SECONDS", "0")))
-update(lambda state, device: device and device.update(state="Shutdown"))
+simctl("shutdown", udid)
 sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
 '''
 
@@ -149,12 +82,8 @@ sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
 SWIFT = r'''
 import json, os, sys
 assert sys.argv[1] == "test", sys.argv
-path = os.environ["FAKE_SIMULATORS"]
-with open(path) as stream:
-    state = json.load(stream)
-state["tested"].append({"name": "Mac", "package": os.path.basename(os.getcwd())})
-with open(path, "w") as stream:
-    json.dump(state, stream)
+with open(os.environ["FAKE_TESTED"], "a") as stream:
+    stream.write(json.dumps({"name": "Mac", "package": os.path.basename(os.getcwd())}) + "\n")
 sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
 '''
 
@@ -166,13 +95,20 @@ class TestSwiftTests(unittest.TestCase):
         self.work = Path(temporary.name).resolve()
         fake = self.work / "fake"
         fake.mkdir()
-        write_tool(fake, "xcrun", XCRUN)
+        write_tool(fake, "xcrun", FAKE)
         write_tool(fake, "xcodebuild", XCODEBUILD)
         write_tool(fake, "swift", SWIFT)
-        self.simulators = self.work / "simulators.json"
-        self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
-        self.env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
-                    "FAKE_SIMULATORS": str(self.simulators), "PYTHONDONTWRITEBYTECODE": "1"}
+        self.simulators, self.tests = self.work / "simulators.json", self.work / "tested.jsonl"
+        self.set_simulators(TEMPLATE, FOREIGN)
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith(("FAKE_", "IOS_APP_"))}
+        self.env.update(PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", HOME=str(self.work / "home"),
+                        PYTHONDONTWRITEBYTECODE="1", FAKE_SIMULATORS=str(self.simulators), FAKE_TESTED=str(self.tests),
+                        FAKE_EVENTS=str(self.work / "events.jsonl"), FAKE_RUNTIMES=json.dumps(RUNTIMES),
+                        IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="0")
+        if sys.platform != "darwin":
+            (fake / "mac-chmod").write_text(MAC_CHMOD)
+            (fake / "mac-chmod").chmod(0o755)
+            self.env["IOS_APP_CHECK_CHMOD"] = str(fake / "mac-chmod")
         self.runs = []
         self.addCleanup(self.stop_runs)
         # A run would inherit a signal this suite ignores, SIGHUP under nohup or SIGINT in a shell's background job; it
@@ -193,7 +129,11 @@ class TestSwiftTests(unittest.TestCase):
         for name in names:
             path = self.work / checkout / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / name, path)
+            if (ROOT / name).is_dir():
+                shutil.copytree(ROOT / name, path, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("__pycache__", ".cache"))
+            else:
+                shutil.copy2(ROOT / name, path)
 
     def add_package(self, checkout, bundle, name, platforms=".iOS(.v26)"):
         package = self.work / checkout / "bundles" / bundle / "tests" / name / "Package.swift"
@@ -202,7 +142,7 @@ class TestSwiftTests(unittest.TestCase):
 
     def start(self, checkout, command=TEST_SWIFT, *args, **env):
         """Start test-swift, or a command that runs it, from a checkout of its own that holds one test package."""
-        self.copy(checkout, TEST_SWIFT, STOPS)
+        self.copy(checkout, TEST_SWIFT, *MODULES)
         (self.work / checkout / TEST_SWIFT).with_name("crash_text.py").write_text(CRASH_TEXT)
         self.add_package(checkout, "ios-app", "SomeTests")
         run = subprocess.Popen([sys.executable, str(self.work / checkout / command), *args], env={**self.env, **env},
@@ -222,13 +162,26 @@ class TestSwiftTests(unittest.TestCase):
         stdout, stderr = run.communicate(timeout=HANG_GUARD)
         return run.returncode, stdout + stderr
 
-    def state(self):
-        return json.loads(self.simulators.read_text())
+    def set_simulators(self, *devices):
+        """Give the Mac these Simulators, once no package has been tested."""
+        self.simulators.write_text(json.dumps({"default": {"runtime-27-0": devices}}))
+        self.tests.unlink(missing_ok=True)
+
+    def left(self):
+        """Return each Simulator there is but the templates, which stay for later runs, having found no data that a
+        deleted one left behind."""
+        self.assertEqual(list((self.work / "temporary").glob("Deleting-*")), [])
+        return [device for listed in json.loads(self.simulators.read_text()).values() for devices in listed.values()
+                for device in devices if not device["name"].startswith("ios-app-template ")]
+
+    def packages_tested(self):
+        """Return each package that a run began to test, with the Simulator it was tested on, as that had booted."""
+        return [json.loads(line) for line in self.tests.read_text().splitlines()] if self.tests.exists() else []
 
     def wait_until_testing(self, count, run):
         """Wait until count runs have started testing, the last of them run."""
         deadline = time.monotonic() + HANG_GUARD
-        while len(self.state()["tested"]) < count:
+        while len(self.packages_tested()) < count:
             if run.poll() is not None:
                 self.fail("test-swift ended before testing: " + self.finish(run)[1])
             self.assertLess(time.monotonic(), deadline, "test-swift never started testing")
@@ -239,22 +192,22 @@ class TestSwiftTests(unittest.TestCase):
         for run in runs:
             status, output = self.finish(run)
             self.assertEqual(status, 0, output)
-        tested = self.state()["tested"]
+        tested = self.packages_tested()
         self.assertEqual(len({simulator["udid"] for simulator in tested}), 2, tested)
         self.assertEqual(sorted(checkout for checkout in ("first", "second") for simulator in tested
                                 if checkout in simulator["name"]), ["first", "second"], tested)
-        self.assertEqual(self.state()["devices"], [FOREIGN])
+        self.assertEqual(self.left(), [FOREIGN])
 
     def test_a_run_tests_every_bundles_packages_or_only_those_of_the_bundles_named(self):
         self.add_package("checkout", "clip-art", "OtherTests")
         for args, packages, crashes in (((), ["OtherTests", "SomeTests"], 1), (("ios-app",), ["SomeTests"], 1),
                                         (("clip-art",), ["OtherTests"], 0)):
             with self.subTest(args):
-                self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
+                self.set_simulators(TEMPLATE, FOREIGN)
                 shutil.rmtree(self.work / "checkout/bundles/ios-app", ignore_errors=True)
                 status, output = self.finish(self.start("checkout", TEST_SWIFT, *args))
                 self.assertEqual(status, 0, output)
-                self.assertEqual([run["package"] for run in self.state()["tested"]], packages)
+                self.assertEqual([run["package"] for run in self.packages_tested()], packages)
                 self.assertEqual(output.count("Crashed CrashText."), crashes, output)
         shutil.rmtree(self.work / "checkout/bundles/ios-app")
         status, output = self.finish(self.start("checkout", TEST_SWIFT, "vps-service"))
@@ -266,14 +219,14 @@ class TestSwiftTests(unittest.TestCase):
         self.add_package("checkout", "app-sync", "ServerTests", ".macOS(.v26)")
         status, output = self.finish(self.start("checkout", TEST_SWIFT, "app-sync"))
         self.assertEqual(status, 0, output)
-        self.assertEqual([(run["package"], run["name"] == "Mac") for run in self.state()["tested"]],
+        self.assertEqual([(run["package"], run["name"] == "Mac") for run in self.packages_tested()],
                          [("ServerTests", True), ("PhoneTests", False)])
         self.assertIn("Swift package tests passed on the Mac: ServerTests; for iOS in the Simulator: PhoneTests.", output)
         shutil.rmtree(self.work / "checkout/bundles")
         self.add_package("checkout", "app-sync", "ServerTests", ".macOS(.v26)")
         status, output = self.finish(self.start("checkout", TEST_SWIFT, "app-sync", FAKE_TEST_STATUS="1"))
         self.assertEqual(status, 1, output)
-        self.assertNotIn("Created Simulator", output)
+        self.assertNotIn("Cloned", output)
         self.assertNotIn("passed", output)
 
     def test_each_package_starts_without_the_packages_resolved_for_another(self):
@@ -283,20 +236,20 @@ class TestSwiftTests(unittest.TestCase):
         resolved.mkdir(parents=True)
         status, output = self.finish(self.start("checkout"))
         self.assertEqual(status, 0, output)
-        self.assertEqual(len(self.state()["tested"]), 2, output)
+        self.assertEqual(len(self.packages_tested()), 2, output)
         self.assertFalse(resolved.exists())
 
     def test_a_failed_run_deletes_its_simulator(self):
         status, output = self.finish(self.start("checkout", FAKE_TEST_STATUS="65"))
         self.assertNotEqual(status, 0, output)
-        self.assertEqual(len(self.state()["tested"]), 1)
-        self.assertEqual(self.state()["devices"], [FOREIGN])
+        self.assertEqual(len(self.packages_tested()), 1)
+        self.assertEqual(self.left(), [FOREIGN])
 
     def test_a_run_fails_when_a_real_crash_sends_its_text(self):
         status, output = self.finish(self.start("checkout", FAKE_LEAK="1"))
         self.assertEqual(status, 1, output)
         self.assertIn("With .drop, the text arrived.", output)
-        self.assertEqual(self.state()["devices"], [FOREIGN])
+        self.assertEqual(self.left(), [FOREIGN])
 
     def test_a_run_deletes_the_simulators_of_killed_runs_but_not_of_running_ones(self):
         killed = self.start("killed", FAKE_TEST_SECONDS=str(HANG_GUARD))
@@ -307,51 +260,78 @@ class TestSwiftTests(unittest.TestCase):
         self.wait_until_testing(2, running)
         status, output = self.finish(self.start("finished"))
         self.assertEqual(status, 0, output)
-        running_simulator = self.state()["tested"][1]
-        self.assertEqual({device["udid"] for device in self.state()["devices"]},
+        running_simulator = self.packages_tested()[1]
+        self.assertEqual({device["udid"] for device in self.left()},
                          {FOREIGN["udid"], running_simulator["udid"]})
         # A terminated run stops its tests and deletes its Simulator too.
         running.terminate()
         status, output = self.finish(running)
         self.assertNotEqual(status, 0, output)
-        self.assertEqual([device["udid"] for device in self.state()["devices"]], [FOREIGN["udid"]])
+        self.assertEqual([device["udid"] for device in self.left()], [FOREIGN["udid"]])
+
+    def test_makes_the_template_that_mutes_its_simulator_under_a_build_slot_it_gives_back(self):
+        wrappers, slot = self.work / "wrappers", self.work / "build-slot"
+        wrappers.mkdir()
+        write_tool(wrappers, "build-slots", WRAPPER)
+        (wrappers / "xcodebuild").symlink_to("build-slots")
+        self.set_simulators(FOREIGN)
+        status, output = self.finish(self.start("checkout", FAKE_BUILD_SLOT=str(slot),
+                                                PATH=f"{wrappers}{os.pathsep}{self.env['PATH']}"))
+        self.assertEqual(status, 0, output)
+        self.assertIn(f"Making {TEMPLATE['name']}", output)
+        (tested,) = self.packages_tested()
+        self.assertEqual((tested["volume"], tested["services"]), (0, []))
+        self.assertEqual(self.left(), [FOREIGN])
+        # xcodebuild takes a slot of its own, which it would wait for forever if the run still held this one.
+        self.assertEqual([json.loads(line)[:2] for line in Path(f"{slot}.taken").read_text().splitlines()],
+                         [["xcodebuild", TEST_SWIFT], ["xcodebuild", "test"]])
+
+    def test_a_run_deletes_the_template_that_a_killed_one_was_making(self):
+        self.set_simulators(FOREIGN)
+        killed = self.start("killed", FAKE_HOLD_boot=str(self.work / "boot"))
+        self.wait_for(self.work / "boot.started", killed)
+        os.killpg(killed.pid, signal.SIGKILL)
+        killed.communicate(timeout=HANG_GUARD)
+        self.assertEqual(len(self.left()), 2)
+        status, output = self.finish(self.start("finished"))
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.left(), [FOREIGN])
 
     def test_a_closed_terminal_or_ctrl_c_deletes_the_simulator_whatever_stop_follows(self):
         for number in (signal.SIGHUP, signal.SIGINT):
             with self.subTest(number.name):
-                self.simulators.write_text(json.dumps({"devices": [FOREIGN], "tested": []}))
-                delete = self.work / f"{number.name}-delete"
-                run = self.start(number.name, FAKE_TEST_SECONDS=str(HANG_GUARD), FAKE_HOLD_delete=str(delete))
+                self.set_simulators(TEMPLATE, FOREIGN)
+                shutdown = self.work / f"{number.name}-shutdown"
+                run = self.start(number.name, FAKE_TEST_SECONDS=str(HANG_GUARD), FAKE_HOLD_shutdown=str(shutdown))
                 self.wait_until_testing(1, run)
                 os.killpg(run.pid, number)
-                self.wait_for(f"{delete}.started", run)
+                self.wait_for(f"{shutdown}.started", run)
                 for second in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
                     os.killpg(run.pid, second)
                     time.sleep(0.2)
-                delete.touch()
+                shutdown.touch()
                 status, output = self.finish(run)
                 self.assertEqual(status, 130, output)
-                self.assertEqual(self.state()["devices"], [FOREIGN], output)
+                self.assertEqual(self.left(), [FOREIGN], output)
 
-    def test_a_stop_while_simctl_creates_the_simulator_deletes_it(self):
-        create = self.work / "create"
-        run = self.start("checkout", FAKE_HOLD_create=str(create))
-        self.wait_for(f"{create}.started", run)
+    def test_a_stop_while_simctl_clones_the_simulator_deletes_it(self):
+        clone = self.work / "clone"
+        run = self.start("checkout", FAKE_HOLD_clone=str(clone))
+        self.wait_for(f"{clone}.started", run)
         os.killpg(run.pid, signal.SIGINT)
         time.sleep(0.2)
-        create.touch()
+        clone.touch()
         status, output = self.finish(run)
         self.assertEqual(status, 130, output)
-        self.assertEqual(self.state(), {"devices": [FOREIGN], "tested": []}, output)
+        self.assertEqual((self.left(), self.packages_tested()), ([FOREIGN], []), output)
 
     def test_ctrl_c_on_bin_check_lets_the_swift_tests_delete_their_simulator(self):
         checkout = self.work / "checkout"
-        self.copy("checkout", "bin/check", "bin/sync", ".github/workflows/check.yml", TEST_SWIFT, STOPS)
+        self.copy("checkout", "bin/check", "bin/sync", ".github/workflows/check.yml", "starter", TEST_SWIFT, *MODULES)
         (checkout / "bundles/ios-app/bundle.json").write_text('{"description": "A sample bundle."}\n')
         self.add_package("checkout", "clip-art", "OtherTests")
         (checkout / "bundles/clip-art/bundle.json").write_text(
             '{"description": "Another bundle.", "gitignore": [".build/"]}\n')
-        shutil.copytree(ROOT / "starter", checkout / "starter", ignore=shutil.ignore_patterns("__pycache__", ".cache"))
         (checkout / "docs").mkdir()
         (checkout / "docs/README.md").write_text("# Design\n")
         for tests in ("tests", "bundles/clip-art/tests", "bundles/ios-app/tests"):
@@ -373,22 +353,22 @@ class TestSwiftTests(unittest.TestCase):
         self.assertEqual(status, -signal.SIGINT, output)
         self.assertIn("The Swift packages of ios-app changed", output)
         self.assertIn("test-swift stopped before it finished.", output)
-        self.assertEqual(self.state()["devices"], [FOREIGN], output)
+        self.assertEqual(self.left(), [FOREIGN], output)
 
     def test_a_run_deletes_the_shared_simulator_of_earlier_versions_but_no_other(self):
         similar = dict(FOREIGN, name="Project Starter Swift tests 2", udid="SIMILAR-UDID")
-        self.simulators.write_text(json.dumps({"devices": [FOREIGN, SHARED, similar], "tested": []}))
+        self.set_simulators(TEMPLATE, FOREIGN, SHARED, similar)
         status, output = self.finish(self.start("checkout"))
         self.assertEqual(status, 0, output)
         self.assertIn("Deleted Simulator Project Starter Swift tests, which an earlier run left behind.", output)
-        self.assertEqual(self.state()["devices"], [FOREIGN, similar])
+        self.assertEqual(self.left(), [FOREIGN, similar])
 
     def test_a_run_leaves_the_shared_simulator_while_a_run_of_an_earlier_version_tests_on_it(self):
         booted = dict(SHARED, state="Booted")
-        self.simulators.write_text(json.dumps({"devices": [FOREIGN, booted], "tested": []}))
+        self.set_simulators(TEMPLATE, FOREIGN, booted)
         status, output = self.finish(self.start("checkout"))
         self.assertEqual(status, 0, output)
-        self.assertEqual(self.state()["devices"], [FOREIGN, booted])
+        self.assertEqual(self.left(), [FOREIGN, booted])
 
 
 if __name__ == "__main__":

@@ -6,13 +6,13 @@ Mac itself for a test package whose manifest names macOS and not iOS, such as a 
 bundle's tests folder, named for its own folder and ending in Tests, depends on the package it tests by path. Each run
 tests on a Simulator of its own, of the newest iPhone on the newest iOS runtime, named for its checkout and process ID,
 and deletes it afterward, so concurrent checkouts never share one; it first deletes the Simulators of earlier runs that
-have ended, such as killed ones, and the one earlier versions shared. For ios-app, it then crashes a small program for
-real, on the Mac, and checks what that sends (crash_text.py). The builds and the last run's results stay in .cache/swift
-in this checkout, and the packages Xcode resolved are removed after each run. Needs Xcode with an iOS Simulator runtime,
-on Apple silicon.
+have ended, such as killed ones, and the one earlier versions shared. Its Simulator is muted, since it clones the
+template that bin/check-ios clones, which it makes when there is none, as bin/new-simulator does. For ios-app, it then
+crashes a small program for real, on the Mac, and checks what that sends (crash_text.py). The builds and the last run's
+results stay in .cache/swift in this checkout, and the packages Xcode resolved are removed after each run. Needs Xcode
+with an iOS Simulator runtime, on Apple silicon.
 """
-from contextlib import suppress
-import json
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
@@ -22,89 +22,45 @@ import sys
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "files/bin"))
+ROOT = HERE.parents[2]
+# The bundle's modules import the foundation's, which a sync puts beside them.
+sys.path[:0] = [str(HERE.parent / "files/bin"), str(ROOT / "starter/bin")]
+import _ios_app as app  # noqa: E402
+import _ios_build_slot as build_slot  # noqa: E402
+import _ios_simulators as simulators  # noqa: E402
 import _ios_stops as stops  # noqa: E402
 import crash_text  # noqa: E402
 
-ROOT = HERE.parents[2]
 CACHE = ROOT / ".cache/swift"
 # A run names its Simulator for its checkout and process ID, so a later run can tell whether the run that made it ended.
-SIMULATOR = re.compile(r"Project Starter Swift tests in .+, process (?P<pid>\d+)")
-# Every run shared this Simulator before each had its own, and nothing creates it now.
-SHARED = "Project Starter Swift tests"
-# Simulator tools can hang under heavy load, so each call gets this long.
-TOOL_SECONDS = 300
-
-
-def simctl(*args):
-    """Run simctl in a session of its own, so a Ctrl-C can't end it amid creating or deleting a Simulator."""
-    return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True,
-                          timeout=TOOL_SECONDS, start_new_session=True).stdout
-
-
-def note(text, stream):
-    """Report on a Simulator, though the output may have nowhere to go, as once a terminal has closed."""
-    with suppress(OSError):
-        print(text, file=stream, flush=True)
-
-
-def ended(pid):
-    """Report whether no process has this ID; one another user's process holds doesn't count as ended."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except (PermissionError, OverflowError):
-        pass
-    return False
-
-
-def delete(udid):
-    """Delete a Simulator, booted or not, and return whether it is gone, saying why when it isn't; never raise, since it
-    runs after the tests."""
-    try:
-        simctl("delete", udid)
-    except subprocess.SubprocessError as error:
-        detail = (getattr(error, "stderr", None) or str(error)).strip()
-        # Another run deleted it first.
-        if "Invalid device" in detail:
-            return True
-        note(detail + "\nSimulator " + udid + " was not deleted. Delete it with: xcrun simctl delete " + udid,
-             sys.stderr)
-        return False
-    return True
+# Every run shared the one without them before each had its own, and nothing creates it now.
+SIMULATOR = re.compile(r"Project Starter Swift tests(?: in .+, process (?P<pid>\d+))?")
 
 
 def delete_left_behind():
-    """Delete the Simulators of earlier runs whose processes have ended, and the shared one of earlier versions once
-    it is shut down. One whose process ID is in use may be another checkout's run, and a shared one not shut down may
-    be an earlier version's, so they stay; Simulators no run named are never touched."""
-    for devices in json.loads(simctl("list", "-j", "devices"))["devices"].values():
-        for device in devices:
-            match = SIMULATOR.fullmatch(device["name"])
-            if match:
-                left = ended(int(match["pid"]))
-            else:
-                left = device["name"] == SHARED and device["state"] == "Shutdown"
-            if left and delete(device["udid"]):
-                print("Deleted Simulator " + device["name"] + ", which an earlier run left behind.", flush=True)
+    """Delete the Simulators of earlier runs whose processes have ended, with any template that one was making, and the
+    shared one of earlier versions once it is shut down. One whose process ID is in use may be another checkout's run,
+    and a shared one not shut down may be an earlier version's, so they stay; Simulators no run named are never
+    touched."""
+    # A template in the making has the name of a check's Simulator, and this deletes those of ended checks too.
+    simulators.delete_left_behind()
+    for match, device in simulators.named(SIMULATOR):
+        left = simulators.ended(int(match["pid"])) if match["pid"] else device["state"] == "Shutdown"
+        if left and simulators.delete(device["udid"]):
+            print("Deleted Simulator " + match[0] + ", which an earlier run left behind.", flush=True)
 
 
-def create_simulator():
-    """Create this run's Simulator of the newest iPhone on the newest iOS runtime, and return its UDID. simctl lists a
-    runtime's device types newest first."""
-    runtimes = [runtime for runtime in json.loads(simctl("list", "-j", "runtimes", "available"))["runtimes"]
-                if runtime["platform"] == "iOS"]
-    if not runtimes:
-        raise RuntimeError("Install an iOS Simulator runtime, such as with xcodebuild -downloadPlatform iOS.")
-    runtime = max(runtimes, key=lambda runtime: [int(part) for part in runtime["version"].split(".")])
-    iphones = [kind["identifier"] for kind in runtime["supportedDeviceTypes"] if kind["productFamily"] == "iPhone"]
-    if not iphones:
-        raise RuntimeError(runtime["name"] + " supports no iPhone.")
+def boot(_label, udid):
+    simulators.capture("xcrun", "simctl", "bootstatus", udid, "-b", timeout=simulators.BOOT_MINUTES * 60)
+
+
+def clone_simulator(held):
+    """Clone this run's muted Simulator, of the newest iPhone on the newest iOS runtime, have the stack held delete it,
+    and return its UDID. Making a missing template takes a build slot where a wrapper limits builds, and gives it back
+    before the tests, whose xcodebuild takes its own."""
     name = "Project Starter Swift tests in " + ROOT.name + ", process " + str(os.getpid())
-    udid = simctl("create", name, iphones[0], runtime["identifier"]).strip()
-    note("Created Simulator " + name + " (" + udid + ") on " + runtime["name"] + ".", sys.stdout)
-    return udid
+    return simulators.clone_template(*simulators.newest_kind("iPhone"), name, held, simulators.delete_unfinished, boot,
+                                     build_slot.held(app.environment(), ROOT))
 
 
 def runs_on_mac(package):
@@ -146,29 +102,25 @@ def main():
 
 def test_in_simulator(packages, crashes):
     """Test the packages on one new Simulator, and then, when told to, what a real crash sends."""
-    udid = None
     try:
-        with stops.held():
-            udid = create_simulator()
-        destination = "platform=iOS Simulator,id=" + udid
-        for package in packages:
-            results = CACHE / "results" / (package.name + ".xcresult")
-            # Each run's logs and results replace the last run's, so the cache holds one build.
-            shutil.rmtree(CACHE / "DerivedData/Logs", ignore_errors=True)
-            shutil.rmtree(results, ignore_errors=True)
-            # SwiftPM can refuse to drop what another package, or a killed run, had it check out.
-            shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
-            print("Testing " + package.name + " for iOS in the Simulator.", flush=True)
-            subprocess.run(["xcodebuild", "test", "-quiet", "-scheme", package.name + "-Package",
-                            "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
-                            "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
-                            "-resultBundlePath", str(results)], cwd=package, check=True)
-        if crashes:
-            crash_text.run(HERE / "CrashText", CACHE)
+        with ExitStack() as held:
+            destination = "platform=iOS Simulator,id=" + clone_simulator(held)
+            for package in packages:
+                results = CACHE / "results" / (package.name + ".xcresult")
+                # Each run's logs and results replace the last run's, so the cache holds one build.
+                shutil.rmtree(CACHE / "DerivedData/Logs", ignore_errors=True)
+                shutil.rmtree(results, ignore_errors=True)
+                # SwiftPM can refuse to drop what another package, or a killed run, had it check out.
+                shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
+                print("Testing " + package.name + " for iOS in the Simulator.", flush=True)
+                subprocess.run(["xcodebuild", "test", "-quiet", "-scheme", package.name + "-Package",
+                                "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
+                                "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
+                                "-resultBundlePath", str(results)], cwd=package, check=True)
+            if crashes:
+                crash_text.run(HERE / "CrashText", CACHE)
     finally:
         with stops.held():
-            if udid:
-                delete(udid)
             # sentry-cocoa's binary artifacts take over 3 GB once resolved; SwiftPM's own cache restores them next run.
             shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
 
@@ -181,6 +133,7 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("test-swift stopped before it finished.", file=sys.stderr)
         sys.exit(130)
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+    except (simulators.SimulatorFailure, build_slot.NoBuildSlot, OSError, ValueError, KeyError, RuntimeError,
+            subprocess.SubprocessError) as error:
         print(getattr(error, "stderr", None) or error, file=sys.stderr)
         sys.exit(1)

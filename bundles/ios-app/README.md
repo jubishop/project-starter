@@ -381,7 +381,8 @@ it to, had VoiceOver read aloud from the Mac
 ([issue #287](https://github.com/jubishop/project-starter/issues/287)). So
 `bin/new-simulator` clones the [check's template](#simulator-templates), or another
 device type's, under the name its caller gives. Both follow the template's rules,
-since both use `clone_template()` in `bin/_ios_simulators.py`:
+since both use `clone_template()` in `bin/_ios_simulators.py`, as this
+repository's own [`tests/test-swift`](tests/test-swift) does:
 
 - **Who deletes it:** its caller. A check deletes only Simulators named as its own
   or as a template, and the command refuses such a name. A stop before it has

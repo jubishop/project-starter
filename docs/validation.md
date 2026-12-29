@@ -257,11 +257,15 @@ The bundles' Swift packages keep their tests in `bundles/<name>/tests`, which
 never syncs. `bundles/ios-app/tests/test-swift` runs them for iOS in the
 Simulator, or only those of the bundles it is given. It runs a test package
 whose manifest names macOS and not iOS, such as a server's, on the Mac itself. A
-run with any for iOS creates a Simulator of its own, named for its checkout and
+run with any for iOS clones a Simulator of its own, named for its checkout and
 process ID, and deletes it afterward, so concurrent checkouts never share one,
 and first deletes those of ended runs, such as killed ones. That adds at most a
 few seconds to a run of about 25 on a warm build, where a Mac-wide lock on one
-shared Simulator would make a concurrent run wait out the other. A run also
+shared Simulator would make a concurrent run wait out the other. Its Simulator is
+[muted](../bundles/ios-app/README.md#muted-simulators), since it clones the
+[template](../bundles/ios-app/README.md#simulator-templates) that `bin/check-ios`
+clones ([issue #306](https://github.com/jubishop/project-starter/issues/306)). It
+makes a missing one under a build slot, which takes about two minutes. A run also
 deletes the Simulator earlier versions shared, named exactly "Project Starter
 Swift tests", once it is shut down. A run stopped by Ctrl-C, a SIGTERM, or a
 closed terminal still deletes its own, and `bin/check`, stopped so, waits for
