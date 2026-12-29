@@ -293,7 +293,14 @@ class Release(Fixture):
             stream.flush()
             result = self.run_command("bin/testflight", code=1)
         self.assertIn(f"Another release command holds {lock}: pid 1: bin/appstore elsewhere.", result.stderr)
-        # What only the person who ran the release can settle files nothing: the changes, the commit, and the lock.
+        self.write_state("gh.json", {"signed_out": True})
+        self.assertIn("gh is not signed in to github.com", self.run_command("bin/testflight", code=1).stderr)
+        self.write_state("gh.json", {})
+        status, output = self.run_in_terminal("n\n", "bin/testflight")
+        self.assertEqual(status, 1, output)
+        self.assertIn("Stopped without the drafted notes.", output)
+        # What only the person who ran the release can settle files nothing: the changes, the commit, the lock, the
+        # sign-in, and the notes.
         self.assertEqual([(arguments[1], "Set ASC_KEY_ID" in body, "in Sentry" in body)
                           for arguments, body in self.filed()],
                          [("create", True, False), ("create", False, True), ("comment", False, True)])
@@ -380,6 +387,23 @@ class Release(Fixture):
         self.assertEqual([(arguments[1], "MARKETING_VERSION" in body, "releaseGate must be" in body)
                           for arguments, body in filed], [("create", True, False), ("create", False, True)])
         self.assertIn(f"releasing a version it couldn't read from {head[:12]}.", filed[-1][1])
+
+    def test_a_release_that_crashes_files_its_traceback(self):
+        # An answer without the build that the release asked for, once it is uploaded and tagged.
+        self.asc.fail("GET", "/v1/builds/build-10", 200)
+        result = self.run_command("bin/testflight", code=1)
+        self.assertIn("KeyError: 'data'", result.stderr)
+        [(arguments, body)] = self.filed()
+        self.assertEqual(arguments[3],
+                         "Fix the failed TestFlight release: bin/testflight crashed with KeyError ('data')")
+        self.assertRegex(body, r'\n  File "bin/_app_store_connect\.py", line \d+, in ')
+        self.assertIn("\nKeyError: 'data'\n```\n", body)
+        self.use_build_secrets("")
+        (self.base / "build.env").write_bytes(b"APP_KEY=server-key\xff\n")
+        self.run_command("bin/testflight", code=1)
+        arguments, body = self.filed()[-1]
+        self.assertIn("crashed with UnicodeDecodeError ('utf-8' codec can't decode byte", arguments[3])
+        self.assertNotIn("server-key", body)
 
     def test_a_failure_that_cannot_be_filed_still_ends_the_release_with_its_own_error(self):
         self.write_state("gh.json", {"issues_fail": True})
@@ -481,6 +505,7 @@ class Release(Fixture):
                 # xcodebuild was interrupted, not killed, so its compilers stop before its derived data goes.
                 self.assertTrue(self.archives()[-1]["interrupted"])
                 self.assertEqual([path.name for path in folder.iterdir()], ["archive.log"])
+                self.assertEqual(self.filed(), [])
 
 
 class Testers(Fixture):

@@ -9,13 +9,16 @@ The template's history, oldest first: the app at 0.9.1, tagged v0.9.1b8, the bui
 have; a version change to 1.0, tagged v1.0b9, the live App Store build; an app change; and a documentation change.
 """
 
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import pty
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.dont_write_bytecode = True
@@ -199,7 +202,7 @@ if tool == "sentry":
 if tool == "gh":
     found = state("GH_STATE")
     if args[:2] == ["auth", "status"]:
-        finish()
+        finish(int("signed_out" in found))
     if args[:2] == ["issue", "list"]:
         if found.get("issues_fail"):
             print("HTTP 502: Bad Gateway", file=sys.stderr)
@@ -339,6 +342,24 @@ class Fixture(unittest.TestCase):
         if code is not None:
             self.assertEqual(result.returncode, code, (args, result.stdout, result.stderr))
         return result
+
+    def run_in_terminal(self, answer, *args):
+        """Run a command in a terminal where someone types this answer, and return its exit status and output."""
+        ours, terminal = pty.openpty()
+        self.addCleanup(os.close, ours)
+        os.write(ours, answer.encode())
+        process = subprocess.Popen([str(self.repo / args[0]), *args[1:]], cwd=self.repo, env=self.env,
+                                   stdin=terminal, stdout=terminal, stderr=terminal)
+        os.close(terminal)
+        guard, output = threading.Timer(HANG_GUARD, process.kill), b""
+        guard.start()
+        # Linux ends the output of a terminal that the command has closed with an error.
+        with suppress(OSError):
+            while part := os.read(ours, 4096):
+                output += part
+        status = process.wait()
+        guard.cancel()
+        return status, output.decode()
 
     def git(self, *args, git_dir=None):
         command = ["git", *(["--git-dir", str(git_dir)] if git_dir else []), *args]
