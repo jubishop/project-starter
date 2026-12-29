@@ -254,17 +254,26 @@ def main(prog):
         return release(prog, args)
     except asc.Unready:
         raise
-    except (*rel.FAILURES, OSError, subprocess.CalledProcessError) as error:
+    except (*rel.FAILURES, OSError, subprocess.CalledProcessError, SystemExit) as error:
+        # Settings that are missing or wrong end it with SystemExit.
         track(error, started)
         raise
+
+
+def set_version():
+    """Return the version that the checkout sets, or None when its settings or version file, which may be what stopped
+    the release, can't say."""
+    try:
+        return rel.read_version(rel.settings(sentry=False))
+    except (asc.Failure, SystemExit):
+        return None
 
 
 def track(error, started):
     """File the failure as a GitHub issue. Without one, the release still fails with its own error."""
     try:
-        version = rel.read_version(rel.settings(sentry=False))
         url = release_issue.file("bin/testflight", error, started, rel.STEPS[-1],
-                                 rel.git("rev-parse", "--short=12", "HEAD"), version)
+                                 rel.git("rev-parse", "--short=12", "HEAD"), set_version())
     except (*rel.FAILURES, OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as problem:
         log(f"==> Couldn't file a GitHub issue about this failure: {problem}")
     else:

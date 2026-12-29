@@ -58,9 +58,12 @@ def _changed(found, base, commit):
 
 
 def _read(path, commit):
+    """Return the file's text, which is empty for one that isn't text, or None without the file."""
     try:
         return app.git("show", f"{commit}:{path}") if commit else (app.ROOT / path).read_text()
-    except (OSError, UnicodeDecodeError, subprocess.CalledProcessError):
+    except UnicodeDecodeError:
+        return ""
+    except (OSError, subprocess.CalledProcessError):
         return None
 
 

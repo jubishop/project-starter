@@ -67,7 +67,8 @@ def failed_check(since):
 
 def description(command, error, since, step, commit, version):
     now = datetime.now().astimezone()
-    lines = [f"`{command}` failed on {now:%Y-%m-%d} at {now:%H:%M %Z}, releasing version {version} from {commit}. Its "
+    released = f"version {version}" if version else "a version it couldn't read"
+    lines = [f"`{command}` failed on {now:%Y-%m-%d} at {now:%H:%M %Z}, releasing {released} from {commit}. Its "
              f"last step was: {scrubbed(step)}", "", quoted(scrubbed(error))]
     found = failed_check(since)
     if found:

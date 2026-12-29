@@ -250,7 +250,9 @@ def query_problem(name, texts, outputs):
                 if beside != path and Path(beside).parent == Path(path).parent:
                     lines = list(LOGGED.finditer(log))
                     found += unfinished_queries(log, lines, start, end)
-                    during = [line[0] for line in lines if start <= datetime.fromisoformat(line[1]) <= end]
+                    # A logged line can hold characters that also end a line, such as a carriage return.
+                    during = [app.LOG_QUOTE + part for line in lines if start <= datetime.fromisoformat(line[1]) <= end
+                              for part in line[0].splitlines()]
                     ends.append("\n".join([f"The end of its log in that test, from {beside}:", *during[-LAST_LINES:]]))
             problems += [problem for _, _, problem in found if problem]
             late = [((began - start).total_seconds() + STEP_SECONDS, (since - start).total_seconds())

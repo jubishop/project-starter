@@ -57,6 +57,9 @@ UNFINISHED_BUNDLE = re.compile(r"IDEResultKit: Warning: While writing a result b
 TERMINAL_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 # bin/check-swift-results's exit status for a test run whose only failures came from outside its tests.
 OUTSIDE = 3
+# How each line begins that bin/check-swift-results quotes from an app's own log. bin/check-ios shows it but keeps it
+# out of its report, since a release quotes that in a GitHub issue that may be public.
+LOG_QUOTE = "  | "
 LANE_NAME = re.compile(r"[a-z][a-z0-9-]*")
 CONFIG_KEY = re.compile(r"[A-Za-z][A-Za-z0-9-]*(?:\.[^\s.]+)*\.[A-Za-z][A-Za-z0-9-]*")
 

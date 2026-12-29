@@ -100,6 +100,12 @@ class LandingCheckTests(LandingFixture):
         self.commit("Test no package")
         self.assert_selects("LaunchTests")
 
+    def test_a_file_beside_the_ui_tests_that_is_not_text_selects_the_smoke_tests(self):
+        (self.repo / "ios/AppUITests/Row.png").write_bytes(b"\x89PNG")
+        self.assert_selects("LaunchTests")
+        self.commit("Add a picture")
+        self.assert_selects("LaunchTests")
+
     def test_a_removed_test_file_selects_nothing_of_its_own(self):
         (self.repo / "ios/AppUITests/FormTests.swift").unlink()
         self.write_map(covers={name: globs for name, globs in COVERS.items() if name != "FormTests"},

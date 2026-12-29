@@ -367,6 +367,20 @@ class Release(Fixture):
             self.assertIn("Sentry lists no DWARF debug file", result.stderr)
         self.assertEqual([arguments[1] for arguments, _ in self.filed()], ["create", "comment"])
 
+    def test_a_version_file_or_settings_that_a_release_cannot_use_file_an_issue_too(self):
+        self.commit("Set two versions", {VERSION_FILE: "MARKETING_VERSION = 1.0\nMARKETING_VERSION = 1.1\n"})
+        result = self.run_command("bin/testflight", code=1)
+        self.assertIn(f"error: {VERSION_FILE} must set MARKETING_VERSION to one version", result.stderr)
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"]["releaseGate"] = []
+        head = self.commit("Drop the gate", {".project-starter.json": json.dumps(manifest, indent=2) + "\n"})
+        result = self.run_command("bin/testflight", code=1)
+        self.assertIn("settings are wrong: releaseGate must be ", result.stderr)
+        filed = self.filed()
+        self.assertEqual([(arguments[1], "MARKETING_VERSION" in body, "releaseGate must be" in body)
+                          for arguments, body in filed], [("create", True, False), ("create", False, True)])
+        self.assertIn(f"releasing a version it couldn't read from {head[:12]}.", filed[-1][1])
+
     def test_a_failure_that_cannot_be_filed_still_ends_the_release_with_its_own_error(self):
         self.write_state("gh.json", {"issues_fail": True})
         result = self.run_command("bin/testflight", code=1, env={"FAKE_GATE_STATUS": "3"})

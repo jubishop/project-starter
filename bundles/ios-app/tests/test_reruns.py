@@ -8,6 +8,8 @@ that timed out are cut down from Screenr's that day (jubishop/screenr#981), and 
 
 from datetime import datetime, timedelta
 import json
+from pathlib import Path
+import re
 import unittest
 
 from ios_fixture import PS, Fixture
@@ -270,7 +272,13 @@ class RerunTests(Reruns):
                 if runner and log:
                     self.assertRegex(result.stderr, rf"The end of its log in that test, from .+/{APP_LOG}:\n")
                     last = [line for line in log.splitlines() if line.startswith("2026-")][-1]
-                    self.assertIn(f"\n{last}\ncheck-swift-results:", result.stderr)
+                    # A release files this in the app's repository, which may be public, so it only names that log.
+                    run = Path(re.search(r"^Check evidence: (.+)$", result.stdout, re.MULTILINE)[1])
+                    detail = json.loads((run / "run.json").read_text())["detail"]
+                    self.assertNotIn(last, detail)
+                    self.assertIn(problem, detail)
+                    self.assertRegex(detail, rf"/{APP_LOG}:\ncheck-swift-results:")
+                    self.assertIn(f"\n  | {last}\ncheck-swift-results:", result.stderr)
         for case, failures in (("alone", [LATE]), ("in a bundle that runs again whole", [LATE, UNLAUNCHED])):
             with self.subTest("a failure that only the summary gives", case=case):
                 hung = {"failures": failures, "silent": [STOPPED["testIdentifierURL"]],
