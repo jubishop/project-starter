@@ -417,6 +417,20 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
         self.assertEqual(output.read_text().count("waiting for one of 1 build slots"), 1)
         self.assertEqual(self.steps().count("xcodebuild test"), 1)
 
+    def test_keeps_its_place_in_line_when_the_lane_it_gets_refuses_it(self):
+        # Before the check asks for a lane, it goes by the fullest one's build output, but it gets the empty one.
+        self.fill_lane(2, DerivedData=9)
+        process, output, slot, lane = self.wait_for_both(REMOTE_FAKE_FREE_GB="33")
+        lane.close()
+        self.wait_for_text(output, "The second Mac can't run the check in lane 1: its disk has 33.0 GB free", process)
+        self.wait_for_text(output, f"Running on this Mac: the second Mac, {HOST}, ended its run with exit status 3",
+                           process)
+        slot.close()
+        self.finish(process, output)
+        # It gives that back as it leaves the wrapper's line.
+        self.assertNotIn("Gave back validation slot", output.read_text())
+        self.assertEqual(self.steps().count("xcodebuild test"), 1)
+
     def test_fails_when_the_run_there_fails(self):
         process, output, _, lane = self.wait_for_both(**ENDS_SOON)
         lane.close()

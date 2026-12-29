@@ -15,11 +15,11 @@ run APP REVISION XCODE [ARGUMENTS...] runs once that helper holds a lane on the 
 it gives in LANE_NUMBER and SIMULATOR_LIMIT, and the host's scheduled-jobs lock, shared. It refuses an Xcode other than
 XCODE and a disk too full for that lane, checks out REVISION in the lane's checkout with only that commit's files
 besides the build output in .build/, and runs that checkout's bin/check-ios --here with ARGUMENTS in the desktop session
-under nice. It prefixes each line of the check's output with 1 or 2 for the stream it came from, and each of its own
-messages with h, and writes them to stderr, then writes the check's evidence folder, which the check names in a "Check
-evidence: " line, to stdout as a tar archive. bin/check-ios writes a line to stdin every few seconds; when stdin ends or
-goes quiet for HEARTBEAT_TIMEOUT_SECONDS, the connection is gone, so it stops the check, and the helper then frees the
-lane.
+under nice. It prefixes each line of the check's output with 1 or 2 for the stream it came from, each of its own
+messages with h, and the one that says the check starts with s, and writes them to stderr, then writes the check's
+evidence folder, which the check names in a "Check evidence: " line, to stdout as a tar archive. bin/check-ios writes a
+line to stdin every few seconds; when stdin ends or goes quiet for HEARTBEAT_TIMEOUT_SECONDS, the connection is gone, so
+it stops the check, and the helper then frees the lane.
 """
 
 import contextlib
@@ -96,8 +96,8 @@ def mirror_lock(app, operation):
             yield lock
 
 
-def say(message):
-    write_line(b"h ", message.encode() + b"\n")
+def say(message, tag=b"h "):
+    write_line(tag, message.encode() + b"\n")
 
 
 def write_line(tag, line):
@@ -304,7 +304,7 @@ def run(app, revision, expected_xcode, *arguments):
         # Old commits left in the mirror don't change the check.
         say("Could not delete old commits from the second Mac's mirror: " + str(error))
     say("Running on the second Mac, " + os.uname().nodename + ", at " + revision[:12] + ", in lane " + number
-        + ", with at most " + simulators + " Simulators at once.")
+        + ", with at most " + simulators + " Simulators at once.", tag=b"s ")
     beats = {"last": time.monotonic(), "ended": False}
     threading.Thread(target=watch_heartbeat, args=(beats,), daemon=True).start()
     evidence = []

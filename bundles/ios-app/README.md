@@ -724,8 +724,9 @@ A check goes to the second Mac only while its disk has 40 GB free, less the
 build output the check's lane already holds, up to 20 GB of it. The output of
 a check that runs here instead gives the space free and the limit. It looks
 before it tries for a lane, going by the app's fullest one, and again in the
-lane it gets, since a wait for one can last hours. A host that reports no free
-space gets the check.
+lane it gets, since a wait for one can last hours. A check that its lane
+refuses keeps its place in the lines here. A host that reports no free space
+gets the check.
 
 - **Why 40 GB:** 20 GB for what a check builds from scratch, since on
   2026-12-28 the largest app's lane held 19 GB, and 20 GB that stay free for a

@@ -29,6 +29,8 @@ In the `ios-app` bundle:
   saying how much was free and the limit:
   [40 GB](bundles/ios-app/README.md#the-second-macs-disk-space), less what its lane
   already holds ([issue #294](https://github.com/jubishop/project-starter/issues/294)).
+  A check that can't start in the lane it gets, for this or another reason, now keeps
+  its place in line on the primary Mac.
 
 An adopter that doesn't enable `ios-app` receives only the new version.
 

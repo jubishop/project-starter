@@ -224,6 +224,13 @@ class SecondMac(Fixture):
                           text=json.dumps({"app": "other", "folder_per_lane": True, "line": line}))
                 for number, line in enumerate(lines, 1)]
 
+    def fill_lane(self, number, **sizes):
+        """Give a lane build output of these sizes in GB, by the folder's name."""
+        for name, size in sizes.items():
+            folder = self.lanes / f"lane-{number}/.build/xcode" / name
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "size").write_text(str(size))
+
     def second_checkout(self):
         """Return a second worktree of the adopter, at a commit of its own."""
         folder = self.base / "second"
@@ -366,13 +373,6 @@ class SecondMacTests(SecondMac):
         (self.remote_home / HELPER).unlink()
         self.assertIn("it lacks home-infra's lane lock helper", self.check(check=1, **here).stdout)
         self.assertNotIn("xcodebuild test", self.remote_steps())
-
-    def fill_lane(self, number, **sizes):
-        """Give a lane build output of these sizes in GB, by the folder's name."""
-        for name, size in sizes.items():
-            folder = self.lanes / f"lane-{number}/.build/xcode" / name
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / "size").write_text(str(size))
 
     def test_runs_here_when_the_second_macs_disk_is_short_of_space(self):
         here = {"FAKE_OUTPUT_LINT": "ios/App/App.swift:1:1: warning: [Indentation] indent", "FAKE_STATUS_LINT": "1"}
