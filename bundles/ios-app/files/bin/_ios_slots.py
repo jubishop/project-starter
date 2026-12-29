@@ -140,7 +140,8 @@ def part_in(text):
 
 @contextmanager
 def queue_lock():
-    """Hold the lock that each look at the queue, and each change to it, takes."""
+    """Hold the lock that each look at the queue, and each change to it, takes, first making the queue when missing."""
+    (directory() / QUEUE_NAME).mkdir(parents=True, exist_ok=True)
     with (directory() / f"{QUEUE_NAME}.lock").open("a") as gate:
         fcntl.flock(gate, fcntl.LOCK_EX)
         yield
@@ -201,7 +202,6 @@ class Place:
         self.holders and the number of runs waiting ahead in self.ahead."""
         if self.reused or self.slot:
             return True
-        self.queue.mkdir(parents=True, exist_ok=True)
         if self.look():
             return True
         if not self.asked:
@@ -231,6 +231,11 @@ class Place:
         renamed, and count the runs ahead: every other one while it has no ticket. Needs the queue's lock."""
         own = self.ticket and os.fstat(self.ticket.fileno()).st_ino
         self.number = next((ticket.number for ticket in tickets if ticket.inode == own), None)
+        if self.ticket and not self.number:
+            # Something deleted the file, as clearing the cache does. No other run sees a place without one, so this run
+            # has none, and joins again.
+            self.ticket.close()
+            self.ticket = None
         self.ahead = sum(self.number is None or ticket.number < self.number for ticket in tickets)
 
     def ticket_path(self, number):
@@ -315,8 +320,7 @@ class Place:
     def drop_ticket(self):
         """Leave the queue, if the run is in it. Needs the queue's lock, and the number that find() just found."""
         if self.ticket:
-            if self.number:
-                self.ticket_path(self.number).unlink()
+            self.ticket_path(self.number).unlink()
             self.ticket.close()
             self.ticket = self.number = None
 

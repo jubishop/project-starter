@@ -162,6 +162,16 @@ class QueueOrderTests(BuildSlots):
         self.wait_in_line("late-session", says="Queued behind 2 waiting runs")
         self.assertEqual(self.order(), ["landing", "session", "late-session"])
 
+    def test_a_run_whose_ticket_is_deleted_joins_again_behind_the_runs_that_wait(self):
+        self.wait_in_line("first")
+        self.wait_in_line("second", says="Queued behind 1 waiting run\n")
+        # As when someone clears the cache.
+        (self.home / ".cache/ios-app/validation-queue/1.lock").unlink()
+        process, output = self.waiting["first"]
+        self.wait_for_text(output, "Queued behind 1 waiting run\n", process)
+        self.wait_in_line("late")
+        self.assertEqual(self.order(), ["second", "first", "late"])
+
     def test_the_order_is_that_of_arrival_where_no_wrapper_tells_a_runs_part(self):
         path = os.pathsep.join(self.env["PATH"].split(os.pathsep)[1:])
         # A wrapper that can't tell, as one from before it could, and none at all.
