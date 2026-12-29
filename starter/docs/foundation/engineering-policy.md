@@ -22,7 +22,9 @@ existing stack choices.
 ## Test-driven development
 
 Regression fixes and functional changes need automated tests of the changed
-behavior. Use red-green TDD when practical:
+behavior. Extend or replace an existing test before adding one, and add one
+only for a distinct break that no other test would catch. Use red-green TDD
+when practical:
 
 1. **Red:** write or update a focused test and confirm it fails for the
    expected reason. A setup error or a run with no tests does not count.
@@ -45,8 +47,12 @@ so the project's own logic runs.
 Use the cheapest test level that establishes the behavior. Prepare
 prerequisites through fixtures or public interfaces when setup is not under
 test, and keep end-to-end tests for complete journeys and behavior that
-depends on the real interaction surface. Moving or removing a slow case must
-keep equivalent evidence.
+depends on the real interaction surface. Moving a slow case must keep
+equivalent evidence.
+
+Delete each test that a change makes redundant, and any that guards against a
+break too minor to justify its cost, saying in the change what would now go
+unnoticed.
 
 Measure representative runs before and after test-performance work, and
 report failed or retried runs separately. Parallelize only after giving shared
