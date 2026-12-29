@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Run bin/check, or one of the test suites it runs, for a commit on Linux, as the Ubuntu leg of the starter checks
-runs it, and exit with its status.
+"""Run bin/check for a commit on Linux, as the Ubuntu leg of the starter checks runs it, and exit with its status.
 
 The commit runs in a Docker container of the newest Ubuntu LTS, as a user named runner, with Ubuntu's Python and
 ShellCheck, Git from the git-core PPA, the newest actionlint, and GITHUB_ACTIONS=true, so bin/check skips the Mac's
@@ -12,7 +11,6 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -49,10 +47,9 @@ rm /tmp/actionlint.tar.gz
 useradd --create-home runner
 """
 # Clone the commit from the bundle on standard input where the hosted runner checks this repository out, say what
-# runs it, and run the command.
+# runs it, and run bin/check.
 RUN = r"""set -e
 commit=$1
-shift
 cd
 mkdir -p work/project-starter/project-starter
 cd work/project-starter/project-starter
@@ -61,10 +58,10 @@ git -c init.defaultBranch=main init --quiet
 git fetch --quiet ../checkout.bundle '+refs/remotes/*:refs/remotes/*' '+refs/tags/*:refs/tags/*' HEAD
 git checkout --quiet --detach "$commit"
 rm ../checkout.bundle
-echo "Running $* for $commit on $(. /etc/os-release && echo "$PRETTY_NAME") with $(python3 --version), \
+echo "Running bin/check for $commit on $(. /etc/os-release && echo "$PRETTY_NAME") with $(python3 --version), \
 $(git --version), ShellCheck $(shellcheck --version | sed -n 's/^version: //p'), and actionlint \
 $(actionlint -version | head -n 1)." >&2
-exec "$@"
+exec bin/check
 """
 
 
@@ -149,20 +146,11 @@ def main():
     parser = argparse.ArgumentParser(prog="bin/check-linux", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("revision", nargs="?", default="HEAD", help="the commit to check (default: HEAD)")
-    parser.add_argument("--suite", help="run only this suite, such as tests or bundles/ios-app/tests")
     options = parser.parse_args()
     commit = git("rev-parse", "--verify", "--quiet", "--end-of-options", options.revision + "^{commit}", root=root,
                  optional=True)
     if not commit:
         parser.error(options.revision + " names no commit in " + str(root))
-    command = ["bin/check"]
-    if options.suite:
-        folders = git("ls-tree", "-r", "-d", "--name-only", commit, root=root).splitlines()
-        suites = [folder for folder in folders if re.fullmatch(r"tests|bundles/[^/]+/tests", folder)]
-        if options.suite not in suites:
-            parser.error(options.suite + " is not a suite of " + options.revision + "; choose one of "
-                         + ", ".join(suites))
-        command = ["python3", "-B", "-m", "unittest", "discover", "-s", options.suite, "-v"]
     if not shutil.which("docker"):
         print("bin/check-linux needs Docker, which is not on the PATH.", file=sys.stderr)
         return 1
@@ -175,7 +163,7 @@ def main():
     # --init reaps the processes the tests orphan, as the runner's init does.
     return subprocess.run(["docker", "run", "--rm", "--interactive", "--init", "--user", "runner",
                            "--env", "GITHUB_ACTIONS=true", "--env", "CI=true", "--env", "LANG=C.UTF-8",
-                           image(), "sh", "-c", RUN, "sh", commit, *command], input=checkout).returncode
+                           image(), "sh", "-c", RUN, "sh", commit], input=checkout).returncode
 
 
 if __name__ == "__main__":

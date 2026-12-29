@@ -96,15 +96,6 @@ echo "notes=$(cat notes.txt)"
 echo "hosted=$GITHUB_ACTIONS"
 exit 3
 '''
-# One bundle suite's test, which passes only on the published commit in a hosted-like run.
-SUITE = '''import os, unittest
-from pathlib import Path
-
-class PublishedTests(unittest.TestCase):
-    def test_runs_the_published_commit_as_a_hosted_runner(self):
-        self.assertEqual(Path("notes.txt").read_text(), "published\\n")
-        self.assertEqual(os.environ["GITHUB_ACTIONS"], "true")
-'''
 BUILD = ["run", "--name"]
 VERSION = ["version", "--format", "{{.Server.Version}}"]
 WAITING = ("No Docker daemon is reachable yet; waiting up to {:g} seconds for one, in case Docker's virtual machine is "
@@ -122,9 +113,6 @@ class CheckLinuxTests(unittest.TestCase):
             shutil.copy2(ROOT / name, self.repo / name)
         (self.repo / "bin/check").write_text(CHECK)
         (self.repo / "bin/check").chmod(0o755)
-        for suite in ("tests", "bundles/one/tests"):
-            (self.repo / suite).mkdir(parents=True)
-            (self.repo / suite / "test_published.py").write_text(SUITE)
         (self.repo / "notes.txt").write_text("published\n")
         tools = self.base / "tools"
         tools.mkdir()
@@ -196,20 +184,16 @@ class CheckLinuxTests(unittest.TestCase):
                          ["run", "--rm", "--interactive", "--init", "--user", "runner", "--env", "GITHUB_ACTIONS=true",
                           "--env", "CI=true", "--env", "LANG=C.UTF-8"])
 
-    def test_runs_one_suite_for_a_revision_in_the_image_it_built_before(self):
+    def test_runs_a_named_revision_in_the_image_it_built_before(self):
         self.assertEqual(self.check_linux().returncode, 3)
         (self.repo / "notes.txt").write_text("changed\n")
         self.git("commit", "-qam", "Change the notes")
         self.write_state(calls=[])
-        result = self.check_linux("--suite", "bundles/one/tests", "v1.0.0")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Ran 1 test", result.stderr)
-        self.assertIn("Running python3 -B -m unittest discover -s bundles/one/tests -v for "
-                      + self.git("rev-parse", "v1.0.0"), result.stderr)
+        result = self.check_linux("v1.0.0")
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("notes=published\n", result.stdout)
+        self.assertIn("Running bin/check for " + self.git("rev-parse", "v1.0.0"), result.stderr)
         self.assertNotIn(BUILD, [call[:2] for call in self.read_state()["calls"]])
-        failed = self.check_linux("--suite", "tests")
-        self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
-        self.assertIn("AssertionError: 'changed\\n' != 'published\\n'", failed.stderr)
 
     def test_builds_again_when_ubuntu_changes_and_removes_only_the_images_it_replaces(self):
         self.assertEqual(self.check_linux().returncode, 3)
@@ -254,10 +238,8 @@ class CheckLinuxTests(unittest.TestCase):
         self.assertEqual(list(state["images"]), ["ubuntu:latest"])
         self.assertEqual(state["calls"][-1][0], "rm")
 
-    def test_refuses_an_unknown_suite_or_revision_before_using_docker(self):
-        for args, message in ((("--suite", "bundles/two/tests"), "bin/check-linux: error: bundles/two/tests is not a "
-                               "suite of HEAD; choose one of bundles/one/tests, tests\n"),
-                              (("no-such-revision",), "bin/check-linux: error: no-such-revision names no commit in "
+    def test_refuses_an_unknown_revision_or_option_before_using_docker(self):
+        for args, message in ((("no-such-revision",), "bin/check-linux: error: no-such-revision names no commit in "
                                + str(self.repo) + "\n"),
                               (("--full",), "bin/check-linux: error: unrecognized arguments: --full\n")):
             with self.subTest(args=args):
