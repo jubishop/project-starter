@@ -15,10 +15,10 @@ from test_second_mac import ENDS_SOON, HOST, SecondMac
 # xcodebuild and swift as links to one script, as on a Mac with such wrappers, that then runs the next tool on PATH. A
 # call that builds or tests takes the one slot, a lock on FAKE_BUILD_SLOT that the tool inherits as BUILD_SLOT_FD,
 # unless it inherited it already, and records its arguments in FAKE_BUILD_SLOT.taken. It waits for a held one until it
-# is free, for up to HANG_GUARD seconds, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. With FAKE_BUILD_SLOT_BROKEN, it
-# runs the tool without a slot. While the file FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may
-# take the slot. Called by its own name with part, it prints FAKE_PART, or without that, fails as one that can't tell a
-# run's part.
+# is free, for up to HANG_GUARD seconds, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. While it waits, it shares a
+# lock on FAKE_BUILD_SLOT.line. With FAKE_BUILD_SLOT_BROKEN, it runs the tool without a slot. While the file
+# FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may take the slot. Called by its own name with
+# part, it prints FAKE_PART, or without that, fails as one that can't tell a run's part.
 WRAPPER = r'''
 import fcntl, json, os, sys, time
 name, args, path = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["FAKE_BUILD_SLOT"]
@@ -60,6 +60,8 @@ with open(path, "a+") as slot:
                 if os.environ.get("FAKE_BUILD_SLOT_GIVE_UP") or time.monotonic() > end:
                     sys.exit(name + ": gave up after waiting for one of 1 build slots")
             if not waiting:
+                line = open(path + ".line", "a")
+                fcntl.flock(line, fcntl.LOCK_SH)
                 print(name + ": waiting for one of 1 build slots, held by:\n  another job", file=sys.stderr, flush=True)
                 waiting = True
             time.sleep(0.05)
@@ -187,6 +189,8 @@ class BuildSlotTests(BuildSlots):
         self.wait_for_text(output, "waiting for one of 1 build slots", waiting)
         waiting.kill()
         waiting.wait()
+        # The killed run's wrapper could still take the slot until its supervisor has stopped it.
+        self.wait_until_free(Path(f"{self.slot}.line"))
         lock.close()
         holding, _ = self.script("lend", "sh", "-c", HOLD, str(release), TMPDIR=str(temporary))
         self.wait_for(f"{release}.started", "the script's work", holding)
