@@ -3,6 +3,69 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.54.5 — 2026-12-29
+
+### Synced
+
+In the `app-sync` bundle, a server whose start is cancelled while it opens its database
+now closes the database
+([issue #315](https://github.com/jubishop/project-starter/issues/315)). Left open, it
+ended the whole process in a debug build, so a test that ran out of time took every other
+test down with it. A release build has no such check, so no deployed server was affected.
+
+In the `ios-app` bundle, `bin/_ios_build_slot.py` changes for a script that takes one of
+the Mac's build slots and then becomes its command, as PodHaven's `bin/with-my-mac-lock`
+does. The slot now counts as released when that command ends, not when it starts
+([issue #316](https://github.com/jubishop/project-starter/issues/316)). `build-slots`
+keeps an unattended run's slot for a few minutes after its release, so that the run can
+fix a failure and try again, and those had passed before a longer command ended. The file
+also gains a comment that `build-slots` reads the socket over which a slot is handed over,
+so a change to either comes with one to the other
+([issue #310](https://github.com/jubishop/project-starter/issues/310)).
+
+An adopter that enables neither bundle receives only the new version. The rest of this
+release stays here:
+
+- **The bundles' Swift packages are tested on a [muted](bundles/ios-app/README.md#muted-simulators)
+  Simulator.** `bundles/ios-app/tests/test-swift` made its own with `simctl create`, whose
+  sound the Mac plays. Now it clones the template that `bin/check-ios` clones
+  ([issue #306](https://github.com/jubishop/project-starter/issues/306)).
+- **Tests of the iOS checks no longer fail on a loaded Mac** because the format check was
+  slow ([issue #308](https://github.com/jubishop/project-starter/issues/308)), or a look at
+  the Mac's processes was
+  ([issue #312](https://github.com/jubishop/project-starter/issues/312)).
+
+### Manual follow-up
+
+Only for the adopters that enable `app-sync`, Groceries and Honeydo; every other takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles) of the server's package,
+so it takes each app's path for production code, with `bin/check --full`, and deploys the
+server. No phone needs a new build.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. The
+tests of each fault failed on 4.54.3's code. Those that failed on a loaded Mac were tried
+with pauses put into the tools they fake, which failed them before and not since.
+
+- **A cancelled start:** in the `swift:latest` container, the new test ended the whole
+  process with 4.54.3's `Store.swift`, and passed with this one along with the rest of the
+  server package's tests. Both sample apps' static servers passed `bin/smoke-server`. In
+  disposable clones of Groceries and Honeydo, synced to this release's code, each app's
+  server tests passed there too.
+- **A build slot:** the home repository's `build-slots`, with slots of its own and a
+  4-second command that a script became, recorded the slot's release as the command ended.
+  With 4.54.3's file it did so 3 seconds earlier. A script that gave its slot back and
+  went on still freed it at once.
+- **Adopters:** in disposable clones of Groceries, Health, PodHaven, and Screenr, their
+  tests that name managed scripts passed.
+- **The muted Simulator:** with Xcode 27.3 and iOS 27.3, the bundles' Swift package tests
+  passed on the Mac and in a Simulator that `test-swift` cloned from the check's template.
+  Booted, it had a volume of 0 and no server of system sounds, and it was gone afterward.
+
 ## 4.54.4 — 2026-12-29
 
 ### Synced
