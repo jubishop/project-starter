@@ -3,6 +3,57 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.54.2 — 2026-12-28
+
+### Synced
+
+In the `ios-app` bundle, `bin/check-ios` now runs a UI test once more after two more
+failures that a busy Mac causes, though the app is fine:
+
+- **VoiceOver lost the test's double taps,** or pressed twice for one, as a Simulator's
+  can for minutes on end while it runs late
+  ([issue #304](https://github.com/jubishop/project-starter/issues/304)). XCTest
+  reports neither, so the test's helper has to, with a failure that begins "VoiceOver
+  failed to double tap: ", as the bundle's page says under
+  [VoiceOver tests](bundles/ios-app/files/docs/ios-app/README.md#voiceover-tests).
+- **The Simulator said too late that the app had launched,** which XCTest reports as
+  "Application '…' does not have a process ID"
+  ([issue #301](https://github.com/jubishop/project-starter/issues/301)). The test runs
+  again only when its log shows [that the app ran](bundles/ios-app/README.md#late-word-of-a-launch).
+  Otherwise the check fails, and says so.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+For an adopter that enables `ios-app`, Groceries, Health, Honeydo, Pantry Dates,
+PodHaven, and Screenr: the sync changes `bin/check-ios` and `bin/check-swift-results`,
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it without
+`[skip ci]`, with any deploy-skip trailers, run `bin/check --full`, which runs the
+iOS checks again, push, and confirm CI. Every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+An app whose tests double tap with VoiceOver should have their helper repeat a double
+tap, and then fail in those words. Only Honeydo has such tests, and
+[jubishop/honeydo#96](https://github.com/jubishop/honeydo/issues/96) changes them.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0,
+and `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git
+2.56.1. Before their code, the new tests failed.
+
+- **A real check,** of a small app on the primary Mac with Xcode 27.3, met both failures,
+  ran only those two tests again, and passed. One test failed in the words above. The
+  other's app launched while the Simulator's `testmanagerd` was paused for 66 seconds.
+  An app that crashed during such a pause left another failure, which doesn't run again.
+- **Honeydo's failed run** of issue #301: given its result bundle, `bin/check-swift-results`
+  now names the one failed test to run again, and 4.53.2's fails.
+- **The adopters' tests that run these scripts,** in Groceries, Health, PodHaven, and
+  Screenr, passed in clones with this release's files, PodHaven's with the fix that
+  4.54.0 gives below.
+
 ## 4.54.1 — 2026-12-28
 
 ### Synced
