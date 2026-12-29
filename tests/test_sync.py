@@ -589,15 +589,16 @@ class SyncTests(unittest.TestCase):
         self.check_documents(repo)
         self.assertNotIn("match", self.status(self.base, source)["adopter"])
 
-        # Removing the bundle takes its rules out, unless the block that holds them has local changes.
+        # Removing the bundle takes its rules out, unless the block that holds them has local changes. A paragraph that
+        # the project put right above the block stays apart from the text below it.
         configure("ios/App.xcodeproj", "Move the project back")
         self.assertEqual((repo / "AGENTS.md").read_text(), foundation)
-        nested.write_text(nested.read_text().replace("command line", "IDE"))
+        nested.write_text(nested.read_text().replace("command line", "IDE").replace("rules\n\n", "rules\n\nNo tabs.\n", 1))
         self.commit(repo, "Edit the rules")
         refused = self.sync("--remove-bundle", "app", str(repo), source=source, check=False)
         self.assertIn("conflict: ios/AGENTS.md: managed block has local changes\n", refused.stderr)
         self.sync("--remove-bundle", "app", "--force", str(repo), source=source)
-        self.assertNotIn("project-starter", nested.read_text())
+        self.assertEqual(nested.read_text(), "# App rules\n\nNo tabs.\n\n## This app\n")
         self.check_documents(repo)
 
     def test_sync_refuses_unknown_bundle_choices_and_bundles_that_could_not_sync(self):

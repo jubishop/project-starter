@@ -406,7 +406,10 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
             result.conflicts.append(relative + ": managed block has local changes")
         lines = text.splitlines(keepends=True)
         begin, end = (next(i for i, line in enumerate(lines) if marker in line) for marker in MARKERS)
-        result.writes[relative] = (("".join(lines[:begin]) + "".join(lines[end + 1:]).lstrip("\n")).encode(), False)
+        head, tail = "".join(lines[:begin]), "".join(lines[end + 1:]).lstrip("\n")
+        # The block may be all that keeps a paragraph above it apart from the text below.
+        gap = "\n" if tail and begin and lines[begin - 1].strip() else ""
+        result.writes[relative] = ((head + gap + tail).encode(), False)
         result.summary["updated"].append(relative)
         result.notes.append(relative + " no longer has a managed block; move or delete what is left in it")
 
