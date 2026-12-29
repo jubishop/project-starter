@@ -3,6 +3,35 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.57.0 — 2026-12-29
+
+### Synced
+
+In the `ios-app` bundle, **the adopter page says how few UI tests a file should select**
+([issue #332](https://github.com/jubishop/project-starter/issues/332)). Its
+[landing checks](bundles/ios-app/files/docs/ios-app/README.md#landing-checks) had the UI test
+map list every file a class exercises, which nearly every app file meets, so reviews kept
+adding classes to the files that most changes touch. The page now says that:
+
+- A file maps to the few classes that test it most directly, and one that most changes touch
+  selects at most about a quarter of the UI tests' time.
+- A landing that misses a UI bug outside its own screens is an accepted cost, which the full
+  check before a release finds, so a file missing from a class's entry is no defect in
+  review. A bug that a full check does find adds its file to the entry of the class that
+  caught it.
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+None. Every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+The release changes only text, so only the document checks ran, and passed on macOS 27.0.1.
+A disposable clone of Pantry Dates synced to it, where sync named no production or checked
+file, passed `bin/check --documents-only`.
+
 ## 4.56.0 — 2026-12-29
 
 ### Synced
