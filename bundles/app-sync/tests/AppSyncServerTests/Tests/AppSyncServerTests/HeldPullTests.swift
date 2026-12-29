@@ -130,60 +130,67 @@ struct HeldPullTests {
 
   // The push commits after the pull has read `head`, and before it waits.
   @Test func aPushBetweenTheReadAndTheWaitIsNotMissed() async throws {
-    let server = try TestServer()
-    defer { server.remove() }
-    let store = try await Store.open(path: server.databasePath, for: server.app)
-    let routes = Self.routes(server, store)
-    let clock = SyncClock(time: 1_000, counter: 0, phone: UUID())
-    var heads: [Int] = []
-    let response = try await routes.hold(for: .seconds(25), on: store.commits(to: feed)) {
-      heads.append(try await store.read { try await $0.feed(feed).head })
-      if heads.count == 1 {
-        try await store.write { try await $0.save(Records.store(name: "Costco", clock: clock)) }
+    try await withRoutes { _, store, routes in
+      let clock = SyncClock(time: 1_000, counter: 0, phone: UUID())
+      var heads: [Int] = []
+      let response = try await routes.hold(for: .seconds(25), on: store.commits(to: feed)) {
+        heads.append(try await store.read { try await $0.feed(feed).head })
+        if heads.count == 1 {
+          try await store.write { try await $0.save(Records.store(name: "Costco", clock: clock)) }
+        }
+        return Response(status: heads.last == 0 ? .notModified : .ok)
       }
-      return Response(status: heads.last == 0 ? .notModified : .ok)
+      #expect(response.status == .ok)
+      #expect(heads == [0, 1])
     }
-    #expect(response.status == .ok)
-    #expect(heads == [0, 1])
-    try await store.close()
   }
 
   // A commit that leaves `head` where it was, as one of events does, has the pull read nothing
   // again.
   @Test func aPushOfEventsWakesNoPull() async throws {
+    try await withRoutes { server, store, routes in
+      let event = Records.event(1)
+      let client = try #require(ClientHeader("ios/1.0.0/10"))
+      let arrival = Arrival(member: Person.ann, client: client, time: 1)
+      let ending = Task {
+        await server.clock.waitForSleepers(1)
+        server.clock.advance(by: .seconds(25))
+      }
+      var pages = 0
+      let response = try await routes.hold(for: .seconds(25), on: store.commits(to: feed)) {
+        pages += 1
+        try await store.write { try await server.app.keep(event, from: arrival, in: $0) }
+        return Response(status: .notModified)
+      }
+      await ending.value
+      #expect(response.status == .notModified)
+      #expect(pages == 1)
+    }
+  }
+
+  // Runs `body` with a server, its database, and its sync routes, then closes the database, even
+  // when `body` throws, as once a time limit cancels it. Left open, it would end the whole test
+  // process.
+  private func withRoutes(
+    _ body: (TestServer<MarketServer>, Store, SyncRoutes<MarketServer>) async throws -> Void
+  ) async throws {
     let server = try TestServer()
     defer { server.remove() }
     let store = try await Store.open(path: server.databasePath, for: server.app)
-    let routes = Self.routes(server, store)
-    let event = Records.event(1)
-    let client = try #require(ClientHeader("ios/1.0.0/10"))
-    let arrival = Arrival(member: Person.ann, client: client, time: 1)
-    let ending = Task {
-      await server.clock.waitForSleepers(1)
-      server.clock.advance(by: .seconds(25))
-    }
-    var pages = 0
-    let response = try await routes.hold(for: .seconds(25), on: store.commits(to: feed)) {
-      pages += 1
-      try await store.write { try await server.app.keep(event, from: arrival, in: $0) }
-      return Response(status: .notModified)
-    }
-    await ending.value
-    #expect(response.status == .notModified)
-    #expect(pages == 1)
-    try await store.close()
-  }
-
-  private static func routes(_ server: TestServer<MarketServer>, _ store: Store)
-    -> SyncRoutes<MarketServer>
-  {
-    SyncRoutes(
+    let routes = SyncRoutes(
       app: server.app,
       store: store,
       photos: PhotoStore(directory: server.photosDirectory, clock: server.clock),
       clock: server.clock,
       reporter: server.configuration.reporter
     )
+    do {
+      try await body(server, store, routes)
+    } catch {
+      try await store.close()
+      throw error
+    }
+    try await store.close()
   }
 
   // Cancelling a request here cancels its work on the server too, wherever it has got to.
