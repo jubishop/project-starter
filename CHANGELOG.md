@@ -41,8 +41,10 @@ Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) p
 `bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
 
 - **Against the old code:** the new tests of flaky tests and of cut-off answers failed on
-  4.55.1's code. They use a fake Xcode, App Store Connect, and Sentry, so no real check has
-  yet reported a flaky test.
+  4.55.1's code.
+- **With Xcode 27.3:** in a disposable clone of Pantry Dates, an app test and a UI test that
+  each passed only on a second run failed a landing check. The next one, on the same files,
+  named each once and passed, and a `--reuse` of that pass named neither.
 - **Package tests:** the names and failure texts that `bin/check-ios` reads from
   `swift test`'s log were right for real Swift 6.4 logs of XCTest and Swift Testing failures
   and crashes.
