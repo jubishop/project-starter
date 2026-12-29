@@ -24,9 +24,9 @@ Each command's `--help` gives what it does and its options.
 
 Besides recording the [settings](#settings), an adopter:
 
-1. Runs `bin/check-ios --reuse` from `bin/check-application`, so
-   `bin/check --full` runs the Swift checks, skipping them when the covered
-   files, those `checkedPaths` names, `.swift-format`, and AppTelemetry's
+1. Runs `bin/check-ios --landing --reuse` from `bin/check-application`, so
+   `bin/check --full` runs a [landing check](#landing-checks), skipping it
+   when the covered files, those `checkedPaths` names, `.swift-format`, and AppTelemetry's
    `Package.swift` and sources, have a recorded pass, or otherwise runs
    `bin/check-ios` before it pushes. Since `bin/check-ios` fails without
    Xcode, `bin/check-application` runs it only where `xcodebuild` exists, as
@@ -38,7 +38,7 @@ Besides recording the [settings](#settings), an adopter:
    ```sh
    #!/bin/sh
    if command -v xcodebuild >/dev/null; then
-     exec bin/check-ios --reuse
+     exec bin/check-ios --landing --reuse
    fi
    ```
 
@@ -98,8 +98,48 @@ the [release commands](#releases) share `project`, `scheme`, and
 | `packageTests` | Swift package folders whose tests run with `swift test` on the Mac; may be `[]` |
 | `lintRoots` | Folders whose Swift files `bin/format-swift` formats and checks |
 | `checkedPaths` | Git pathspecs, magic included, of the app's own files, which a pass covers and release notes read; both add AppTelemetry's `Package.swift` and sources, and a pass `.swift-format`, so name neither, nor another file the bundle manages, which a sync may change with no checks |
+| `uiTestMap` | The path of the [map](#landing-checks) by which a landing check chooses UI tests, such as `ios/ui-tests.json`; `""` to run them all |
 | `testHostConfig` | The Git config key that holds the second Mac's SSH destination, such as `app.testHost` |
 | `testLane` | The name the adopter's checks go by in the second Mac's lanes, such as `app`, which no other app there uses |
+
+#### Landing checks
+
+UI tests take most of a full check's time, so `bin/check-ios --landing` runs
+only those the change since `origin`'s default branch could affect, and
+everything else a full check does. The push gate accepts its pass when that ran
+every UI test the pushed commit selects. A release doesn't: `releaseGate` runs
+`bin/check-ios --reuse`, which needs a full check's pass, and so do the nightly
+runs. A full pass counts for a landing too.
+
+The map that `uiTestMap` names, kept among the covered files, chooses the tests:
+
+```json
+{
+  "target": "AppUITests",
+  "folder": "ios/AppUITests",
+  "smoke": ["LaunchTests"],
+  "covers": {
+    "LaunchTests": [],
+    "ListTests": ["ios/App/List*", "ios/AppKit/Sources/AppKit/ListModel.swift"]
+  },
+  "none": ["ios/AppKit/Tests/*", "ios/Config/Version.xcconfig", "ios/ui-tests.json"]
+}
+```
+
+- `covers` maps each UI test class that the test plan runs to the covered
+  files it exercises. In a glob, `*` also crosses folders. A changed file
+  selects each class whose globs match it.
+- A changed file in `folder` that declares test classes selects those.
+- `none` lists files that no UI test needs to run for, such as unit tests.
+- Any other changed file, such as a helper the UI tests share, selects the
+  `smoke` classes, and so does a change to the check's settings. Keep them few
+  and quick, and map a file that keeps selecting them.
+
+A new UI test class needs its entry in `covers`: a landing check fails, before
+it builds, while the map leaves out a class or names one that is gone. An app
+without UI tests sets `uiTestMap` to `""`, and its landing check is a full one.
+
+#### Warnings and builds
 
 A warning fails `bin/check-ios` until it is fixed, whatever the project's
 settings: its builds make Swift warnings errors, except in the remote

@@ -3,6 +3,37 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.55.0 — 2026-12-29
+
+### Synced
+
+In the `ios-app` bundle, **an iOS change can land without running every UI test.**
+`bin/check-ios --landing` runs the UI tests that the change since the default branch could
+affect, by a map the adopter keeps, and everything else a full check runs
+([issue #317](https://github.com/jubishop/project-starter/issues/317)). `bin/pre-push-ios`
+accepts its pass, and names it as the check to run. `bin/check-ios` alone still runs every
+test, and only its pass satisfies a `releaseGate` of `bin/check-ios --reuse`, so nothing
+changes for releases or the Mac mini's nightly runs. The adopter page's
+[landing checks](bundles/ios-app/files/docs/ios-app/README.md#landing-checks) describe the
+map. The bundle gains the setting `uiTestMap` and the checked file `bin/_ios_ui_tests.py`.
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+For the adopters that enable `ios-app`, in the sync's commit, since `bin/check-ios` and
+`bin/pre-push-ios` stop until `uiTestMap` is set:
+
+- **Groceries, Honeydo, Pantry Dates, and Screenr:** write the map, set `uiTestMap` to its
+  path, and change `bin/check-application` to run `bin/check-ios --landing --reuse`. Update
+  the pages that say a landing runs every iOS test.
+- **Health and PodHaven,** which have no UI tests: set `uiTestMap` to `""`.
+- **All six:** the sync changes [checked files](docs/releases.md#checked-files-in-bundles),
+  so commit it without `[skip ci]`, with any deploy-skip trailers, run `bin/check --full`,
+  push, and confirm CI.
+
+Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
 ## 4.54.5 — 2026-12-29
 
 ### Synced

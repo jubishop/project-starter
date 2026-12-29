@@ -1857,6 +1857,31 @@ and an adopter's wiring; these choices shaped them:
   keeps them through its own `bin/check-application` or moves one here as a
   setting where it would help every app.
 
+### ios-app landing checks — 2026-12-29
+
+Landings run only the UI tests a change could affect, and releases run them
+all ([issue #317](https://github.com/jubishop/project-starter/issues/317)). In
+the week to 2026-12-29, UI tests were most of each check in Screenr, Honeydo,
+Groceries, and Pantry Dates, and any app change ran all of them, so checks
+queued for the Mac's build slots. The user chose this on 2026-12-29 over
+running no UI tests before a landing, and over running all of them once. The
+cost is that a UI bug outside a change's own screens can reach `main`, to be
+found by the next full check.
+
+- **The full check stays the default,** so a release gate, a nightly run, or a
+  script written before this can't take a landing check for a full one. A
+  landing check's pass has its own record, which names the UI tests it ran.
+- **Each adopter keeps a map** rather than having coverage choose, since Xcode
+  reports a run's coverage as a whole, not each test's, and almost every UI
+  test launches the same app code. The check compares the map with the test
+  classes, so it can miss a file but not a test.
+- **What the map doesn't know selects the smoke tests,** not every test, or a
+  shared helper would bring back the full wait. A full check still follows
+  before a release.
+- **The selection counts from where the branch left the default branch,** as the
+  push gate's does, so a later push of the branch still needs the UI tests of
+  its earlier commits.
+
 ### vps-service backups — 2026-12-16
 
 The `vps-service` bundle carries backups, restore checks, and failure alerts,

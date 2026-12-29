@@ -1,0 +1,205 @@
+"""Exercise bin/check-ios --landing, which runs only the UI tests a change could affect, and the passes it records."""
+
+import json
+import unittest
+
+from ios_fixture import SETTINGS, Fixture, test_plan
+
+MAP = "ios/ui-tests.json"
+UI_TESTS = {"ios/AppUITests/LaunchTests.swift": "final class LaunchTests: XCTestCase {}\n",
+            "ios/AppUITests/ListTests.swift": "final class ListTests: XCTestCase {}\n"
+                                              "final class RowTests: XCTestCase {}\n",
+            "ios/AppUITests/FormTests.swift": "@MainActor final class FormTests: XCTestCase {}\n",
+            "ios/AppUITests/ShotTests.swift": "final class ShotTests: XCTestCase {}\n",
+            "ios/AppUITests/Journeys.swift": "final class Waits: NSObject {}\nextension XCUIApplication {}\n"}
+COVERS = {"LaunchTests": [], "ListTests": ["ios/App/List*"], "RowTests": ["ios/App/List/Row.swift"],
+          "FormTests": ["ios/App/Form*"]}
+OTHERS = ["AppKitTests", "AppTests"]
+
+
+class LandingFixture(Fixture):
+    """A fixture adopter with a map of its UI tests, whose first commit is its remote's default branch."""
+
+    settings = {**SETTINGS, "uiTestMap": MAP}
+
+    def prepare(self):
+        self.write_map()
+        for path, text in UI_TESTS.items():
+            self.write(path, text)
+        self.write("ios/App.xctestplan", test_plan(
+            ("AppKitTests", {"parallelizable": True}), ("AppTests", {"parallelizable": True}),
+            ("AppUITests", {"parallelizable": True, "skippedTests": ["ShotTests", "ListTests/testSlow()"]})))
+        self.write("ios/App/List/Row.swift", "struct Row {}\n")
+        self.write("ios/App/Form.swift", "struct Form {}\n")
+
+    def write_map(self, **changes):
+        self.write(MAP, json.dumps({"target": "AppUITests", "folder": "ios/AppUITests", "smoke": ["LaunchTests"],
+                                    "covers": COVERS, "none": ["ios/AppKit/*"], **changes}) + "\n")
+
+    def setUp(self):
+        super().setUp()
+        self.set_default_branch()
+
+    def set_default_branch(self):
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def only_testing(self):
+        """What the last test run named with -only-testing."""
+        event = [event for event in self.events("xcodebuild") if event[-1] == "test"][-1]
+        return [arg.partition(":")[2] for arg in event if arg.startswith("-only-testing:")]
+
+    def assert_selects(self, *classes):
+        self.clear_events()
+        self.check("--landing", check=0)
+        self.assertEqual(self.only_testing(), OTHERS + [f"AppUITests/{name}" for name in classes])
+
+    def push(self, commit, remote="0" * 40):
+        return self.run_command(str(self.repo / "bin/pre-push-ios"), "origin", "git@example.invalid:app.git",
+                                input=f"refs/heads/topic {commit} refs/heads/topic {remote}\n", check=False)
+
+
+class LandingCheckTests(LandingFixture):
+    def test_runs_everything_else_and_the_ui_tests_whose_files_changed(self):
+        self.write("ios/App/List/Row.swift", "struct Row { let name = 1 }\n")
+        self.commit("Name the row")
+        result = self.check("--landing", check=0)
+        self.assertEqual(self.only_testing(), [*OTHERS, "AppUITests/ListTests", "AppUITests/RowTests"])
+        self.assertIn("runs these UI tests: ListTests, RowTests. A release needs a full bin/check-ios.", result.stdout)
+        self.assertIn("iOS landing checks passed", result.stdout)
+        (run,) = self.runs()
+        report = json.loads((run / "run.json").read_text())
+        self.assertEqual(report["uiTests"], ["ListTests", "RowTests"])
+        self.assertEqual(list(report["phases"]), ["swift format", "package tests ios/AppKit", "release build",
+                                                  "tests on iPhone"])
+
+    def test_a_changed_test_file_selects_its_classes_and_an_unmapped_file_the_smoke_tests(self):
+        for path, text, classes in (
+                ("ios/AppUITests/FormTests.swift", UI_TESTS["ios/AppUITests/FormTests.swift"] + "// More\n",
+                 ["FormTests"]),
+                ("ios/AppKit/Sources/AppKit/Kit.swift", "struct Kit { let size = 1 }\n", ["FormTests"]),
+                ("ios/AppUITests/ShotTests.swift", UI_TESTS["ios/AppUITests/ShotTests.swift"] + "// More\n",
+                 ["FormTests"]),
+                ("ios/AppUITests/Journeys.swift", UI_TESTS["ios/AppUITests/Journeys.swift"] + "// More\n",
+                 ["FormTests", "LaunchTests"]),
+                ("ios/README.md", "# App, documented\n", ["FormTests", "LaunchTests"])):
+            with self.subTest(path):
+                self.write(path, text)
+                self.commit(f"Change {path}")
+                self.assert_selects(*classes)
+
+    def test_a_change_to_the_checks_settings_or_to_an_unmapped_app_file_selects_the_smoke_tests(self):
+        self.write("ios/App/App.swift", "struct App { let name = 1 }\n")
+        self.commit("Name the app")
+        self.assert_selects("LaunchTests")
+        self.set_default_branch()
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"]["packageTests"] = []
+        (self.repo / ".project-starter.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        self.commit("Test no package")
+        self.assert_selects("LaunchTests")
+
+    def test_a_removed_test_file_selects_nothing_of_its_own(self):
+        (self.repo / "ios/AppUITests/FormTests.swift").unlink()
+        self.write_map(covers={name: globs for name, globs in COVERS.items() if name != "FormTests"},
+                       none=["ios/AppKit/*", MAP])
+        self.commit("Drop the form tests")
+        self.assert_selects()
+
+    def test_counts_uncommitted_and_untracked_changes(self):
+        self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
+        self.write("ios/App/ListMenu.swift", "struct ListMenu {}\n")
+        self.assert_selects("FormTests", "ListTests")
+        self.assertEqual(self.records(), [])
+
+    def test_its_pass_counts_for_landings_only(self):
+        self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
+        commit = self.commit("Name the form")
+        self.assertIn("run bin/check-ios --landing", self.check("--landing", "--verify", check=1).stderr)
+        self.assertIn("Run bin/check-ios --landing", self.push(commit).stderr)
+        self.check("--landing", check=0)
+        (record,) = self.records()
+        self.assertEqual(record["uiTests"], ["FormTests"])
+        self.assertIn("already passed", self.check("--landing", "--reuse", check=0).stdout)
+        self.assertEqual(self.push(commit).returncode, 0)
+        self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
+        self.clear_events()
+        self.assertIn("iOS checks passed", self.check("--reuse", check=0).stdout)
+        self.assertEqual(self.only_testing(), [])
+        self.assertEqual(len(self.records()), 2)
+
+    def test_a_full_pass_counts_for_a_landing(self):
+        self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
+        commit = self.commit("Name the form")
+        self.check(check=0)
+        self.assertIn("already passed", self.check("--landing", "--reuse", check=0).stdout)
+        self.assertEqual(self.push(commit).returncode, 0)
+
+    def test_a_pass_that_ran_fewer_ui_tests_than_the_push_needs_does_not_count(self):
+        base = self.git("rev-parse", "HEAD")
+        self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
+        self.commit("Name the form")
+        # As when the default branch already holds the first commit, and then loses it to a force push.
+        self.set_default_branch()
+        self.write("ios/App/List/Row.swift", "struct Row { let name = 1 }\n")
+        commit = self.commit("Name the row")
+        self.check("--landing", check=0)
+        self.assertEqual(self.push(commit).returncode, 0)
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        self.assertEqual(self.push(commit).returncode, 1)
+        self.assertIn("No bin/check-ios --landing pass", self.check("--landing", "--verify", check=1).stderr)
+
+    def test_a_map_that_falls_behind_the_tests_fails_the_landing_and_its_push_but_not_a_full_check(self):
+        self.write("ios/AppUITests/NewTests.swift", "final class NewTests: XCTestCase {}\n")
+        self.write_map(covers={**COVERS, "OldTests": []}, smoke=["ShotTests"])
+        commit = self.commit("Add tests")
+        failed = self.check("--landing", check=1)
+        for problem in ("covers leaves out NewTests", "it names OldTests", "it names ShotTests"):
+            self.assertIn(problem, failed.stderr)
+        self.assertNotIn("xcodebuild build", self.steps())
+        self.assertIn("covers leaves out NewTests", self.push(commit).stderr)
+        self.check(check=0)
+
+    def test_refuses_a_map_it_cannot_read(self):
+        for text, problem in (("{", "isn't JSON"), ("{}", "must hold exactly"),
+                              (json.dumps({"target": "AppUITests", "folder": "ios/AppUITests", "smoke": [],
+                                           "covers": {}, "none": []}), "at least one smoke class")):
+            with self.subTest(problem):
+                self.write(MAP, text)
+                self.assertIn(problem, self.check("--landing", check=1).stderr)
+        self.write_map(target="OtherUITests")
+        self.assertIn("runs no target named OtherUITests", self.check("--landing", check=1).stderr)
+        (self.repo / MAP).unlink()
+        self.assertIn("can't be read", self.check("--landing", check=1).stderr)
+
+    def test_runs_every_test_without_a_default_branch_to_compare_with(self):
+        self.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        self.assertIn("runs every UI test", self.check("--landing", check=0).stdout)
+        self.assertEqual(self.only_testing(), [])
+        (record,) = self.records()
+        self.assertIsNone(record["uiTests"])
+        self.check("--verify", check=0)
+
+
+class PlanOfUITestsAloneTests(LandingFixture):
+    def prepare(self):
+        super().prepare()
+        self.write("ios/App.xctestplan", test_plan(("AppUITests", {"skippedTests": ["ShotTests"]})))
+
+    def test_makes_no_simulator_when_the_change_selects_no_ui_test(self):
+        self.write("ios/AppKit/Sources/AppKit/Kit.swift", "struct Kit { let size = 1 }\n")
+        self.commit("Size the kit")
+        self.check("--landing", check=0)
+        self.assertNotIn("simctl clone", self.steps())
+
+
+class LandingWithoutAMapTests(Fixture):
+    def test_is_a_full_check_whose_pass_counts_for_a_release(self):
+        self.check("--landing", check=0)
+        self.check("--verify", check=0)
+        (record,) = self.records()
+        self.assertIsNone(record["uiTests"])
+
+
+if __name__ == "__main__":
+    unittest.main()

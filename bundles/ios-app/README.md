@@ -87,7 +87,7 @@ command's docstring gives its options. The
 gives the choices, such as what the bundle took from each app.
 `bundle.json` lists `.swift-format` and the scripts whose rules decide a
 pass, `bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`,
-`bin/_ios_app.py`, and `bin/_ios_simulators.py`, as
+`bin/_ios_app.py`, `bin/_ios_simulators.py`, and `bin/_ios_ui_tests.py`, as
 [checked files](../../docs/releases.md#checked-files-in-bundles), so a sync
 that changes one runs the adopter's checks rather than taking the sync-only
 path. [A check test](tests/test_check_ios.py) changes each checked file and
@@ -105,6 +105,13 @@ pass and the gate's approval.
   release renames those files, since then it scanned nothing. With
   `--outside`, it tells a run that failed only
   [from outside its tests](#reruns-of-failures-from-outside-the-tests) apart.
+- `bin/_ios_ui_tests.py` chooses the UI tests of a
+  [landing check](files/docs/ios-app/README.md#landing-checks) from the
+  adopter's map, and fails when the map and the UI tests disagree, so a new
+  class can't go unmapped unnoticed. Its pass is recorded beside a full
+  check's, never as one. Because a check on the
+  [second Mac](#second-mac) has no default branch to compare with, the Mac that
+  sends it there chooses, and passes the classes on.
 - `bin/check-ios` runs the format check, each package's tests, a Release
   build for the Simulator, and the test plan on each destination: a
   Simulator of the newest iPhone or iPad on the newest iOS runtime, which it

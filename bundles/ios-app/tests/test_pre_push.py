@@ -30,7 +30,7 @@ class PrePushTests(Fixture):
         refused = self.push(self.branch(commit))
         self.assertEqual(refused.returncode, 1)
         self.assertIn("feature changes the covered files", refused.stderr)
-        self.assertIn("Run bin/check-ios in this checkout", refused.stderr)
+        self.assertIn("Run bin/check-ios --landing in this checkout", refused.stderr)
         self.assertIn("Never bypass this check with git push --no-verify.", refused.stderr)
         self.check(check=0)
         accepted = self.push(self.branch(commit, self.base_commit, "main"))

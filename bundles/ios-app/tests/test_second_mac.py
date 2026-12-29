@@ -349,6 +349,30 @@ class SecondMacTests(SecondMac):
                          f"app bin/check-ios from {socket.gethostname()} for {self.head(self.repo)[:12]}")
         self.check("--verify", check=0)
 
+    def test_a_landing_check_there_runs_the_ui_tests_chosen_here(self):
+        manifest = json.loads((self.repo / ".project-starter.json").read_text())
+        manifest["bundles"]["ios-app"]["uiTestMap"] = "ios/ui-tests.json"
+        self.write(".project-starter.json", json.dumps(manifest, indent=2) + "\n")
+        self.write("ios/ui-tests.json", json.dumps({"target": "AppUITests", "folder": "ios/AppUITests",
+                                                    "smoke": ["LaunchTests"], "covers": {"LaunchTests": []},
+                                                    "none": ["ios/AppKit/*"]}) + "\n")
+        self.write("ios/AppUITests/LaunchTests.swift", "final class LaunchTests: XCTestCase {}\n")
+        self.commit("Map the UI tests")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        for path, text, chosen in (("ios/AppKit/Sources/AppKit/Kit.swift", "struct Kit { let size = 1 }\n", []),
+                                   ("ios/App/App.swift", "struct App { let name = 1 }\n", ["LaunchTests"])):
+            with self.subTest(chosen=chosen):
+                self.write(path, text)
+                self.commit(f"Change {path}")
+                result = self.check("--landing", check=0)
+                self.assertIn(f"iOS landing checks passed on the second Mac, {HOST}", result.stdout)
+                self.assertIn(f"/bin/check-ios --here --test-timeout 120 --ui-tests={','.join(chosen)}",
+                              self.desktop_events.read_text())
+                self.assertIn(chosen, [record["uiTests"] for record in self.records()])
+                self.check("--landing", "--verify", check=0)
+                self.check("--verify", check=1)
+
     def test_two_checks_run_there_at_once_each_reporting_its_own_result(self):
         release, second = self.base / "release", self.second_checkout()
         first, output = self.start_there(release, REMOTE_IOS_APP_VALIDATION_SLOTS="1")
