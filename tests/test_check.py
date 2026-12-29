@@ -244,8 +244,8 @@ class CheckSuiteTests(unittest.TestCase):
         for number, handler in ((signal.SIGHUP, lambda *_: None), (signal.SIGINT, signal.default_int_handler)):
             self.addCleanup(signal.signal, number, signal.signal(number, handler))
         # A second stop that comes with the first can't keep it from ending the suites.
-        for stops, status in (([signal.SIGTERM], 143), ([signal.SIGHUP, signal.SIGTERM], 129),
-                              ([signal.SIGINT], -signal.SIGINT)):
+        for stops, statuses in (([signal.SIGTERM], [143]), ([signal.SIGHUP, signal.SIGTERM], [129, 143]),
+                                ([signal.SIGINT], [-signal.SIGINT])):
             with self.subTest([number.name for number in stops]):
                 process = subprocess.Popen([str(check)], cwd=self.repo, env=self.env, text=True,
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -255,11 +255,12 @@ class CheckSuiteTests(unittest.TestCase):
                         self.assertIsNone(process.poll())
                         self.assertLess(time.monotonic(), deadline)
                         time.sleep(0.05)
-                    # Paused, the check gets every signal at once, and on Linux may take one on any of its threads.
+                    # Paused, the check gets every signal at once, and on Linux may take one on any of its threads, so
+                    # either of two can come first.
                     for number in (signal.SIGSTOP, *stops, signal.SIGCONT):
                         process.send_signal(number)
                     output = process.communicate(timeout=HANG_GUARD)[0]
-                    self.assertEqual(process.returncode, status)
+                    self.assertIn(process.returncode, statuses)
                     self.assertEqual(output.count(", unfinished:\ntest_every_suite_runs_at_once "), 3, output)
                     with self.assertRaises(ProcessLookupError):
                         os.killpg(process.pid, 0)
