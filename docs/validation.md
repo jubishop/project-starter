@@ -12,17 +12,36 @@ Version 1.0.0 passed its initial local macOS validation on September 4, 2026
 
 The [maintainer workflow](../.github/workflows/check.yml) runs `bin/check` on
 the latest Ubuntu and macOS runner images for pull requests and pushes to `main`. It records
-tool versions in each run. `bin/check` runs the maintainer suite and each
-bundle's suite at once, so a run takes about as long as its slowest suite,
-and a failure in any suite fails the check after all of them finish. The
-first Ctrl-C, SIGTERM, or closed terminal ends the suites and the smoke check
-too, even when only `bin/check` gets the signal. First, `bin/check` prints
-what each unfinished suite has said, which ends with the test it was running.
+tool versions in each run. `bin/check` lists the tests of the maintainer suite
+and of each bundle's suite, then runs them in eight processes at once, over
+all the suites together. Each test gets a process of its own, except that a
+class with `setUpClass` or `tearDownClass`, or a module with `setUpModule` or
+`tearDownModule`, runs in one, so only tests that share such a fixture may
+depend on each other or write the same files. Those with the most tests start
+first. Once a suite's last test ends, `bin/check` prints the suite's output as
+one unittest run would, with the errors after the tests. A test that never
+ends fails its suite, even when its process exits with 0, and a failure in any
+suite fails the check after all of them finish. The first Ctrl-C, SIGTERM, or
+closed terminal ends the tests and the smoke check too, even when only
+`bin/check` gets the signal. First, `bin/check` prints what each unfinished
+suite has said, which ends with the tests it was running, and how many of its
+tests had not started.
 
-The workflow cancels a job after 45 minutes. In December 2026 the macOS job
-took up to 18, so a few tests can each wait out their 5-minute `HANG_GUARD`
-and still fail with their own names and messages. Keep room for at least two
-such waits beside the slowest run when either grows. GitHub signals only a
+Until 2026-12-29 each suite ran its tests one after another. That night, on
+the primary Mac's 18 cores, such a run took 84 minutes. One in eight processes,
+all of it during that run at load averages of 57 to 563, took 23 and kept 1.7
+cores busy on average. A later one, beside Simulator UI tests, took 32.
+`bin/check-linux` went from about nine minutes to two
+([issue #313](https://github.com/jubishop/project-starter/issues/313)).
+Splitting `ios-app` by test class was rejected, since one class,
+`RerunTests`, then took 21 minutes by itself, and so was a limit on each
+suite's processes, which wouldn't bound their total.
+
+The workflow cancels a job after 45 minutes. In December 2026, before the
+tests ran in parallel, the macOS job took up to 26, so a few tests can each
+wait out their 5-minute `HANG_GUARD` and still fail with their own names and
+messages. Keep room for at least two such waits beside the slowest run when
+either grows. GitHub signals only a
 canceled step's own process and kills it 10 seconds later, so the workflow
 starts `bin/check` with `exec`, and the canceled job still names the tests
 that were running.

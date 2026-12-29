@@ -3,7 +3,7 @@
 
 Validate the guide, the starter's documents, the bundles as bin/sync reads them, and this repository's skills, check
 Python syntax, shell scripts, workflows, and whitespace, and run the tests, which exercise copies of the starter, and
-each bundle's tests, all at once, on the current platform. On a Mac outside GitHub Actions, the tests run with
+each bundle's tests, several at once, on the current platform. On a Mac outside GitHub Actions, the tests run with
 Homebrew's Python when it is installed, as on GitHub's macOS runner. Outside GitHub Actions, a change to the knowledge
 tools also runs bin/smoke-qmd with this machine's real QMD, and a change to a bundle's Swift packages runs their tests
 in the iOS Simulator. The check has no modes: it always runs everything.
@@ -11,9 +11,10 @@ in the iOS Simulator. The check has no modes: it always runs everything.
 import ast
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import suppress
+from itertools import chain
+import json
 import os
 from pathlib import Path
-import re
 import shutil
 import signal
 import subprocess
@@ -35,35 +36,96 @@ KNOWLEDGE_TOOLS = ("bin/smoke-qmd", "starter/.config/knowledge.json", "starter/b
 SWIFT_TESTS = "bundles/ios-app/tests/test-swift"
 # The python3 that Homebrew installs on Apple silicon, the one GitHub's macOS runner finds first.
 HOMEBREW_PYTHON = "/opt/homebrew/bin/python3"
-# Runs a suite as python -m unittest does. A suite runner that stops a check once it seems hung, as merge preparation's
-# does, names a file in RUN_SUITES_PROGRESS, whose changes tell it that a slow check still gets somewhere. So this
-# touches that file as each test ends, and keeps its name from the tests, since a check that one runs isn't this one's
-# progress.
-UNITTEST = """
+# How many processes run tests at once, over all the suites. A busy Mac shares its time out by process, so fewer would
+# take longer there, and eight kept under two of its cores busy.
+TEST_PROCESSES = 8
+# Given a suite's folder, a file descriptor for its result, and the IDs of some of the suite's tests, runs those as
+# python -m unittest discover does, except that it leaves the errors and summary that follow the tests to its result.
+# Given no IDs, its result is every test's, in the parts that may run apart: tests that share what their class or
+# module sets up or checks at its end are one part, and any other test is a part of its own.
+#
+# A suite runner that stops a check once it seems hung, as merge preparation's does, names a file in
+# RUN_SUITES_PROGRESS, whose changes tell it that a slow check still gets somewhere. So each process touches that file
+# as each of its tests ends, and keeps its name from the tests, since a check that one runs isn't this one's progress.
+TEST_PART = """
 from contextlib import suppress
-import os
+import io, json, os, sys, unittest
 from pathlib import Path
-import unittest
 
+folder, result_file, *chosen = sys.argv[1:]
 progress = os.environ.pop("RUN_SUITES_PROGRESS", None)
 
 
+def each(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from each(test)
+        else:
+            yield test
+
+
+def part(test):
+    kind, module = type(test), sys.modules[type(test).__module__]
+    if hasattr(module, "setUpModule") or hasattr(module, "tearDownModule"):
+        return module.__name__
+    if any(getattr(kind, name).__func__ is not getattr(unittest.TestCase, name).__func__
+           for name in ("setUpClass", "tearDownClass")):
+        return module.__name__ + "." + kind.__qualname__
+    return test.id()
+
+
+class Stream:
+    # What the runner prints goes to standard error until the tests end, and then to the file set here.
+    file = sys.stderr
+
+    def write(self, text):
+        self.file.write(text)
+
+    def flush(self):
+        self.file.flush()
+
+
 class Result(unittest.TextTestResult):
+    def __init__(self, *args, **options):
+        super().__init__(*args, **options)
+        self.ended, self.printed = [], io.StringIO()
+
     def stopTest(self, test):
         super().stopTest(test)
+        self.ended.append(test.id())
         if progress:
             with suppress(OSError):
                 Path(progress).touch()
 
+    def printErrors(self):
+        stream.file = self.printed
+        super().printErrors()
+        stream.file = io.StringIO()
 
-class Runner(unittest.TextTestRunner):
-    resultclass = Result
+
+def write(result):
+    with open(int(result_file), "w") as file:
+        file.write(json.dumps(result))
 
 
-unittest.main(module=None, testRunner=Runner)
+tests = list(each(unittest.defaultTestLoader.discover(folder)))
+if not chosen:
+    parts = {}
+    for test in tests:
+        parts.setdefault(part(test), []).append(test.id())
+    write(list(parts.values()))
+    sys.exit()
+stream = Stream()
+result = unittest.TextTestRunner(stream, verbosity=2, resultclass=Result, warnings=None if sys.warnoptions else
+                                 "default").run(unittest.TestSuite(test for test in tests if test.id() in chosen))
+# A class or module that skips all its tests as it sets up doesn't drop them.
+skipped = any(not isinstance(test, unittest.TestCase) for test, reason in result.skipped)
+missing = [] if skipped else [name for name in chosen if name not in result.ended]
+write({"ran": result.testsRun, "missing": missing, "errors": result.printed.getvalue().lstrip("\\n"), "counts": {
+    "failures": len(result.failures), "errors": len(result.errors), "skipped": len(result.skipped),
+    "expected failures": len(result.expectedFailures), "unexpected successes": len(result.unexpectedSuccesses)}})
+sys.exit(not result.wasSuccessful())
 """
-# The summary line unittest prints once a suite's tests finish.
-TEST_COUNT = re.compile(rb"^Ran (\d+) tests? in ", re.MULTILINE)
 # How long the suites get to end by themselves after Ctrl-C.
 SUITE_STOP_SECONDS = 10
 # How often the wait for the suites lets a stop through that another thread took.
@@ -131,68 +193,153 @@ def suite_python():
     return HOMEBREW_PYTHON, {**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"]}
 
 
-def run_suites():
-    """Run this repository's tests and each bundle's tests at once, printing each suite's output whole as it ends, then
-    their total in unittest's format.
+class Part:
+    """Some tests of a suite, which one process runs, or without tests, the process that lists the suite's."""
 
-    Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. No
-    two suites write the same files, so running them at once keeps the check near its slowest suite's time. A reader
-    of the last unittest summary, as a suite runner records a suite's test count, gets the total. A stop first prints
-    what each unfinished suite has said, which ends with the test it was running. Then it ends every suite with a
-    SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
+    def __init__(self, suite, tests=()):
+        self.suite, self.tests = suite, tests
+        self.files = self.process = self.result = None
+        self.output, self.ended = b"", False
+
+    def run(self, python, env, stopping):
+        """Run the tests, unless the check is stopping."""
+        if stopping.is_set():
+            return
+        # Files, since a stop can read at once all that a process has written to one.
+        self.files = output, result = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        self.process = subprocess.Popen(
+            [python, "-B", "-c", TEST_PART, self.suite, str(result.fileno()), *self.tests], cwd=root, env=env,
+            stdout=output, stderr=subprocess.STDOUT, pass_fds=[result.fileno()])
+        # A stop may have come while the process started.
+        if stopping.is_set():
+            self.process.terminate()
+        self.process.wait()
+
+    def read(self):
+        """Read what the process has written so far: its output, and its result, which it writes last."""
+        if self.files:
+            # The process writes at the offsets it shares with these files, so read without moving them.
+            self.output, result = (os.pread(file.fileno(), os.fstat(file.fileno()).st_size, 0) for file in self.files)
+            with suppress(ValueError):
+                self.result = json.loads(result)
+
+    def end(self):
+        """Read what the process wrote before it ended, and close its files: a Mac lets a process open 256."""
+        self.read()
+        # A stop that comes while they close must not read them.
+        files, self.files, self.ended = self.files, None, True
+        for file in files:
+            file.close()
+
+    def errors(self):
+        """Return the errors of an ended process as unittest prints them, and how many of each kind it counted."""
+        result = self.result or {"missing": self.tests, "errors": "", "counts": {}}
+        missing, status = result["missing"], self.process.returncode
+        # A process whose tests failed exits with 1 and says why.
+        if status == 1 and result["errors"] or self.tests and status == 0 and not missing:
+            return result["errors"], result["counts"]
+        error = ("=" * 70 + "\nERROR: A process ended with status " + str(status)
+                 + (", and these tests never did" if missing else " once its tests had" if self.tests
+                    else " instead of listing the tests") + "\n" + "-" * 70 + "\n" + "\n".join(missing) + "\n\n")
+        return result["errors"] + error, {**result["counts"], "errors": result["counts"].get("errors", 0) + 1}
+
+
+def written(parts):
+    """Return all that the parts' processes wrote, each one's from the start of a line."""
+    outputs = [part.output for part in parts if part.output]
+    return b"".join(output if output.endswith(b"\n") else output + b"\n" for output in outputs)
+
+
+def summary(parts, seconds):
+    """Return what unittest prints after its tests, had one run of it been all these parts, which ended, with how many
+    tests ran and whether they passed."""
+    kinds = ("failures", "errors", "skipped", "expected failures", "unexpected successes")
+    errors, counts = "", dict.fromkeys(kinds, 0)
+    for part in parts:
+        text, found = part.errors()
+        errors += text
+        for kind, count in found.items():
+            counts[kind] += count
+    ran = sum(part.result["ran"] for part in parts if part.result)
+    passed = not errors and bool(ran or counts["skipped"])
+    counted = ", ".join(kind + "=" + str(count) for kind, count in counts.items() if count)
+    return ("\n" + errors + "-" * 70 + "\nRan " + str(ran) + " test" + ("" if ran == 1 else "s") + " in "
+            + format(seconds, ".3f") + "s\n\n" + ("OK" if passed else "FAILED" if errors else "NO TESTS RAN")
+            + (" (" + counted + ")" if counted else "") + "\n").encode(errors="backslashreplace"), ran, passed
+
+
+def unfinished(parts):
+    """Return what a stop prints after an unfinished suite's name: how many of its tests hadn't started, and all that
+    its processes wrote, last those whose tests were running."""
+    for part in parts:
+        part.read()
+    waiting = sum(len(part.tests) for part in parts if not part.process)
+    return (", unfinished" + (", " + str(waiting) + " of " + str(sum(len(part.tests) for part in parts))
+                              + " tests not started" if waiting else "") + ":\n").encode() + written(
+        sorted(parts, key=lambda part: part.result is None))
+
+
+def run_suites():
+    """Run this repository's tests and each bundle's tests in TEST_PROCESSES processes at once, printing each suite's
+    output whole as it ends, then their total in unittest's format.
+
+    Each bundle keeps its tests in its own folder, run apart so that two bundles' test modules may share a name. Only
+    tests that share what their class or module sets up may write the same files, and one process runs those one after
+    another. A reader of the last unittest summary, as a suite runner records a suite's test count, gets the total. A
+    stop first prints what each unfinished suite has said, which ends with the tests it was running. Then it ends every
+    process with a SIGTERM, after Ctrl-C only once they had time to end by themselves, since it reaches them too.
     """
     suites = ["tests", *sorted(path.relative_to(root).as_posix() for path in root.glob("bundles/*/tests"))]
     python, env = suite_python()
     # A log cut off mid-run still names the suites that never printed.
     print("Running " + ", ".join(suites) + " at once with " + python + ".", flush=True)
     failed, total, started = set(), 0, time.monotonic()
-    processes, runs, printed, stopped = {}, {}, set(), threading.Event()
-    # Files, since a stop can read at once all that a suite has written to one.
-    outputs = {tests: tempfile.TemporaryFile() for tests in suites}
+    parts, runs, printed, stopping = {suite: [Part(suite)] for suite in suites}, {}, set(), threading.Event()
 
-    def run_suite(tests):
-        processes[tests] = process = subprocess.Popen(
-            [python, "-B", "-c", UNITTEST, "discover", "-s", tests, "-v"], cwd=root, env=env, stdout=outputs[tests],
-            stderr=subprocess.STDOUT)
-        # A stop may have come while the suite started.
-        if stopped.is_set():
-            process.terminate()
-        process.wait()
+    def run(waiting):
+        """Run each part once a process is free, and yield it once it ends."""
+        begun = [pool.submit(part.run, python, env, stopping) for part in waiting]
+        runs.update(zip(begun, waiting))
+        for done in ended(begun):
+            done.result()
+            runs[done].end()
+            yield runs[done]
 
-    def print_suite(tests, state=""):
-        # The suite writes at the offset it shares with this file, so read without moving that.
-        output = os.pread(outputs[tests].fileno(), os.fstat(outputs[tests].fileno()).st_size, 0)
-        print("\n" + tests + state + ":", flush=True)
-        sys.stdout.buffer.write(output if output.endswith(b"\n") else output + b"\n")
+    def print_suite(suite, text):
+        sys.stdout.buffer.write(("\n" + suite).encode() + text)
         # Before the flush: what a stop keeps it from writing stays buffered for the next one.
-        printed.add(tests)
+        printed.add(suite)
         sys.stdout.buffer.flush()
-        return output
 
-    with ThreadPoolExecutor(len(suites)) as pool:
+    with ThreadPoolExecutor(TEST_PROCESSES) as pool:
         try:
-            runs.update((pool.submit(run_suite, tests), tests) for tests in suites)
-            for run in ended(runs):
-                run.result()
-                tests = runs[run]
-                output = print_suite(tests)
-                if processes[tests].returncode:
-                    failed.add(tests)
-                # A test's own output can quote another run's summary, so the suite's is its last.
-                counts = TEST_COUNT.findall(output)
-                total += int(counts[-1]) if counts else 0
+            for part in run([part for suite in suites for part in parts[suite]]):
+                if part.result is not None:
+                    parts[part.suite] = [Part(part.suite, tests) for tests in part.result]
+            # The parts of the most tests first, so that the check doesn't end waiting for one of them alone.
+            tests = run(sorted((part for suite in suites for part in parts[suite] if not part.ended),
+                               key=lambda part: len(part.tests), reverse=True))
+            # A suite whose tests couldn't be listed, or that has none, has ended already.
+            for suite in chain(suites, (part.suite for part in tests)):
+                if suite not in printed and all(part.ended for part in parts[suite]):
+                    text, ran, passed = summary(parts[suite], time.monotonic() - started)
+                    print_suite(suite, b":\n" + written(parts[suite]) + text)
+                    total += ran
+                    if not passed:
+                        failed.add(suite)
         except BaseException as error:
+            stopping.set()
             # Before any wait, since GitHub kills a canceled step 10 seconds after its first signal. A closed terminal
             # takes no output.
             with suppress(OSError):
-                for run, tests in runs.items():
-                    if tests not in printed:
-                        print_suite(tests, "" if run.done() else ", unfinished")
+                for suite in suites:
+                    if suite not in printed:
+                        print_suite(suite, unfinished(parts[suite]))
             if isinstance(error, KeyboardInterrupt):
                 wait(runs, SUITE_STOP_SECONDS)
-            stopped.set()
-            for process in list(processes.values()):
-                process.terminate()
+            for part in chain.from_iterable(parts.values()):
+                if part.process:
+                    part.process.terminate()
             raise
     print("\nRan " + str(total) + " test" + ("" if total == 1 else "s") + " in "
           + format(time.monotonic() - started, ".3f") + "s across " + str(len(suites)) + " suite"

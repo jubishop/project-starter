@@ -40,13 +40,19 @@ class PythonTests(unittest.TestCase):
         self.fail("suite: " + os.environ["PYTHON_NAME"] + ", commands: " + command.stdout)
 '''
 # A suite whose tests check that the file a suite runner names changes as each test ends, and not while one runs. They
-# don't get its name, so a check that a test runs gives no sign for the check that runs the test.
+# don't get its name, so a check that a test runs gives no sign for the check that runs the test. Once the three of one
+# class have run in one process, the last runs in another.
 PROGRESS_SUITE = '''import os, time, unittest
 from pathlib import Path
 
 PROGRESS = Path(os.environ["PROGRESS_FILE"])
+DONE = Path(os.environ["SUITE_MARKERS"]) / "done"
 
 class ProgressTests(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        DONE.touch()
+
     def test_1_starts_with_no_sign(self):
         self.assertFalse(PROGRESS.exists())
         self.assertIsNone(os.environ.get("RUN_SUITES_PROGRESS"))
@@ -60,6 +66,95 @@ class ProgressTests(unittest.TestCase):
 
     def test_3_gets_the_second_tests_sign(self):
         PROGRESS.unlink()
+
+class ApartTests(unittest.TestCase):
+    def test_takes_the_third_tests_sign_and_leaves_its_own(self):
+        deadline = time.monotonic() + float(os.environ["SUITE_WAIT"])
+        while not DONE.exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        PROGRESS.unlink()
+'''
+# A suite of one class whose two tests each wait for the other to start.
+PAIR_SUITE = '''import os, time, unittest
+from pathlib import Path
+
+class PairTests(unittest.TestCase):
+    def meet(self, name, other):
+        markers = Path(os.environ["SUITE_MARKERS"])
+        (markers / name).touch()
+        deadline = time.monotonic() + float(os.environ["SUITE_WAIT"])
+        while not (markers / other).exists():
+            self.assertLess(time.monotonic(), deadline, name + " waited alone")
+            time.sleep(0.05)
+
+    def test_one(self):
+        self.meet("one", "other")
+
+    def test_other(self):
+        self.meet("other", "one")
+'''
+# Suites whose two tests share what their class sets up, and what their module checks once they end. Each marks the
+# processes that ran them.
+CLASS_SUITE = '''import os, unittest
+from pathlib import Path
+
+class SharedTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        (Path(os.environ["SUITE_MARKERS"]) / ("class " + str(os.getpid()))).touch()
+
+    def test_one(self):
+        pass
+
+    def test_other(self):
+        pass
+'''
+MODULE_SUITE = '''import os, unittest
+from pathlib import Path
+
+RAN = []
+
+def tearDownModule():
+    (Path(os.environ["SUITE_MARKERS"]) / ("module " + str(os.getpid()))).touch()
+    if len(RAN) < 2:
+        raise AssertionError("Only one test ran here.")
+
+class OneTests(unittest.TestCase):
+    def test_one(self):
+        RAN.append(1)
+
+class OtherTests(unittest.TestCase):
+    def test_other(self):
+        RAN.append(1)
+'''
+# A suite with a test that fails between one that is skipped and one that passes.
+MIXED_SUITE = '''import unittest
+
+class MixedTests(unittest.TestCase):
+    @unittest.skip("not here")
+    def test_1_is_skipped(self):
+        pass
+
+    def test_2_fails(self):
+        self.fail("as it should")
+
+    def test_3_passes(self):
+        pass
+'''
+# A suite with a test that ends its process, as a crash would but with the status of a success, before the next runs.
+DROPPED_SUITE = '''import os, unittest
+
+class DroppedTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        pass
+
+    def test_1_ends_its_process(self):
+        os._exit(0)
+
+    def test_2_never_runs(self):
+        pass
 '''
 
 
@@ -217,6 +312,82 @@ class CheckSuiteTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("\nOK (skipped=1)\n", result.stdout)
         self.assertTrue(progress.exists())
+
+    def test_one_classs_tests_run_at_once_unless_they_share_a_fixture(self):
+        for suite, text in (("tests", PAIR_SUITE), ("bundles/one/tests", CLASS_SUITE),
+                            ("bundles/two/tests", MODULE_SUITE)):
+            (self.repo / suite / "test_suite.py").write_text(text)
+        result = subprocess.run([str(self.repo / "bin/check")], cwd=self.repo, env=self.env, text=True,
+                                capture_output=True, timeout=3 * HANG_GUARD)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(marker.name.split()[0] for marker in self.markers.iterdir()),
+                         ["class", "module", "one", "other"])
+        for suite, names in (("tests", ("PairTests.test_one", "PairTests.test_other")),
+                             ("bundles/one/tests", ("SharedTests.test_one", "SharedTests.test_other")),
+                             ("bundles/two/tests", ("OneTests.test_one", "OtherTests.test_other"))):
+            # As one unittest run prints them, in the order it runs them.
+            lines = "".join(name.split(".")[1] + r" \(test_suite\." + re.escape(name) + r"\) \.\.\. ok\n"
+                            for name in names)
+            self.assertRegex(result.stdout, "\n\n" + suite + ":\n" + lines + "\n-{70}\n"
+                             + r"Ran 2 tests in \d+\.\d{3}s\n\nOK\n")
+        self.assertRegex(result.stdout, r"\nRan 6 tests in \d+\.\d{3}s across 3 suites\.\n")
+
+    def test_a_dropped_test_fails_the_check_and_each_suites_errors_follow_its_tests(self):
+        for suite, text in (("tests", DROPPED_SUITE), ("bundles/one/tests", MIXED_SUITE),
+                            ("bundles/three/tests", "")):
+            (self.repo / suite).mkdir(parents=True, exist_ok=True)
+            (self.repo / suite / "test_suite.py").write_text(text)
+        shutil.copy2(self.repo / "bundles/two/bundle.json", self.repo / "bundles/three/bundle.json")
+        (self.repo / "bundles/two/tests/test_broken.py").write_text("import no_such_module\n")
+        (self.repo / "bundles/two/tests/test_skipped.py").write_text(CLASS_SUITE.replace(
+            "        (Path", '        raise unittest.SkipTest("not here")\n        (Path'))
+        self.env["SUITE_COUNT"] = "1"
+        result = subprocess.run([str(self.repo / "bin/check")], cwd=self.repo, env=self.env, text=True,
+                                capture_output=True, timeout=3 * HANG_GUARD)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "Tests failed in tests, bundles/one/tests, bundles/three/tests, "
+                                        "bundles/two/tests.\n")
+        suites = dict(re.findall(r"(?ms)^((?:bundles/\w+/)?tests):\n(.*?\n(?:OK|FAILED|NO TESTS RAN)[^\n]*)\n",
+                                 result.stdout))
+        self.assertRegex(suites["tests"], r"(?s)\Atest_1_ends_its_process .*\nERROR: .* ended with status 0, .*"
+                         r"test_suite\.DroppedTests\.test_1_ends_its_process\n"
+                         r"test_suite\.DroppedTests\.test_2_never_runs\n.*\nFAILED \(errors=1\)\Z")
+        self.assertRegex(suites["bundles/one/tests"], r"(?s)\Atest_1.* skipped 'not here'\ntest_2.* FAIL\ntest_3.* ok\n"
+                         r"\n={70}\nFAIL: test_2_fails .*AssertionError: as it should\n\n-{70}\n"
+                         r"Ran 3 tests in \d+\.\d{3}s\n\nFAILED \(failures=1, skipped=1\)\Z")
+        self.assertRegex(suites["bundles/two/tests"], r"(?s)\Atest_broken .* ERROR\nsetUpClass .* skipped 'not here'\n"
+                         r"test_every.* ok\n.*No module named 'no_such_module'.*\nRan 2 tests in .*\n"
+                         r"FAILED \(errors=1, skipped=1\)\Z")
+        self.assertRegex(suites["bundles/three/tests"], r"\nRan 0 tests in \d+\.\d{3}s\n\nNO TESTS RAN\Z")
+        self.assertRegex(result.stdout, r"\nRan 5 tests in \d+\.\d{3}s across 4 suites\.\n\Z")
+
+    def test_a_stop_starts_none_of_the_tests_that_wait_for_a_process(self):
+        # Each suite's test waits for a fourth, which never starts, and only two run at a time.
+        self.env.update(SUITE_COUNT="4", SUITE_WAIT=str(2 * HANG_GUARD))
+        check = self.repo / "bin/check"
+        check.write_text(re.sub(r"(?m)^TEST_PROCESSES = \d+$", "TEST_PROCESSES = 2", check.read_text()))
+        process = subprocess.Popen([str(check)], cwd=self.repo, env=self.env, text=True, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            deadline = time.monotonic() + HANG_GUARD
+            while len(list(self.markers.iterdir())) < 2:
+                self.assertIsNone(process.poll())
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            # Long enough for a third to start, were it let.
+            time.sleep(1)
+            process.send_signal(signal.SIGTERM)
+            output = process.communicate(timeout=HANG_GUARD)[0]
+            self.assertEqual(process.returncode, 143)
+            self.assertEqual(len(list(self.markers.iterdir())), 2)
+            self.assertEqual(output.count(", unfinished:\ntest_every_suite_runs_at_once "), 2, output)
+            self.assertEqual(output.count(", unfinished, 1 of 1 tests not started:\n"), 1, output)
+            with self.assertRaises(ProcessLookupError):
+                os.killpg(process.pid, 0)
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
 
     def test_on_a_mac_outside_github_the_suites_run_with_homebrews_python_when_it_is_installed(self):
         suites = ("tests", "bundles/one/tests", "bundles/two/tests")

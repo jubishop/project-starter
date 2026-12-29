@@ -23,9 +23,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # bin/check runs its test suites at once, so its slowest suite sets a run's time, up to 18 minutes on macOS in
-    # December 2026. The cap only stops a hung run. It must leave room beside that time for several of the tests' hang
-    # guards, HANG_GUARD's 5 minutes each, so that a test that hangs still fails with its own name and message.
+    # bin/check took up to 26 minutes on macOS in December 2026, before it ran its tests in parallel. The cap only stops
+    # a hung run. It must leave room beside a run's time for several of the tests' hang guards, HANG_GUARD's 5 minutes
+    # each, so that a test that hangs still fails with its own name and message.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
