@@ -41,8 +41,10 @@ SIMULATOR = re.compile(r"(?:Clone \d+ of )?ios-app-check-.+-(?P<pid>\d+)")
 TESTING = ("--set", "testing")
 # What simctl says for a device set whose folder doesn't exist, as the testing set's doesn't before any clone.
 MISSING_SET = "Provided set path does not exist"
+# Where a Simulator's data folder holds the file that sets its volume.
+AUDIO_SETTINGS = Path("var/run/simulatoraudio/audiosettings.plist")
 # Raise this when a template is made differently, so checks make theirs again.
-TEMPLATE_VERSION = 2
+TEMPLATE_VERSION = 3
 TEMPLATE = re.compile(r"ios-app-template (?P<kind>.+), v(?P<version>\d+)")
 # Twice the 45 seconds a new Simulator took to settle after its boot (jubishop/screenr#853). Tests shorten it.
 TEMPLATE_SETTLE_SECONDS = float(os.environ.get("IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS", 90))
@@ -119,10 +121,17 @@ def note(text, stream):
         print(text, file=stream, flush=True)
 
 
-def delete(udid, device_set=()):
+def delete(udid, device_set=(), data=None):
     """Shut down and delete a Simulator, saying what simctl couldn't do; never raise, since it runs after every
-    test run, and return whether it is gone."""
+    test run, and return whether it is gone.
+
+    simctl only starts to delete its data, which CoreSimulator gives up on, without a word, at the first folder whose
+    files it can't delete. Version 2 of the template had one, so give the data folder of a Simulator that may be a
+    clone of that."""
     for action in ("shutdown", "delete"):
+        if action == "delete" and data:
+            with suppress(OSError):
+                (Path(data) / AUDIO_SETTINGS).parent.chmod(0o755)
         command = ["xcrun", "simctl", *device_set, action, udid]
         try:
             result = call(command)
@@ -147,7 +156,7 @@ def delete_left_behind():
     never touched."""
     for device_set in ((), TESTING):
         for match, device in named(SIMULATOR, device_set):
-            if ended(int(match["pid"])) and delete(device["udid"], device_set):
+            if ended(int(match["pid"])) and delete(device["udid"], device_set, device.get("dataPath")):
                 print(f"Deleted Simulator {match[0]} ({device['udid']}), which an earlier check left behind.",
                       flush=True)
 
@@ -262,11 +271,14 @@ def mute(data):
     """Have the shut-down Simulator with this data folder, and each clone of it, play nothing on the Mac but the audio of
     an app that hasn't activated its audio session, which takes no volume from the Simulator.
 
-    Each boot, and each change of the Mac's audio devices, replaces the file that sets the Simulator's volume, so this
-    makes that file's folder read-only; simctl still deletes it. System sounds, such as VoiceOver's clicks, play at any
-    volume, so a launch daemon removes their server as the Simulator boots, and each then ends at once, unheard."""
-    settings = data / "var/run/simulatoraudio/audiosettings.plist"
+    Each boot, and each change of the Mac's audio devices, replaces the file that sets the Simulator's volume with a new
+    one, so this makes that file's folder read-only, which refuses new files. An access rule still lets its files be
+    deleted, or CoreSimulator would leave the data of each such Simulator on the Mac, whoever deletes it. System sounds,
+    such as VoiceOver's clicks, play at any volume, so a launch daemon removes their server as the Simulator boots, and
+    each then ends at once, unheard."""
+    settings = data / AUDIO_SETTINGS
     settings.write_bytes(plistlib.dumps({**plistlib.loads(settings.read_bytes()), "sim_volume": 0}))
+    capture("chmod", "+a", "everyone allow delete_child", str(settings.parent))
     settings.parent.chmod(0o555)
     label = "ios-app-check.no-system-sounds"
     # On a busy Mac, launchd took 10 seconds to run it as anything but interactive.
@@ -280,7 +292,7 @@ def make_template(kind, runtime, tools, name, boot):
     template lock exclusively, having found no template of this name that can be cloned."""
     for match, device in named(TEMPLATE):
         if (match[0] == name or not match["kind"].endswith(tools) or int(match["version"]) < TEMPLATE_VERSION) \
-                and delete(device["udid"]):
+                and delete(device["udid"], data=device.get("dataPath")):
             print(f"Deleted {match[0]} ({device['udid']}), which checks can no longer clone.", flush=True)
     print(f"Making {name}, to clone. It boots once and settles for {TEMPLATE_SETTLE_SECONDS:g} seconds.", flush=True)
     with ExitStack() as unfinished:

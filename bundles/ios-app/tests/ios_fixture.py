@@ -39,7 +39,7 @@ RUNTIMES = {"runtimes": [
     {"platform": "iOS", "isAvailable": False, "version": "28.0", "name": "iOS 28.0", "identifier": "runtime-28-0",
      "supportedDeviceTypes": []}]}
 TOOLS_NAMED = "iOS 27.0 (24A434), Xcode 27.0 Build version 27A266a"
-TEMPLATE = {"name": f"ios-app-template iPhone 18 Pro, {TOOLS_NAMED}, v2", "udid": "TEMPLATE", "state": "Shutdown",
+TEMPLATE = {"name": f"ios-app-template iPhone 18 Pro, {TOOLS_NAMED}, v3", "udid": "TEMPLATE", "state": "Shutdown",
             "deviceTypeIdentifier": "iphone-18-pro"}
 SCHEME = """<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion = "2700" version = "1.7">
@@ -68,8 +68,8 @@ APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n",
              "ios/AppKit/Sources/AppKit/Kit.swift": "struct Kit {}\n",
              "ios/README.md": "# App\n", "README.md": "# Fixture\n"}
 FAKE = r'''
-import fcntl, json, os, plistlib, resource, shutil, sys, time, uuid
-from contextlib import contextmanager
+import fcntl, json, os, plistlib, resource, shutil, subprocess, sys, time, uuid
+from contextlib import contextmanager, suppress
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 TELEMETRY = Path("Packages/AppTelemetry/Package.swift")
@@ -159,6 +159,19 @@ def boot_sound(device, data):
         if command[:2] == ["/bin/launchctl", "bootout"]:
             services.remove(command[2])
     device["volume"], device["services"] = plistlib.loads(settings.read_bytes())["sim_volume"], services
+
+
+def delete_data(data):
+    # As CoreSimulator does once simctl has deleted a Simulator: move its data to the temporary folder and delete it
+    # there, giving up without a word at the first folder that can't be written to.
+    if data.exists():
+        moved = Path(setting("SIMULATORS")).parent / "temporary" / ("Deleting-" + str(uuid.uuid4()).upper())
+        moved.mkdir(parents=True)
+        data.rename(moved / "data")
+        for allowed in moved.glob("data/var/run/*.deletable"):
+            allowed.with_suffix("").chmod(0o755)
+        with suppress(PermissionError):
+            shutil.rmtree(moved)
 
 
 def results(name, only):
@@ -268,6 +281,7 @@ elif tool == "xcrun" and args[0] == "simctl":
             (listed, device), = found
             if command == "delete":
                 listed.remove(device)
+                delete_data(data_folder(udid))
             elif command == "bootstatus":
                 device["state"], output = "Booted", "Device already booted, nothing to do."
                 boot_sound(device, data_folder(udid))
@@ -284,7 +298,9 @@ elif tool == "xcrun" and args[0] == "simctl":
                 output = str(uuid.uuid4()).upper()
                 listed.append({**device, "name": rest[2], "udid": output, "dataPath": str(data_folder(output))})
                 if data_folder(udid).exists():
-                    shutil.copytree(data_folder(udid), data_folder(output))
+                    # cp keeps a folder's access rules, as simctl does.
+                    data_folder(output).parent.mkdir(parents=True)
+                    subprocess.run(["cp", "-Rp", data_folder(udid), data_folder(output)], check=True)
     if command != "shutdown":
         hold({"bootstatus": "boot"}.get(command, command))
     print(output)
@@ -331,6 +347,12 @@ if booted and looks:
     starved.write_text(str(looks - 1))
 END
 '''
+# Linux's chmod has no access rules, so there a file beside a read-only folder stands for the one that lets its files be
+# deleted, which delete_data() heeds. A Mac runs its own chmod.
+CHMOD = r'''#!/bin/sh
+[ "$1" = +a ] || exec /bin/chmod "$@"
+[ "$2" = "everyone allow delete_child" ] && touch "$3.deletable"
+'''
 TOOLS = ("xcodebuild", "xcrun", "swift", "sw_vers", "caffeinate")
 # Python loads this as it starts, and each thread runs first() before its own work. In a command that handles stops, it
 # appends to the file STOPPABLE_THREADS names each thread but the main one that a stop could reach.
@@ -376,8 +398,9 @@ class Fixture(unittest.TestCase):
         for name in TOOLS:
             write_tool(self.tools, name, FAKE)
         (self.tools / "python3").symlink_to(sys.executable)
-        (self.tools / "ps").write_text(PS)
-        (self.tools / "ps").chmod(0o755)
+        for name, text in (("ps", PS), *((("chmod", CHMOD),) if sys.platform != "darwin" else ())):
+            (self.tools / name).write_text(text)
+            (self.tools / name).chmod(0o755)
         self.starve_simulators(0)
         self.events_file = self.base / "events.jsonl"
         gitconfig = self.base / "gitconfig"
@@ -496,6 +519,10 @@ class Fixture(unittest.TestCase):
         return [device["name"] for listed in self.simulators().values() for devices in listed.values()
                 for device in devices if not device["name"].startswith("ios-app-template ")
                 or device["state"] != "Shutdown"]
+
+    def undeleted(self):
+        """Return each folder of a deleted Simulator's data that CoreSimulator gave up on."""
+        return list((self.base / "temporary").glob("Deleting-*"))
 
     def wait_for(self, path, what, process=None):
         deadline = time.monotonic() + HANG_GUARD

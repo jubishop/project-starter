@@ -238,7 +238,7 @@ check:
 - **What a template is:** a shut-down Simulator of the default device set,
   named for its device type, runtime, Xcode, and template version, such as
   `ios-app-template iPhone 18 Pro, iOS 27.0 (24A434), Xcode 27.3 Build version
-  27C47, v2`. It carries the mark that its keyboard has shown its introduction
+  27C47, v3`. It carries the mark that its keyboard has shown its introduction
   to sliding across the letters, which would otherwise cover it once, and what
   [mutes it](#muted-simulators), and never a test or an app.
 - **When a check makes one:** when none of that name is shut down, or
@@ -338,10 +338,10 @@ through each boot, so the Mac's own volume and output device stay as they are:
   `data/var/run/simulatoraudio/audiosettings.plist` sets, here 0. The
   Simulator's `CoreSimulatorBridge` replaces that file at each boot, with a
   volume of 60, and when the Mac's audio devices change, so its folder is
-  read-only. An app reads 0 as its output volume, and its audio plays on to its
-  end as usual. A process takes that volume only when it activates its
-  `AVAudioSession`, as VoiceOver does, so an app that plays audio without that
-  is still heard
+  read-only, though its files [can be deleted](#data-of-deleted-simulators). An
+  app reads 0 as its output volume, and its audio plays on to its end as usual.
+  A process takes that volume only when it activates its `AVAudioSession`, as
+  VoiceOver does, so an app that plays audio without that is still heard
   ([issue #285](https://github.com/jubishop/project-starter/issues/285)).
 - **System sounds**, such as VoiceOver's clicks and an app's
   `AudioServicesPlaySystemSound`, ignore that volume. So a launch daemon in the
@@ -352,6 +352,23 @@ Naming an output device that the Mac lacks doesn't mute a Simulator, which then
 plays to the Mac's default one, and the preferences that turn macOS's own alert
 sounds off do nothing there. Both ways rest on how Xcode 27.3 and iOS 27.3 work
 inside, so when a check is heard after an update, look there first.
+
+#### Data of deleted Simulators
+
+`simctl delete` only moves a Simulator's data to a `Deleting-<UUID>` folder in the
+Mac's temporary folder and exits with 0. CoreSimulator then deletes it there, but
+gives up for good, without a word, at the first folder whose files it can't delete.
+A muted Simulator's read-only folder was one, so each left its data on the Mac
+([issue #297](https://github.com/jubishop/project-starter/issues/297)).
+
+Now that folder has an access rule too, `everyone allow delete_child`, which clones
+keep. It lets the folder's files be deleted while new ones are still refused, so
+nothing stays behind whoever deletes the Simulator: a check, `xcodebuild`, or an
+agent. Clones of version 2 of the template lack the rule, so a check makes the folder
+writable before it deletes one.
+
+The folder's mode has to stay 0555: the primary Mac's `build-slots` takes a Simulator
+whose folder is writable for an unmuted one, and refuses unattended tests on it.
 
 ### Simulators outside the check
 

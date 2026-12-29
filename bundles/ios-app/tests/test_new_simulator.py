@@ -55,7 +55,7 @@ class NewSimulatorTests(NewSimulators):
                 self.assertEqual(self.device(udid)["deviceTypeIdentifier"], "iphone-11")
         # That type has a template of its own now, beside the one that checks clone.
         self.assertEqual([made["name"] for made in self.templates().values()],
-                         [TEMPLATE["name"], f"ios-app-template iPhone 11, {TOOLS_NAMED}, v2"])
+                         [TEMPLATE["name"], f"ios-app-template iPhone 11, {TOOLS_NAMED}, v3"])
         result = self.new("app-dev", "--device-type", "iPhone 3G", check=1)
         self.assertIn("iOS 27.0 has no Simulator of the type 'iPhone 3G'. Choose one of: "
                       "iPhone 18 Pro, iPad Pro, iPhone 18, iPhone 11", result.stderr)

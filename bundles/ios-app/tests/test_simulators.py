@@ -9,7 +9,7 @@ from ios_fixture import HANG_GUARD, TEMPLATE, TOOLS_NAMED, Fixture, test_plan as
 from test_stops import Stops
 
 
-def template(kind="iPhone 18 Pro", tools=TOOLS_NAMED, version=2, udid="OLD", state="Shutdown", **more):
+def template(kind="iPhone 18 Pro", tools=TOOLS_NAMED, version=3, udid="OLD", state="Shutdown", **more):
     return {"name": f"ios-app-template {kind}, {tools}, v{version}", "udid": udid, "state": state, **more}
 
 
@@ -59,15 +59,45 @@ class TemplateTests(Simulators):
         (booted,) = [device for device in self.simulators()["default"]["runtime-27-0"] if device["udid"] == clone]
         self.assertEqual((booted["volume"], booted["services"]), (0, []))
 
+    def test_a_deleted_simulator_leaves_none_of_its_data(self):
+        self.set_simulators()
+        self.check(check=0)
+        (template,) = self.templates()
+        # As xcodebuild does with its own clones, and whoever asked bin/new-simulator for one does with that.
+        clone = self.run_command("xcrun", "simctl", "clone", template, "Clone 1").stdout.strip()
+        for command in (("bootstatus", clone, "-b"), ("shutdown", clone), ("delete", clone)):
+            self.run_command("xcrun", "simctl", *command)
+        self.assertEqual((self.left(), self.undeleted()), ([], []))
+
+    def test_deletes_all_the_data_of_simulators_that_an_older_version_muted_with_a_read_only_folder(self):
+        def muted(udid):
+            folder = self.base / "devices" / udid / "data/var/run/simulatoraudio"
+            folder.mkdir(parents=True)
+            (folder / "audiosettings.plist").touch()
+            folder.chmod(0o555)
+            return str(self.base / "devices" / udid / "data")
+
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        self.set_simulators(
+            template(version=2, dataPath=muted("OLD")),
+            {"name": f"ios-app-check-app-{ended.pid}", "udid": "KILLED", "state": "Booted",
+             "dataPath": muted("KILLED")},
+            testing={"runtime-27-0": [{"name": f"Clone 1 of ios-app-check-app-{ended.pid}", "udid": "CLONE",
+                                       "state": "Booted", "dataPath": muted("CLONE")}]})
+        self.check(check=0)
+        self.assertEqual((self.left(), self.undeleted()), ([], []))
+        self.assertNotIn("OLD", self.templates())
+
     def test_deletes_the_templates_that_no_longer_fit_when_it_makes_one(self):
         self.set_simulators(
             template(tools="iOS 26.4 (23E244), Xcode 27.0 Build version 27A266a", udid="OLD RUNTIME"),
             template(tools="iOS 27.0 (24A434), Xcode 26.4 Build version 17E192", udid="OLD XCODE"),
             template("iPad Pro", "iOS 26.4 (23E244), Xcode 26.4 Build version 17E192", udid="OLD IPAD"),
-            template(version=1, udid="OLD VERSION"),
+            template(version=2, udid="OLD VERSION"),
             # Someone booted it, so simctl can't clone it, and it may no longer be as it was made.
             template(udid="BOOTED", state="Booted"),
-            template(version=3, udid="NEW VERSION"), template("iPad Pro", udid="IPAD"),
+            template(version=4, udid="NEW VERSION"), template("iPad Pro", udid="IPAD"),
             {"name": "ios-app-template of mine", "udid": "MINE", "state": "Shutdown"})
         result = self.check(check=0)
         for udid in ("OLD RUNTIME", "OLD XCODE", "OLD IPAD", "OLD VERSION", "BOOTED"):
