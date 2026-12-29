@@ -468,6 +468,31 @@ class SyncTests(unittest.TestCase):
         self.assertFalse(set(SERVICE) & set(manifest["managed"]))
         self.check_documents(repo)
 
+    def test_sync_sums_up_a_long_list_of_files_from_one_folder(self):
+        source, repo = self.source(), self.target()
+        pictures = {"pictures/" + str(number) + ".svg": "picture\n" for number in range(10, 21)}
+        icons = {"pictures/icons/" + str(number) + ".svg": "icon\n" for number in range(10, 20)}
+        self.add_bundle(source, "pictures", {"bin/show": "#!/bin/sh\n", **pictures, **icons},
+                        {"description": "Pictures", "production": ["pictures/*"]}, tag="v2.1.0")
+        named = ", ".join(sorted(icons))
+        adopted = self.sync("--init", "--bundle", "pictures", str(repo), source=source).stdout
+        # Ten files from one folder are named, and more are counted, whatever its subfolders hold.
+        self.assertIn(", bin/show, ", adopted)
+        self.assertIn(", pictures/ (11 files), " + named, adopted)
+        self.assertIn("  production: pictures/ (11 files), " + named + "\n", adopted)
+        self.assertNotIn("pictures/10.svg", adopted)
+        manifest = self.manifest(repo)
+        self.assertEqual(manifest["production"], sorted({**pictures, **icons}))
+        self.assertLessEqual({*pictures, *icons}, set(manifest["managed"]))
+        self.commit(repo, "Adopt with the pictures bundle")
+
+        self.edit_bundle(source, "pictures", "pictures/12.svg", "changed\n", "v2.1.1")
+        self.assertIn("  updated: pictures/12.svg\n  production: pictures/12.svg\n",
+                      self.sync("--dry-run", str(repo), source=source).stdout)
+        removed = self.sync("--remove-bundle", "pictures", str(repo), source=source).stdout
+        self.assertIn("  removed: bin/show, pictures/ (11 files), " + named + "\n", removed)
+        self.assertFalse((repo / "pictures").exists())
+
     def art_bundle(self, source, tag, rules=None, **changes):
         """Write a bundle whose setting offers a choice of parts, each with a drawing and its part of a catalog, with
         any changes to its files by path, and rules beside the path of the setting named, and tag it."""

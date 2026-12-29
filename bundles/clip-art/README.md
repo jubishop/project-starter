@@ -285,8 +285,7 @@ drawings stay in a bundle:
 
 The manifest holds each drawing's hash and its place under `production`, so
 adding a drawing changes two of its lines. Read an app's settings from it with
-a JSON tool rather than whole. The first sync also prints every path twice, 33
-KB; later ones name only what changed.
+a JSON tool rather than whole.
 
 ## Tests
 

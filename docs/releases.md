@@ -31,6 +31,11 @@ them. Add a new extension point once a second repository needs the same
 override. A new managed file whose path holds a file sync does not manage is
 a conflict too; move or delete that file first.
 
+`bin/sync` names each file it adds, updates, or removes, except that it gives a
+folder with more than 10 of them as a count, such as
+`Packages/ClipArt/Drawings/ (429 files)`. `.project-starter.json` records every
+path.
+
 ## Bundles
 
 A bundle is an opt-in set of managed files and `.gitignore` lines that

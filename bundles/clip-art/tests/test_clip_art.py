@@ -313,6 +313,11 @@ class SyncTests(ClipArtFixture):
         # Until the app chooses, it has every set.
         self.assertIn("the clip-art bundle syncs every choice of its setting sets", adopted)
         self.assertEqual(set(self.manifest()["production"]), self.built(self.catalog()))
+        # The output leaves room for what the reader needs, such as that setting, by counting the drawings.
+        drawings = len(self.catalog()["items"])
+        self.assertIn(f"  production: Packages/ClipArt/Drawings/ ({drawings} files), Packages/ClipArt/Package.swift, ",
+                      adopted)
+        self.assertNotIn(".svg", adopted)
         self.assertTrue(os.access(self.repo / "Packages/ClipArt/bundle-clip-art", os.X_OK))
         # The bundle's page, whose steps an adopter takes, is what its docs index must link.
         unlinked = self.run_command("bin/check", "--documents-only", check=False)

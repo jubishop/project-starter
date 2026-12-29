@@ -4,6 +4,7 @@ report the fleet's versions, drift, files from another release, bundles, and use
 
 import argparse
 import ast
+from collections import Counter
 import functools
 import io
 import json
@@ -55,6 +56,8 @@ MANAGED_MODULE = re.compile(r"bin/([^/]+)\.py")
 PYTHON_SHEBANG = re.compile(rb"#!.*\bpython")
 # What joins a path's parts in an adopter's code: a slash, or the quotes around parts that / or a comma separates.
 PATH_JOIN = r"""(?:/|["']\s*[,/]\s*["'])"""
+# The most files from one folder that a sync's output names; it counts more, such as a set of drawings.
+NAMED_FILES = 10
 # Closing advice once files are written; an update skips checks when no manual follow-up applies.
 ADOPTED = ("No commits were made. Review git diff and finish the steps in GUIDE.md#adopt-a-repository,"
            " including bin/setup, bin/check --full, and bin/doctor, then commit.")
@@ -645,6 +648,17 @@ def apply(target, result):
             parent = parent.parent
 
 
+def summed_up(paths):
+    """Return sorted paths as one line, with a folder and a count in place of its files when it holds many of them."""
+    counts = Counter(path.rpartition("/")[0] for path in paths)
+
+    def entry(path):
+        folder = path.rpartition("/")[0]
+        return path if counts[folder] <= NAMED_FILES else (folder or ".") + "/ (" + str(counts[folder]) + " files)"
+
+    return ", ".join(dict.fromkeys(map(entry, paths)))
+
+
 def sync(target, ref, init, dry_run, force, enable=(), remove=()):
     target = target.expanduser().resolve()
     top = git("rev-parse", "--show-toplevel", cwd=target, check=False)
@@ -664,10 +678,10 @@ def sync(target, ref, init, dry_run, force, enable=(), remove=()):
     print("Project Starter " + version + " (" + label + ") -> " + str(target))
     for kind, paths in result.summary.items():
         if paths:
-            print("  " + kind + ": " + ", ".join(paths))
+            print("  " + kind + ": " + summed_up(paths))
     for field in (PRODUCTION, CHECKED):
         if getattr(result, field):
-            print("  " + field + ": " + ", ".join(getattr(result, field)))
+            print("  " + field + ": " + summed_up(getattr(result, field)))
     for note in result.notes:
         print("  note: " + note)
     scanning = secret_scanning(target)
