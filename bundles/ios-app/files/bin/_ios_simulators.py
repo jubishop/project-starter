@@ -43,6 +43,8 @@ TESTING = ("--set", "testing")
 MISSING_SET = "Provided set path does not exist"
 # Where a Simulator's data folder holds the file that sets its volume.
 AUDIO_SETTINGS = Path("var/run/simulatoraudio/audiosettings.plist")
+# The Mac's own, since GNU's, which Homebrew can put first on PATH, sets no access rules. Tests on Linux name a fake.
+CHMOD = os.environ.get("IOS_APP_CHECK_CHMOD", "/bin/chmod")
 # Raise this when a template is made differently, so checks make theirs again.
 TEMPLATE_VERSION = 3
 TEMPLATE = re.compile(r"ios-app-template (?P<kind>.+), v(?P<version>\d+)")
@@ -128,10 +130,11 @@ def delete(udid, device_set=(), data=None):
     simctl only starts to delete its data, which CoreSimulator gives up on, without a word, at the first folder whose
     files it can't delete. Version 2 of the template had one, so give the data folder of a Simulator that may be a
     clone of that."""
+    if data:
+        # One that was never muted may not have the folder.
+        with suppress(SimulatorFailure, OSError):
+            allow_deletion(Path(data))
     for action in ("shutdown", "delete"):
-        if action == "delete" and data:
-            with suppress(OSError):
-                (Path(data) / AUDIO_SETTINGS).parent.chmod(0o755)
         command = ["xcrun", "simctl", *device_set, action, udid]
         try:
             result = call(command)
@@ -267,6 +270,12 @@ def named_kind(name):
                            + ", ".join(kind["name"] for kind in kinds))
 
 
+def allow_deletion(data):
+    """Let the files in the folder that mute() makes read-only be deleted, which leaves the Simulator with this data
+    folder muted, even if it can't be deleted then."""
+    capture(CHMOD, "+a", "everyone allow delete_child", str((data / AUDIO_SETTINGS).parent))
+
+
 def mute(data):
     """Have the shut-down Simulator with this data folder, and each clone of it, play nothing on the Mac but the audio of
     an app that hasn't activated its audio session, which takes no volume from the Simulator.
@@ -278,7 +287,7 @@ def mute(data):
     each then ends at once, unheard."""
     settings = data / AUDIO_SETTINGS
     settings.write_bytes(plistlib.dumps({**plistlib.loads(settings.read_bytes()), "sim_volume": 0}))
-    capture("chmod", "+a", "everyone allow delete_child", str(settings.parent))
+    allow_deletion(data)
     settings.parent.chmod(0o555)
     label = "ios-app-check.no-system-sounds"
     # On a busy Mac, launchd took 10 seconds to run it as anything but interactive.

@@ -347,11 +347,16 @@ if booted and looks:
     starved.write_text(str(looks - 1))
 END
 '''
-# Linux's chmod has no access rules, so there a file beside a read-only folder stands for the one that lets its files be
-# deleted, which delete_data() heeds. A Mac runs its own chmod.
-CHMOD = r'''#!/bin/sh
+# GNU's chmod, which has no access rules and which Homebrew's coreutils can put first on a Mac's PATH.
+GNU_CHMOD = r'''#!/bin/sh
 [ "$1" = +a ] || exec /bin/chmod "$@"
-[ "$2" = "everyone allow delete_child" ] && touch "$3.deletable"
+echo "chmod: invalid mode: '+a'" >&2
+exit 1
+'''
+# Stands on Linux for the Mac's own: a file beside a read-only folder is the rule that lets its files be deleted, which
+# delete_data() heeds. A Mac runs the real one.
+MAC_CHMOD = r'''#!/bin/sh
+[ "$1 $2" = "+a everyone allow delete_child" ] && touch "$3.deletable"
 '''
 TOOLS = ("xcodebuild", "xcrun", "swift", "sw_vers", "caffeinate")
 # Python loads this as it starts, and each thread runs first() before its own work. In a command that handles stops, it
@@ -398,7 +403,7 @@ class Fixture(unittest.TestCase):
         for name in TOOLS:
             write_tool(self.tools, name, FAKE)
         (self.tools / "python3").symlink_to(sys.executable)
-        for name, text in (("ps", PS), *((("chmod", CHMOD),) if sys.platform != "darwin" else ())):
+        for name, text in (("ps", PS), ("chmod", GNU_CHMOD), ("mac-chmod", MAC_CHMOD)):
             (self.tools / name).write_text(text)
             (self.tools / name).chmod(0o755)
         self.starve_simulators(0)
@@ -416,6 +421,8 @@ class Fixture(unittest.TestCase):
                         PYTHONPATH=str(hooks), STOPPABLE_THREADS=str(self.stoppable_threads),
                         IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="0",
                         IOS_APP_CHECK_LOOK_SECONDS="0.01", IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2")
+        if sys.platform != "darwin":
+            self.env["IOS_APP_CHECK_CHMOD"] = str(self.tools / "mac-chmod")
         self.git("init", "--quiet")
         self.sync("--init", "--bundle", "ios-app")
         manifest = json.loads((self.repo / ".project-starter.json").read_text())

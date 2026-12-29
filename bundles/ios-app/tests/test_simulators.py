@@ -1,6 +1,7 @@
 """Exercise the Simulators that bin/check-ios clones, the templates it makes for them, and when it boots its own."""
 
 import os
+import plistlib
 import signal
 import subprocess
 import unittest
@@ -69,25 +70,37 @@ class TemplateTests(Simulators):
             self.run_command("xcrun", "simctl", *command)
         self.assertEqual((self.left(), self.undeleted()), ([], []))
 
-    def test_deletes_all_the_data_of_simulators_that_an_older_version_muted_with_a_read_only_folder(self):
-        def muted(udid):
-            folder = self.base / "devices" / udid / "data/var/run/simulatoraudio"
-            folder.mkdir(parents=True)
-            (folder / "audiosettings.plist").touch()
-            folder.chmod(0o555)
-            return str(self.base / "devices" / udid / "data")
+    def muted(self, udid):
+        """Make the data folder of a Simulator that version 2 of the template muted, and return it."""
+        data = self.base / "devices" / udid / "data"
+        folder = data / "var/run/simulatoraudio"
+        folder.mkdir(parents=True)
+        (folder / "audiosettings.plist").write_bytes(plistlib.dumps({"sim_volume": 0}))
+        folder.chmod(0o555)
+        return str(data)
 
+    def test_deletes_all_the_data_of_simulators_that_an_older_version_muted_with_a_read_only_folder(self):
         ended = subprocess.Popen(["true"])
         ended.wait()
         self.set_simulators(
-            template(version=2, dataPath=muted("OLD")),
+            template(version=2, dataPath=self.muted("OLD")),
             {"name": f"ios-app-check-app-{ended.pid}", "udid": "KILLED", "state": "Booted",
-             "dataPath": muted("KILLED")},
+             "dataPath": self.muted("KILLED")},
             testing={"runtime-27-0": [{"name": f"Clone 1 of ios-app-check-app-{ended.pid}", "udid": "CLONE",
-                                       "state": "Booted", "dataPath": muted("CLONE")}]})
+                                       "state": "Booted", "dataPath": self.muted("CLONE")}]})
         self.check(check=0)
         self.assertEqual((self.left(), self.undeleted()), ([], []))
         self.assertNotIn("OLD", self.templates())
+
+    def test_a_template_that_could_not_be_deleted_stays_muted(self):
+        self.set_simulators(template(version=2, dataPath=self.muted("OLD")))
+        self.check(check=0, FAKE_STATUS_delete="1")
+        self.assertIn("OLD", self.templates())
+        # As a check of an earlier release would clone and boot it.
+        clone = self.run_command("xcrun", "simctl", "clone", "OLD", "Clone 1").stdout.strip()
+        self.run_command("xcrun", "simctl", "bootstatus", clone, "-b")
+        (booted,) = [device for device in self.simulators()["default"]["runtime-27-0"] if device["udid"] == clone]
+        self.assertEqual(booted["volume"], 0)
 
     def test_deletes_the_templates_that_no_longer_fit_when_it_makes_one(self):
         self.set_simulators(
