@@ -422,6 +422,18 @@ class SecondMacTests(SecondMac):
         (record,) = self.records()
         self.assertEqual([list(rerun["failures"]) for rerun in record["reruns"]], [[test]])
 
+    def test_a_test_that_failed_there_and_passed_there_is_reported_here_once(self):
+        assertion = {"failureText": "XCTAssertTrue failed", "targetName": "AppUITests",
+                     "testIdentifierURL": "test://com.apple.xcode/App/AppUITests/ListTests/testAdd"}
+        self.check(check=1, REMOTE_FAKE_FAILURES=json.dumps({"Tests": {"failures": [assertion]}}))
+        (evidence,) = self.runs()
+        passed = self.check(check=0).stdout
+        self.assertIn(f"passed on the second Mac, {HOST}", passed)
+        self.assertIn(f" in {self.repo}, on the second Mac, {HOST}; evidence: {evidence}\n"
+                      "  AppUITests/ListTests/testAdd on iPhone: XCTAssertTrue failed\n", passed)
+        self.assertEqual(passed.count("are flaky"), 1)
+        self.assertEqual(list(self.remote_home.rglob("*-failed-*")), [])
+
     def test_a_check_there_makes_the_template_it_clones_and_keeps_it(self):
         there = self.base / "remote-simulators.json"
         there.write_text(json.dumps({"default": {}}))

@@ -146,3 +146,13 @@ def only_testing(found, targets, selected):
     target = _load(found["uiTestMap"], None)["target"]
     others = [entry["target"]["name"] for entry in targets if entry["target"]["name"] != target]
     return [*others, *(f"{target}/{name}" for name in selected)]
+
+
+def ran(found, selected, test):
+    """Report whether a check of this selection ran this test, or test bundle, given by its -only-testing name."""
+    if selected is None:
+        return True
+    target, _, name = test.partition("/")
+    if target != _load(found["uiTestMap"], None)["target"]:
+        return True
+    return name.partition("/")[0] in selected if name else bool(selected)

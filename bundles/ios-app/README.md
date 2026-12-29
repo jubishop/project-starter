@@ -638,6 +638,25 @@ such as to docs, AppTelemetry's README, the Sentry settings, or the bundle's
 other scripts, keeps the pass. `--reuse` skips a recorded check, and
 `--verify` runs nothing and fails without one.
 
+A check that fails on tests leaves a record beside the passes, under the same key
+and toolchain and for as long, so that a later pass can
+[report them as flaky](files/docs/ios-app/README.md#warnings-and-builds)
+([issue #324](https://github.com/jubishop/project-starter/issues/324)). The
+failure and the pass are often in different sessions, such as a worker's check
+and its review's, and the user wants a pass on a rerun met with suspicion.
+
+- **The record holds each test's failure text,** since the run's evidence folder
+  may be gone by the pass.
+- **Only a test's own failure counts.** `bin/check-swift-results` writes these to
+  `failed-tests.json`, and `swift test`'s log names a package's, or after a crash
+  only those that were running. A stopped check or step, a failed build, and a
+  failure [from outside the tests](#reruns-of-failures-from-outside-the-tests)
+  don't.
+- **It only reports.** The pass counts, and the agent that reads the report judges
+  the cause, and fixes it or files an issue.
+- **Each failure is reported once,** by the first pass that ran its test. One that
+  a landing check left out waits for the next that runs it.
+
 ### Slots and locks
 
 - **Validation slots:** a check on this Mac holds one of

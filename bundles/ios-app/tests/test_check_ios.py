@@ -447,14 +447,19 @@ class CheckSwiftResultsTests(Fixture):
         return self.run_command(str(self.repo / "bin/check-swift-results"), str(bundle), "--build-log",
                                 str(build_log), *options, check=False)
 
+    def failed_tests(self):
+        return json.loads((self.base / "Tests.validation/failed-tests.json").read_text())
+
     def test_passes_a_clean_test_run_and_keeps_what_it_read_beside_the_bundle(self):
         result = self.results()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Tests.xcresult: 5 tests passed with no warnings, skips, or runtime diagnostics", result.stdout)
         validation = self.base / "Tests.validation"
         self.assertEqual(sorted(path.name for path in validation.iterdir()),
-                         ["build.json", "diagnostics", "problems.json", "summary.json", "tests.json"])
+                         ["build.json", "diagnostics", "failed-tests.json", "problems.json", "summary.json",
+                          "tests.json"])
         self.assertEqual(json.loads((validation / "problems.json").read_text()), [])
+        self.assertEqual(self.failed_tests(), {})
 
     def test_fails_on_warnings_errors_failures_skips_and_runtime_diagnostics(self):
         runtime_warning = {"testNodes": [{"nodeType": "Test Case", "nodeIdentifier": "AppTests/testList()",
@@ -483,6 +488,37 @@ class CheckSwiftResultsTests(Fixture):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(problem, result.stderr)
                 self.assertIn(problem, json.loads((self.base / "Tests.validation/problems.json").read_text())[0])
+
+    def test_names_the_tests_that_failed_by_themselves(self):
+        def url(test):
+            return f"test://com.apple.xcode/App/AppUITests/ListTests/{test}"
+
+        texts = {"testAdd": ["XCTAssertTrue failed", "XCTAssertEqual failed"],
+                 "testCrash": ["Test crashed with signal abrt."],
+                 "testStopped": ["Test crashed with signal term."], "testUnlisted": [],
+                 "testLate": ["Test crashed with signal kill.", "XCTAssertNil failed"],
+                 "testHung": ["Failed to get matching snapshots: Unable to perform work on main run loop, process main "
+                              "thread busy for 30.0s"]}
+        nodes = [{"nodeType": "Test Case", "nodeIdentifierURL": url(test), "result": "Failed",
+                  "children": [{"nodeType": "Failure Message", "name": text} for text in found]}
+                 for test, found in texts.items()]
+        nodes.append({"nodeType": "Test Case", "nodeIdentifierURL": url("testKnown"), "result": "Expected Failure",
+                      "children": [{"nodeType": "Failure Message", "name": "XCTAssertTrue failed"}]})
+        failures = [{"testIdentifierURL": url(test), "failureText": (found or ["XCTAssertNotNil failed"])[0]}
+                    for test, found in texts.items()]
+        failures += [{"targetName": target, "failureText": text} for target, text in (
+            ("AppTests", "Failed to install or launch the test runner."),
+            ("AppKitTests", "Lost pending connection to the test runner after launch."))]
+        result = self.results(tests={"testNodes": nodes}, summary={
+            "result": "Failed", "passedTests": 5, "failedTests": 8, "skippedTests": 0, "testFailures": failures})
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(self.failed_tests(), {
+            "AppUITests/ListTests/testAdd": "XCTAssertTrue failed",
+            "AppUITests/ListTests/testCrash": "Test crashed with signal abrt.",
+            "AppUITests/ListTests/testUnlisted": "XCTAssertNotNil failed",
+            "AppUITests/ListTests/testLate": "XCTAssertNil failed",
+            "AppUITests/ListTests/testHung": texts["testHung"][0],
+            "AppKitTests": "Lost pending connection to the test runner after launch."})
 
     def test_fails_a_test_run_whose_output_was_not_exported_or_is_empty(self):
         # A scan of nothing finds no runtime diagnostic, so a passing run needs output that was scanned.
