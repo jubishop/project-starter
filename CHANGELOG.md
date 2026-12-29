@@ -3,6 +3,52 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.58.0 — 2026-12-29
+
+### Synced
+
+In the `ios-app` bundle, **`bin/check-ios` reports flaky tests.** When it passes covered
+files on which an earlier check failed, in any worktree of the clone, it names each test
+that failed then, with its failure text and that check's evidence folder, as one to fix or
+file ([issue #324](https://github.com/jubishop/project-starter/issues/324)). The pass still
+counts. The adopter page's
+[warnings and builds](bundles/ios-app/files/docs/ios-app/README.md#warnings-and-builds)
+says which failures count and for how long.
+
+A release command whose connection to App Store Connect closes partway through an answer
+repeats a read, and fails a change with one message, where it used to end with a traceback
+([issue #329](https://github.com/jubishop/project-starter/issues/329)).
+`bin/sentry-intake` reports such an answer from Sentry in one message too.
+
+An adopter that doesn't enable the bundle receives only the new version. Here,
+`bin/check-linux` no longer takes `--suite`, which took longer than the whole check
+([issue #325](https://github.com/jubishop/project-starter/issues/325)).
+
+### Manual follow-up
+
+For the adopters that enable `ios-app`: the sync changes
+[checked files](docs/releases.md#checked-files-in-bundles), so commit it without `[skip ci]`,
+with any deploy-skip trailers, run `bin/check --full`, push, and confirm CI. PodHaven and
+Screenr [import](docs/releases.md#imports-of-managed-modules) `record()` and `passed()` from
+`bin/_ios_app.py`, which take and return what they did, so neither needs a change.
+
+Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+`vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and
+`bin/check-linux` passed them on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+
+- **Against the old code:** the new tests of flaky tests and of cut-off answers failed on
+  4.55.1's code. They use a fake Xcode, App Store Connect, and Sentry, so no real check has
+  yet reported a flaky test.
+- **Package tests:** the names and failure texts that `bin/check-ios` reads from
+  `swift test`'s log were right for real Swift 6.4 logs of XCTest and Swift Testing failures
+  and crashes.
+- **Adopters:** in disposable clones of Groceries, Health, PodHaven, and Screenr, the Python
+  tests that cover their use of the changed scripts passed.
+
 ## 4.57.0 — 2026-12-29
 
 ### Synced
