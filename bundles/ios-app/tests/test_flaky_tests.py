@@ -49,6 +49,21 @@ error: Process 'swiftpm-testing-helper --test-bundle-path /app/BangTests.xctest'
 ✔ Test quick() passed after 0.001 seconds.
 BangTests/BangTests.swift:4: Fatal error: bang
 """
+# Swift Testing names a test without its suite, so tests of two suites can share a name.
+SHARED_NAME_FAILED = """\
+◇ Test decodes() started.
+◇ Test decodes() started.
+✘ Test decodes() recorded an issue at KitTests.swift:4:29: Expectation failed: twin == 3
+✘ Test decodes() failed after 0.001 seconds with 1 issue.
+✔ Test decodes() passed after 0.302 seconds.
+"""
+SHARED_NAME_CRASHED = """\
+◇ Test encodes() started.
+◇ Test encodes() started.
+✔ Test encodes() passed after 0.001 seconds.
+BangTests/BangTests.swift:4: Fatal error: bang
+error: Process 'swiftpm-testing-helper --test-bundle-path /app/BangTests.xctest' exited with unexpected signal code 5
+"""
 
 
 class Flaky(Reruns):
@@ -122,7 +137,7 @@ class FlakyTests(Flaky):
         self.assertEqual(len(self.records()), 1)
 
     def test_reports_package_tests_by_the_names_in_their_log(self):
-        for output in (XCTEST_FAILED, SWIFT_TESTING_FAILED, CRASHED):
+        for output in (XCTEST_FAILED, SWIFT_TESTING_FAILED, CRASHED, SHARED_NAME_FAILED, SHARED_NAME_CRASHED):
             self.check(check=1, FAKE_STATUS_SWIFT="1", FAKE_OUTPUT_SWIFT=output)
         report = self.check(check=0).stdout.partition("These tests are flaky")[2]
         # These checks can fail within the same second, which leaves their order open.
@@ -130,10 +145,12 @@ class FlakyTests(Flaky):
         self.assertCountEqual([check.partition("\n")[2] for check in checks], [
             '  -[KitTests.SumXCTests testFails] in ios/AppKit: XCTAssertEqual failed: ("2") is not equal to ("3") - a\n'
             "    note",
+            "  adds(value:) in ios/AppKit: Expectation failed: value != 2\n"
             '  "Adds values, named" in ios/AppKit: Issue recorded\n'
-            "    ↳ recorded by hand\n"
-            "  adds(value:) in ios/AppKit: Expectation failed: value != 2",
-            "  bang() or bystander() in ios/AppKit: BangTests/BangTests.swift:4: Fatal error: bang"])
+            "    ↳ recorded by hand",
+            "  bang() or bystander() in ios/AppKit: BangTests/BangTests.swift:4: Fatal error: bang",
+            "  decodes() in ios/AppKit: Expectation failed: twin == 3",
+            "  encodes() in ios/AppKit: BangTests/BangTests.swift:4: Fatal error: bang"])
 
 
 class UncountedFailureTests(Flaky):

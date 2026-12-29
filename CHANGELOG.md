@@ -47,7 +47,7 @@ Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) p
   named each once and passed, and a `--reuse` of that pass named neither.
 - **Package tests:** the names and failure texts that `bin/check-ios` reads from
   `swift test`'s log were right for real Swift 6.4 logs of XCTest and Swift Testing failures
-  and crashes.
+  and crashes, those of tests in two suites that share a name included.
 - **Adopters:** in disposable clones of Groceries, Health, PodHaven, and Screenr, the Python
   tests that cover their use of the changed scripts passed.
 

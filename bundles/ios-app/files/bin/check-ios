@@ -71,6 +71,7 @@ prints a line for a step every PROGRESS_MINUTES in which that log grew.
 """
 
 import argparse
+from collections import Counter
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timezone
 import functools
@@ -336,13 +337,16 @@ def check_results(label, bundle, log, *options):
 
 def failed_package_tests(package, log):
     """Return the tests that swift test's log says failed, each with the first failure that the log gives. After a
-    crash, whose test the log doesn't name, one entry holds each that was running."""
+    crash, whose test the log doesn't name, one entry holds each that was running. Swift Testing names a test without
+    its suite, so tests of two suites can share a name, and then one entry."""
     text = app.TERMINAL_ESCAPE.sub("", log.read_text(errors="replace"))
-    latest, failures = dict(PACKAGE_TEST.findall(text)), {}
+    events, failures = Counter(PACKAGE_TEST.findall(text)), {}
     for match in PACKAGE_TEST_FAILURE.finditer(text):
         failures.setdefault(match[1] or match[3], (match[2] or match[4] or "").strip())
-    failed = [(name, failures.get(name, "")) for name, state in latest.items() if state == "failed"]
-    crash, running = PACKAGE_CRASH.search(text), [name for name, state in latest.items() if state == "started"]
+    failed = [(name, failures.get(name, "")) for name, state in events if state == "failed"]
+    running = [name for name, state in events if state == "started"
+               and events[name, state] > sum(events[name, end] for end in ("passed", "failed", "skipped"))]
+    crash = PACKAGE_CRASH.search(text)
     if crash and running:
         fatal = FATAL_ERROR.search(text) or crash
         failed.append((" or ".join(running) if len(running) <= 5 else f"one of {len(running)} running tests", fatal[0]))
