@@ -133,6 +133,9 @@ SWIFT_TESTING_RAN = re.compile(r"Test run with [1-9]\d* tests?\b.* passed")
 # XCTest's count, and a skipped test's own line, as XCTest and Swift Testing end it; a passing test whose name
 # mentions skipping, such as Test "Skipped episodes" passed, doesn't count.
 SKIPPED = re.compile(r"\b[1-9]\d* tests? skipped\b|\b(?:Test|Suite)\b.*\bskipped(?:\.$|: | \(\d)", re.IGNORECASE)
+# A build's or test's error in a log, as xcodebuild and XCTest or Swift Testing print it, and how many findings quote.
+ERROR_LINE = re.compile(r"error:|\*\* .+ FAILED \*\*|\brecorded an issue\b")
+ERROR_LINES = 20
 # The end of a test, as XCTest and Swift Testing print it, and as xcodebuild does for one that a test plan runs in
 # parallel, with its name and whether it ran on My Mac.
 TEST_ENDED = re.compile(r"\bTest (?:Case '.+' (?:passed|failed|skipped) |"
@@ -143,7 +146,11 @@ held_descriptors = []
 
 
 class CheckFailure(Exception):
-    pass
+    """A failed check. findings is what its report keeps of the message, for a GitHub issue that may be public."""
+
+    def __init__(self, message, findings=None):
+        super().__init__(message)
+        self.findings = findings or message
 
 
 def run(label, command, log, minutes, environment=None, builds=None):
@@ -234,7 +241,8 @@ def run(label, command, log, minutes, environment=None, builds=None):
             f"{QUIET_MINUTES:g} minutes without output"
         bundles = [value for option, value in zip(command, command[1:])
                    if option == "-resultBundlePath" and Path(value, "Info.plist").is_file()]
-        raise CheckFailure(f"{shown}\n{label}: stopped after {reason}; see {' and '.join([str(log), *bundles])}")
+        problem = f"{label}: stopped after {reason}; see {' and '.join([str(log), *bundles])}"
+        raise CheckFailure(f"{shown}\n{problem}", problem)
     return status
 
 
@@ -252,11 +260,18 @@ def tail(log, lines=40):
     return "\n".join(log.read_text(errors="replace").splitlines()[-lines:])
 
 
+def failed_step(log, problem):
+    """Return the failure of a step, which shows its log's end, while the findings quote only the log's errors."""
+    lines = app.TERMINAL_ESCAPE.sub("", log.read_text(errors="replace")).splitlines()
+    errors = [line for line in lines if ERROR_LINE.search(line)][-ERROR_LINES:]
+    return CheckFailure(f"{tail(log)}\n{problem}", "\n".join([*errors, problem]))
+
+
 def checked(label, command, log, minutes, builds=None):
     """Run a step, failing on an error status or a warning line."""
     status = run(label, command, log, minutes, builds=builds)
     if status:
-        raise CheckFailure(tail(log) + f"\n{label} failed with status {status}; see {log}")
+        raise failed_step(log, f"{label} failed with status {status}; see {log}")
     warnings = app.warning_lines(log.read_text(errors="replace"))
     if warnings:
         raise CheckFailure("\n".join([*warnings, f"{label} reported {len(warnings)} warning(s); see {log}"]))
@@ -387,13 +402,13 @@ def test_destination(found, name, output, minutes, report, limit, only=()):
                                            "test-without-building" if names else "test"),
                          log, minutes, environment, DERIVED_DATA)
             if not bundle.is_dir():
-                raise CheckFailure(tail(log) + f"\n{label} made no result bundle (status {status}); see {log}")
+                raise failed_step(log, f"{label} made no result bundle (status {status}); see {log}")
             found_outside = check_results(label, bundle, log, "--outside", str(outside),
                                           *(option for test in chosen for option in ("--ran", test)))
             if found_outside and status == FAILED:
                 return json.loads(outside.read_text())
             if found_outside or status:
-                raise CheckFailure(tail(log) + f"\n{label} failed with status {status}; see {log}")
+                raise failed_step(log, f"{label} failed with status {status}; see {log}")
             return None
 
         app.prepare_builds(DERIVED_DATA, found)
@@ -435,7 +450,7 @@ def check_here(found, args, output, report, place, there, only):
                                                      str(bundle), "build"), log, BUILD_MINUTES,
                          builds=DERIVED_DATA)
             if status:
-                raise CheckFailure(tail(log) + f"\nRelease build failed with status {status}; see {log}")
+                raise failed_step(log, f"Release build failed with status {status}; see {log}")
             check_results("Release build", bundle, log, "--build-only")
         # A plan of UI tests alone, none of them selected, leaves nothing to run.
         waiting = [] if only == [] else list(found["destinations"])
@@ -726,8 +741,8 @@ def main():
                 report["result"] = "passed"
             except BaseException as error:
                 report["error"] = str(error).strip().splitlines()[-1] if str(error).strip() else type(error).__name__
-                # Whole, for the issue that bin/testflight files when this is its release gate.
-                report["detail"] = str(error).strip()
+                # For the issue that bin/testflight files when this is its release gate.
+                report["detail"] = str(getattr(error, "findings", error)).strip()
                 raise
             finally:
                 # A run on the second Mac left its own report.

@@ -42,7 +42,7 @@ with open(os.environ["FAKE_EVENTS"], "a") as stream:
                              "version": re.search(r"MARKETING_VERSION = (\S+)", text)[1]}) + "\n")
 if os.environ.get("FAKE_CHECK_REPORT"):
     # What bin/check-ios leaves of a run that failed.
-    os.makedirs(".build/xcode/check/20270101-000000-now")
+    os.makedirs(".build/xcode/check/20270101-000000-now", exist_ok=True)
     with open(".build/xcode/check/20270101-000000-now/run.json", "w") as stream:
         stream.write(os.environ["FAKE_CHECK_REPORT"])
 sys.exit(int(os.environ.get("FAKE_GATE_STATUS", "0")))
@@ -63,7 +63,8 @@ def option(name):
 
 
 def debug_id(path):
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, Path(path).name)).upper()
+    # Another build of the same app has another one, as FAKE_BUILD stands for.
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, Path(path).name + setting("BUILD", ""))).upper()
 
 
 def state(name):

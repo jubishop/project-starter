@@ -21,8 +21,8 @@ TITLE_LIMIT = 110
 QUOTE_LIMIT = 6000
 EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 HOME = re.compile(r"/(?:Users|home)/[^/\s\"']+")
-# What differs between two runs that fail alike: paths, commits, and numbers.
-VARYING = re.compile(r"\S*/\S*/\S*|\b[0-9a-f]{7,40}\b|\d+")
+# What differs between two runs that fail alike: paths, a build's UUIDs, commits, and numbers.
+VARYING = re.compile(r"\S*/\S*/\S*|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9a-f]{7,40}\b|\d+")
 
 
 def scrubbed(text):
@@ -32,15 +32,19 @@ def scrubbed(text):
 
 def quoted(text):
     """Quote the end of the text as a code block, in which GitHub notifies no one and renders nothing."""
-    text = text if len(text) <= QUOTE_LIMIT else "[…]\n" + text[-QUOTE_LIMIT:].partition("\n")[2]
+    if len(text) > QUOTE_LIMIT:
+        end = text[-QUOTE_LIMIT:]
+        text = "[…]\n" + (end.partition("\n")[2] or end)
     fence = "`" * max(3, 1 + max(map(len, re.findall("`+", text)), default=0))
     return f"{fence}text\n{text}\n{fence}"
 
 
-def headline(error):
-    """The error's first sentence, for a title."""
-    first = re.split(r"(?<=[.:;])\s", scrubbed(error).partition("\n")[0], maxsplit=1)[0].rstrip(".:; ")
-    return first if len(first) <= TITLE_LIMIT else first[:TITLE_LIMIT].rpartition(" ")[0] + "…"
+def first_sentence(error):
+    return re.split(r"(?<=[.:;])\s", scrubbed(error).partition("\n")[0], maxsplit=1)[0].rstrip(".:; ")
+
+
+def shortened(title):
+    return title if len(title) <= TITLE_LIMIT else title[:TITLE_LIMIT].rpartition(" ")[0] + "…"
 
 
 def failed_check(since):
@@ -77,8 +81,8 @@ def description(command, error, since, step, commit, version):
 
 def file(command, error, since, step, commit, version):
     """File the failure, or add it to the open issue that tracks it, and return that issue's URL."""
-    title = headline(error)
-    marker = MARKER.format(hashlib.sha256(VARYING.sub("#", title).encode()).hexdigest()[:12])
+    problem = first_sentence(error)
+    marker = MARKER.format(hashlib.sha256(VARYING.sub("#", problem).encode()).hexdigest()[:12])
     body = description(command, error, since, step, commit, version)
     # Only this login's issues count, since anyone can write a marker into an issue of a public repository.
     issues = json.loads(_sentry.gh("issue", "list", "--state", "open", "--author", "@me", "--limit", "1000", "--json",
@@ -90,5 +94,6 @@ def file(command, error, since, step, commit, version):
     known = {label["name"] for label in json.loads(_sentry.gh("label", "list", "--limit", "1000", "--json", "name"))}
     body += (f"\n\n## Done when\n\n- What stopped the release is fixed at its cause, a flaky test included.\n"
              f"- `{command}` releases the app again.\n\n{marker}\n")
-    return _sentry.gh("issue", "create", "--title", f"Fix the failed TestFlight release: {title}", "--body-file", "-",
-                      *(word for name in LABELS if name in known for word in ("--label", name)), body=body).strip()
+    return _sentry.gh("issue", "create", "--title", f"Fix the failed TestFlight release: {shortened(problem)}",
+                      "--body-file", "-", *(word for name in LABELS if name in known for word in ("--label", name)),
+                      body=body).strip()

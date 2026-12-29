@@ -104,9 +104,11 @@ only those the change since `origin`'s default branch could affect, and
 everything else a full check does. The push gate accepts its pass when that ran
 every UI test the pushed commit selects. A release doesn't: `releaseGate` runs
 `bin/check-ios --reuse`, which needs a full check's pass, so a release to
-TestFlight runs every test unless one already did for the same files. When that
-fails, [an issue says why](#a-failed-testflight-release). A full pass counts for
-a landing too.
+TestFlight runs every test unless one already did for the same files. A gate of
+`bin/check --full` would run only the landing check that
+`bin/check-application` does. When a release fails,
+[an issue says why](#a-failed-testflight-release). A full pass counts for a
+landing too.
 
 The map that `uiTestMap` names, kept among the covered files, chooses the tests:
 
@@ -326,8 +328,9 @@ When `bin/testflight` fails, it files a GitHub issue in this repository, labeled
 the same failure. The issue gives the commit, the version, the last step, and
 the error, and for a release gate that ran `bin/check-ios`, what that check
 found, such as the failing tests. An app's repository may be public, so it leaves
-out email addresses and home folders, and names the logs without copying them. A
-UI test's failure text can reach it, so give those tests only sample data.
+out email addresses and home folders, and copies only the errors from the logs it
+names. What a failed test printed can be among them, so give tests only sample
+data.
 
 It files nothing when someone stops the release, or when only the person who ran
 it can go on: with uncommitted changes, off `origin/main`, while another release

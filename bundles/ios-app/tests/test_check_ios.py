@@ -4,6 +4,8 @@ tools."""
 import hashlib
 import json
 import os
+from pathlib import Path
+import re
 import resource
 import shutil
 import unittest
@@ -311,6 +313,21 @@ class CheckIOSTests(Fixture):
         result = self.check(check=1, FAKE_STATUS_build="65", FAKE_OUTPUT_build="error: no such module 'Kit'")
         self.assertIn("Release build failed with status 65", result.stderr)
         self.assertNotIn("xcodebuild test", self.steps())
+
+    def test_a_failed_step_shows_its_logs_end_but_reports_only_its_errors(self):
+        issue = "\u2718 Test adds() recorded an issue at KitTests.swift:4:5: Expectation failed: 1 == 2"
+        for name, output, error, problem in (
+                ("SWIFT", f"Signed in as someone\n{issue}\nTest run with 1 test failed", issue,
+                 "Package tests in ios/AppKit failed with status 65"),
+                ("build", "export USER=someone\nerror: no such module 'Kit'\nThe following build commands failed:",
+                 "error: no such module 'Kit'", "Release build failed with status 65")):
+            with self.subTest(problem):
+                result = self.check(check=1, **{f"FAKE_STATUS_{name}": "65", f"FAKE_OUTPUT_{name}": output})
+                self.assertIn(output, result.stderr)
+                # A release files this in the app's repository, which may be public.
+                run = Path(re.search(r"^Check evidence: (.+)$", result.stdout, re.MULTILINE)[1])
+                detail = json.loads((run / "run.json").read_text())["detail"]
+                self.assertEqual(detail.partition("; see ")[0], f"{error}\n{problem}")
 
     def test_stops_a_step_past_its_time_or_quiet_limit_or_when_terminated_and_deletes_its_simulator(self):
         # Each limit is shortened only where no step before the held one runs under it, so a slow earlier step on a

@@ -344,16 +344,28 @@ class Release(Fixture):
         self.assertIn("in `.build/xcode/check/20270101-000000-now`", body)
         self.assertNotIn("An earlier check's failure", body)
 
-        # The same failure on another commit goes to the same issue, and another failure gets its own.
-        shutil.rmtree(self.repo / ".build/xcode/check/20270101-000000-now")
-        self.run_command("bin/testflight", code=1, env={"FAKE_GATE_STATUS": "4"})
+        # The same failure on another commit goes to the same issue, and another failure gets its own. A line too long
+        # to quote whole keeps its end.
+        env = {"FAKE_GATE_STATUS": "4", "FAKE_CHECK_REPORT": json.dumps(
+            {"result": "failed", "startedAt": (now + timedelta(seconds=1)).isoformat(), "detail": "x" * 7000 + "end"})}
+        self.run_command("bin/testflight", code=1, env=env)
         arguments, body = self.filed()[-1]
         self.assertEqual(arguments[:3], ["issue", "comment", "https://github.com/example/app/issues/7"])
         self.assertTrue(body.startswith("It failed this way again.\n\n`bin/testflight` failed on "), body)
+        self.assertRegex(body, r"\n\[…\]\nx{5000,}end\n")
+        shutil.rmtree(self.repo / ".build/xcode/check/20270101-000000-now")
         self.run_command("bin/testflight", code=1, env={"FAKE_ARCHIVE_STATUS": "65"})
         arguments, body = self.filed()[-1]
         self.assertEqual(arguments[1], "create")
         self.assertIn("error: Signing failed", body)
+
+    def test_failures_alike_but_for_a_build_s_uuid_and_version_share_an_issue(self):
+        self.write_state("sentry.json", {"skip": True})
+        for version in ("1.0.1", "1.0.100"):
+            self.commit(f"Set {version}", {VERSION_FILE: f"MARKETING_VERSION = {version}\n"})
+            result = self.run_command("bin/testflight", code=1, env={"FAKE_BUILD": version})
+            self.assertIn("Sentry lists no DWARF debug file", result.stderr)
+        self.assertEqual([arguments[1] for arguments, _ in self.filed()], ["create", "comment"])
 
     def test_a_failure_that_cannot_be_filed_still_ends_the_release_with_its_own_error(self):
         self.write_state("gh.json", {"issues_fail": True})
