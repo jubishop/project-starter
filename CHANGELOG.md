@@ -30,6 +30,8 @@ release stays here:
   Simulator.** `bundles/ios-app/tests/test-swift` made its own with `simctl create`, whose
   sound the Mac plays. Now it clones the template that `bin/check-ios` clones
   ([issue #306](https://github.com/jubishop/project-starter/issues/306)).
+- **The `app-sync` server's own tests close every database they open,** so one that throws
+  or runs out of time fails alone.
 - **Tests of the iOS checks no longer fail on a loaded Mac** because the format check was
   slow ([issue #308](https://github.com/jubishop/project-starter/issues/308)), or a look at
   the Mac's processes was
@@ -37,11 +39,17 @@ release stays here:
 
 ### Manual follow-up
 
-Only for the adopters that enable `app-sync`, Groceries and Honeydo; every other takes the
-[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
-[production files](docs/releases.md#production-files-in-bundles) of the server's package,
-so it takes each app's path for production code, with `bin/check --full`, and deploys the
-server. No phone needs a new build.
+Only for Groceries, Honeydo, and PodHaven; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+- **Groceries and Honeydo,** which enable `app-sync`: the sync changes
+  [production files](docs/releases.md#production-files-in-bundles) of the server's package,
+  so it takes each app's path for production code, with `bin/check --full`, and deploys the
+  server. No phone needs a new build.
+- **PodHaven:** its `bin/with-my-mac-lock`, `bin/simulator-check`, and
+  `bin/_swift_phases.py` [import](docs/releases.md#imports-of-managed-modules) `held()`,
+  which now keeps a slot as described above. None of them needs a change, but commit the
+  sync without `[skip ci]`, run `bin/check --full`, push, and confirm CI.
 
 ### Verified
 
@@ -55,7 +63,8 @@ with pauses put into the tools they fake, which failed them before and not since
   process with 4.54.3's `Store.swift`, and passed with this one along with the rest of the
   server package's tests. Both sample apps' static servers passed `bin/smoke-server`. In
   disposable clones of Groceries and Honeydo, synced to this release's code, each app's
-  server tests passed there too.
+  server tests passed there too. A held-pull test cancelled in a read ended the process
+  the same way before its fix, and at none of 300 moments since.
 - **A build slot:** the home repository's `build-slots`, with slots of its own and a
   4-second command that a script became, recorded the slot's release as the command ended.
   With 4.54.3's file it did so 3 seconds earlier. A script that gave its slot back and
