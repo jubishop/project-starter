@@ -5,10 +5,13 @@ Build the sample apps' servers as static Linux binaries with the bundle's bin/bu
 bin/smoke-server, as an adopter does: the chores', whose people read different feeds, and the market's, whose people
 read one. It works in a temporary folder that holds this checkout's packages and commands, and builds everything anew,
 which takes several minutes. It needs Linux and an open-source Swift toolchain, so the app-sync workflow runs it, and on
-a Mac, test-linux.
+a Mac, test-linux. On a processor other than x86-64, it also needs qemu-x86_64, from Ubuntu's qemu-user package, to run
+the servers under. Whatever Docker's host emulates x86-64 with may be too old: Colima's QEMU 7.0 crashes some of these
+servers as they start.
 """
 import json
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -41,6 +44,16 @@ SAMPLES = [
 ]
 
 
+def smoke_test(root, settings):
+    """Return the command that smoke tests the server which bin/build-server built in the folder root."""
+    if platform.machine() == "x86_64":
+        return ["bin/smoke-server"]
+    emulated = root / ".build/emulated-server"
+    emulated.write_text(f'#!/bin/sh\nexec qemu-x86_64 "{root}/.build/server/{settings["serverProduct"]}" "$@"\n')
+    emulated.chmod(0o755)
+    return ["bin/smoke-server", str(emulated)]
+
+
 def main():
     if sys.argv[1:]:
         print(__doc__.strip())
@@ -62,8 +75,9 @@ def main():
             for command in (["git", "init", "--quiet"], ["git", "add", "."],
                             ["git", "-c", "user.name=Samples", "-c", "user.email=samples@example.com", "commit",
                              "--quiet", "--message", settings["name"]],
-                            ["bin/build-server"], ["bin/smoke-server"]):
+                            ["bin/build-server"]):
                 subprocess.run(command, cwd=root, check=True)
+            subprocess.run(smoke_test(root, settings), cwd=root, check=True)
     print("The sample apps' static servers passed.")
     return 0
 

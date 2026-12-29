@@ -178,7 +178,14 @@ their tables.
   for a server whose people read different feeds, `fake_server.py`, and has the
   smoke test catch each thing that server can get wrong.
 - **`smoke-samples`** builds both apps' real servers, the programs in
-  `AppSyncServerTests`, as static binaries and smoke tests them. It needs Linux.
+  `AppSyncServerTests`, as static binaries and smoke tests them. It needs Linux,
+  and off x86-64, Ubuntu's `qemu-user`, which it runs the servers under. The
+  QEMU 7.0.0 that Colima 0.10.3 runs x86-64 programs with crashed about 1 start
+  in 1,000 on 2026-12-28, and 31 of 720 with four at once, before a server
+  logged anything. QEMU 10.2.1, which the container installed that day, crashed
+  none of 3,040. Running a crashed smoke test again was rejected, since it could
+  hide a server's own crash
+  ([issue #300](https://github.com/jubishop/project-starter/issues/300)).
 - **`test_app_sync.py`** checks that the bundle syncs into an adopter, and that
   neither side depends on what only the other needs.
 

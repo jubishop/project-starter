@@ -2,10 +2,11 @@
 """Usage: bundles/app-sync/tests/test-linux [-h | --help]
 
 Do on Linux what the app-sync workflow does, in a Docker container of the newest Swift release: run the tests of
-app-sync's shared and server packages, and then smoke-samples, whose x86-64 binaries an Arm Mac's Docker must be able to
-run, as Colima's can. The container gets this checkout's packages, commands, and tests, uncommitted changes included, on
-its standard input rather than through a mount, so the checkout can be anywhere Docker's virtual machine can't see. It
-resolves and builds everything anew, which takes several minutes, and leaves only Docker's swift:latest image behind.
+app-sync's shared and server packages, and then smoke-samples, whose x86-64 binaries run under the container's own QEMU
+on an Arm Mac, whatever Docker there emulates x86-64 with. The container gets this checkout's packages, commands, and
+tests, uncommitted changes included, on its standard input rather than through a mount, so the checkout can be anywhere
+Docker's virtual machine can't see. It resolves and builds everything anew, which takes several minutes, and leaves only
+Docker's swift:latest image behind.
 """
 import io
 from pathlib import Path
@@ -25,7 +26,7 @@ cd /checkout
 tar -x
 swift test --package-path bundles/app-sync/tests/AppSyncServerTests
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends python3
+DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends python3 qemu-user
 exec bundles/app-sync/tests/smoke-samples
 """
 

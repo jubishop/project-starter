@@ -57,11 +57,13 @@ SETTINGS = {
         "photoField": "photo",
     },
 }
-# What the stand-in server gets wrong, and what the smoke test says of it, beginning with the two that take longest.
+# What the stand-in server gets wrong, and what the smoke test says of it, beginning with the three that take longest.
 FAULTS = {
+    "never answers": "The server didn't answer within 30 seconds of its start.\nThe server's log:\nStarting.",
     "keeps waiting": "The server didn't stop within 10 seconds of SIGTERM.",
     "wakes no one": "A held pull that a push should answer answered 200 after ",
-    "doesn't start": "The server didn't start.\nThe server's log:\nCHORES_OWNER is required.",
+    "doesn't start": "The server exited with status 1 as it started.\nThe server's log:\nCHORES_OWNER is required.",
+    "crashes": "The server was ended by SIGKILL as it started.\nThe server's log:\n",
     "takes any key": "GET /v1/changes answered 200, not 401",
     "takes any member": "GET /v1/changes answered 200, not 403",
     "rejects records": "The push was rejected: ",
@@ -70,7 +72,7 @@ FAULTS = {
     "repeats itself": " answered 200, not 304",
     "never waits": "A pull held for a second answered 304 after ",
     "stops badly": "The server exited with status 3.",
-    "can't rotate": "rotate-feed failed with status 1:\nthere is no database",
+    "can't rotate": "rotate-feed exited with status 1:\nthere is no database",
     "keeps its feeds": " answered 200, not 410",
     "loses records": "A pull should hold the task 3C000000-0000-4000-8000-000000000000 alone, but returned ",
 }
@@ -224,7 +226,7 @@ class ServerCommandTests(unittest.TestCase):
             self.server(repo)
             return self.run_command("smoke-server", repo=repo)
 
-        # Two take half a minute, nearly all of it waiting, and the rest fit beside them. More at once would end no
+        # Three take half a minute, nearly all of it waiting, and the rest fit beside them. More at once would end no
         # sooner, and more often have two servers start at one time on the same free port.
         with ThreadPoolExecutor(4) as pool:
             results = dict(zip(FAULTS, pool.map(smoke, FAULTS)))

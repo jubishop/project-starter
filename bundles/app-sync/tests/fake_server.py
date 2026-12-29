@@ -123,6 +123,12 @@ def main():
         return
     if FAULT == "doesn't start":
         sys.exit("CHORES_OWNER is required.")
+    if FAULT == "crashes":
+        # Not a SIGSEGV, for which macOS would write a crash report at each run of the tests.
+        os.kill(os.getpid(), signal.SIGKILL)
+    if FAULT == "never answers":
+        print("Starting.", flush=True)
+        signal.pause()
     server = LocalServer(("127.0.0.1", int(os.environ["PORT"])), Handler)
     # So that closing the server waits for the requests it is answering.
     server.daemon_threads = False
