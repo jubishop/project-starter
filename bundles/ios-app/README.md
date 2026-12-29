@@ -641,6 +641,14 @@ other scripts, keeps the pass. `--reuse` skips a recorded check, and
     that had waited longest to the back each time, as happened in the primary
     Mac's line for build slots
     ([jubishop/zshrc#1165](https://github.com/jubishop/zshrc/issues/1165)).
+    A worker's run that joined the queue over 60 minutes ago, as its ticket
+    records, keeps its place, so its wait ends however many landings join
+    ([issue #319](https://github.com/jubishop/project-starter/issues/319)).
+    [jubishop/zshrc#1190](https://github.com/jubishop/zshrc/issues/1190) sets
+    the same limit for that line, whose landings once held a worker back for 7
+    hours.
+    A ticket from an older copy of the bundle doesn't say when its run joined,
+    so a landing doesn't pass it.
     Only that line's wrapper can tell whose run a check is, so
     `bin/_ios_slots.py` asks it, with `build-slots part`. Without such a
     wrapper, or with one that doesn't know that command, runs go in the order

@@ -90,16 +90,12 @@ class ValidationSlotTests(Fixture):
 class QueueOrderTests(BuildSlots):
     """The order in which scripts that wait for one validation slot get it, some of them a ship-issues run's."""
 
+    hold = ValidationSlotTests.hold
+
     def setUp(self):
         super().setUp()
-        self.held = self.validation_slot(1)
-        self.held.parent.mkdir(parents=True)
-        self.lock = self.held.open("a+")
-        self.addCleanup(self.lock.close)
-        fcntl.flock(self.lock, fcntl.LOCK_EX)
         # A waiting run reports a change only once each slot's holder has recorded itself.
-        self.lock.write("pid 1: bin/check-ios in /elsewhere\n")
-        self.lock.flush()
+        self.lock = self.hold(self.validation_slot(1), "pid 1: bin/check-ios in /elsewhere\n")
         self.waiting = {}
 
     def wait_in_line(self, name, *part, says="", **env):
@@ -134,6 +130,27 @@ class QueueOrderTests(BuildSlots):
         # The worker that has waited longest is still the first of them.
         self.assertEqual(self.order(), ["session", "landing", "other-worker", "second-landing", "worker",
                                         "late-session", "second-worker"])
+
+    def test_landings_stop_passing_a_worker_that_has_waited_over_an_hour(self):
+        self.wait_in_line("worker", "/run.json", "worker 1")
+        self.wait_in_line("landing-30", "/run.json", FAKE_MINUTES="30")
+        self.wait_in_line("landing-45", "/run.json", says="Queued behind 1 waiting run\n", FAKE_MINUTES="45")
+        # The worker's time still counts from when it joined, not from when those landings moved it back.
+        self.wait_in_line("landing-61", "/run.json", says="Queued behind 3 waiting runs", FAKE_MINUTES="61")
+        self.wait_in_line("second-worker", "/run.json", "worker 2", FAKE_MINUTES="61")
+        # The second worker hasn't waited that long, so this one passes it alone.
+        self.wait_in_line("landing-100", "/run.json", says="Queued behind 4 waiting runs", FAKE_MINUTES="100")
+        self.assertEqual(self.order(), ["landing-30", "landing-45", "worker", "landing-61", "landing-100",
+                                        "second-worker"])
+
+    def test_a_landing_does_not_pass_a_worker_whose_ticket_does_not_say_when_it_joined(self):
+        # As a copy of the bundle from before tickets said so writes one.
+        ticket = self.hold(self.home / ".cache/ios-app/validation-queue/1.lock",
+                           "pid 1 since 2026-12-16 09:00:00 PST: bin/check-ios in /elsewhere\n"
+                           "ship-issues-run /run.json\nworker worker 1\n")
+        self.wait_in_line("landing", "/run.json", says="Queued behind 1 waiting run\n")
+        ticket.close()
+        self.assertEqual(self.order(), ["landing"])
 
     def test_a_landing_behind_other_runs_only_waits_its_turn(self):
         self.wait_in_line("session")
