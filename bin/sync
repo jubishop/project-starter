@@ -17,7 +17,7 @@ import tarfile
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "starter/bin"))
-from _checks import digest, link_targets, managed_block, MARKERS  # noqa: E402
+from _checks import digest, link_targets, managed_block, MARKERS, prose  # noqa: E402
 from _knowledge import matches  # noqa: E402
 
 MANIFEST = ".project-starter.json"
@@ -447,7 +447,10 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
         region = "".join(template_lines[first:last + 1])
         if current is None:
             agents = relative != GITIGNORE
-            title = next((i for i, line in enumerate(lines) if line.startswith("# ")), None) if agents else None
+            # A comment in a code block can look like a title, so look only in the prose. It lacks any frontmatter, so
+            # its lines count from the end of the text.
+            shown = prose(text).split("\n") if agents else []
+            title = next((i + len(lines) - len(shown) for i, line in enumerate(shown) if line.startswith("# ")), None)
             if title is None and agents:
                 updated = region + "\n" + text
             elif title is None:

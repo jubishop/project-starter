@@ -557,9 +557,9 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(set(self.manifest(repo)["blocks"]), {"AGENTS.md", ".gitignore"})
         self.commit(repo, "Adopt")
 
-        # A project in a folder of its own gets the rules in that folder, in a new file or below an existing one's title,
-        # and the hash covers them.
-        own = "# Phone rules\n\nNo tabs.\n"
+        # A project in a folder of its own gets the rules in that folder, in a new file, below an existing one's title, or
+        # above the text of one without a title, and the hash covers them.
+        own = "No tabs.\n\n```sh\n# Build it.\nmake\n```\n"
         (repo / "phone").mkdir()
         (repo / "phone/AGENTS.md").write_text(own)
         self.assertIn("  added: ios/AGENTS.md\n", configure("ios/App.xcodeproj", "Name the project"))
@@ -577,7 +577,7 @@ class SyncTests(unittest.TestCase):
         self.assertIn("note: ios/AGENTS.md no longer has a managed block; move or delete what is left in it\n", moved)
         self.assertEqual(nested.read_text(), "# App rules\n\n## This app\n")
         block = APP_RULES[APP_RULES.index("<!--"):APP_RULES.index(END) + len(END)]
-        self.assertEqual((repo / "phone/AGENTS.md").read_text(), "# Phone rules\n\n" + block + "\nNo tabs.\n")
+        self.assertEqual((repo / "phone/AGENTS.md").read_text(), block + "\n" + own)
         self.commit(repo, "Sync")
 
         # A project at the root gets them at the end of the foundation's block.
@@ -593,6 +593,7 @@ class SyncTests(unittest.TestCase):
         # the project put right above the block stays apart from the text below it.
         configure("ios/App.xcodeproj", "Move the project back")
         self.assertEqual((repo / "AGENTS.md").read_text(), foundation)
+        self.assertEqual(nested.read_text(), APP_RULES)
         nested.write_text(nested.read_text().replace("command line", "IDE").replace("rules\n\n", "rules\n\nNo tabs.\n", 1))
         self.commit(repo, "Edit the rules")
         refused = self.sync("--remove-bundle", "app", str(repo), source=source, check=False)
