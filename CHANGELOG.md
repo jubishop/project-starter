@@ -25,7 +25,8 @@ the step, the error, and what `bin/check-ios` found, such as the failing tests. 
 for what it leaves out and which failures file nothing.
 
 The adopter page no longer asks for an entry in the Mac mini's nightly test runs, which are
-retired. An adopter that doesn't enable the bundle receives only the new version.
+retired ([issue #322](https://github.com/jubishop/project-starter/issues/322)). An adopter
+that doesn't enable the bundle receives only the new version.
 
 ### Manual follow-up
 
