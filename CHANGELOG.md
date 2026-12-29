@@ -36,6 +36,10 @@ For the adopters that enable `ios-app`, in the sync's commit, since `bin/check-i
   path, and change `bin/check-application` to run `bin/check-ios --landing --reuse`. Update
   the pages that say a landing runs every iOS test.
 - **Health and PodHaven,** which have no UI tests: set `uiTestMap` to `""`.
+- **Screenr:** `tests/test_pre_push.py` copies a fixed list of managed scripts into its
+  fixture, and `bin/pre-push-ios` now also imports `bin/_ios_simulators.py`, which imports
+  more, and `bin/_ios_ui_tests.py`. Copy every `bin/_*.py` there, set the fixture's
+  `uiTestMap` to `""`, and expect the refusal to name `bin/check-ios --landing`.
 - **All six:** the sync changes [checked files](docs/releases.md#checked-files-in-bundles),
   so commit it without `[skip ci]`, with any deploy-skip trailers, run `bin/check --full`,
   push, and confirm CI.
