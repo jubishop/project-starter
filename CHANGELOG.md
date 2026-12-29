@@ -3,6 +3,96 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.59.0 — 2026-12-29
+
+### Synced
+
+In the `clip-art` bundle, **the drawings come in sets, and each app chooses its own**
+([issue #326](https://github.com/jubishop/project-starter/issues/326)): `groceries`,
+`household`, and `universal`, which is for things any app might picture and is empty until
+[issue #327](https://github.com/jubishop/project-starter/issues/327) draws them. The
+bundle's new setting `sets` names them, and sync copies only their drawings, joining their
+catalogs into the one an app had before, so an app's code needs no change. Until an app sets
+it, it gets every set. The adopter page says how to
+[choose sets](bundles/clip-art/files/docs/clip-art/README.md#choosing-sets).
+
+- **The fallback depends on the app:** it is the one that the first of its sets to have one
+  names, such as the grocery bag for `groceries`, or the one the app gives
+  `ClipArtCatalog(contentsOf:fallback:)`.
+- **The on-device model reads names as the app's sets call for.** With `groceries` they are a
+  shopping list's, and it is asked what it was before. Without it, a name can also be a place
+  or something to do.
+
+In the `vps-service` bundle, **an email whose answer from Resend is cut off is sent again**
+([issue #333](https://github.com/jubishop/project-starter/issues/333)). When the connection
+closed partway through the answer, `host-job` ended with a traceback after one attempt. Now
+it makes up to three with the same idempotency key, as after any other lost response, and
+then fails with its one-line message. A backup storage check whose listing from R2 is cut
+off also fails with one line.
+
+In the `app-sync` bundle, `bin/smoke-server` and `bin/build-server` report an answer that is
+cut off in one line too. The smoke test then prints the server's log, which the traceback
+left out.
+
+The rest of this release stays here:
+
+- **A bundle setting can offer [choices](docs/releases.md#choices-in-bundle-settings),** each
+  with files that sync copies for the adopters that list it.
+- **`bin/sync` sums up a long list of files from one folder** as a count, such as
+  `Packages/ClipArt/Drawings/ (429 files)`
+  ([issue #328](https://github.com/jubishop/project-starter/issues/328)). It still names up to
+  10 in each folder, and `.project-starter.json` records them all.
+
+An adopter that enables none of these three bundles receives only the new version.
+
+### Manual follow-up
+
+Only for Groceries, Honeydo, Pantry Dates, Routines, and Screenr; every other adopter takes
+the [sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles) in each of the five, so it
+takes the app's path for production code, with `bin/check --full`.
+
+The three that enable `clip-art` first record the app's sets in `.project-starter.json` and
+commit that, on the same path:
+
+- **Groceries and Pantry Dates:** `"clip-art": {"sets": ["groceries", "household"]}`. Every
+  drawing stays, and neither app's code changes. Pantry Dates looks for each food's drawing
+  once more, since it tells one catalog from another by the file's hash, and finds the same
+  ones.
+- **Routines:** `"clip-art": {"sets": ["universal", "household"]}`. The sync removes the
+  drawings of food. Bring the clip art section of its `docs/architecture.md` up to date.
+
+**Groceries, Honeydo, and Screenr** enable `vps-service`, whose deploy kit holds `host-job`.
+The deployment that follows the merge is refused until its kit is on the host, so right after
+merging, run `bin/install-deploy-kit root@HOST <merge revision>`, then confirm the
+deployment, or **Re-run all jobs** if it failed first. Take each app's host from its own
+current docs. For Groceries and Honeydo, which also enable `app-sync`, the same steps cover
+its two commands, which are [checked files](docs/releases.md#checked-files-in-bundles).
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3, Git 2.98.0, and Xcode
+  27.3, and ClipArt's Swift tests in the iOS Simulator. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **The same drawings and matches:** joined, `groceries` and `household` hold 4.54.5's 429
+  drawings, byte for byte, and its categories, items, fallback, and revision. For 40 made-up
+  shopping items, 4.54.5's package and this one picked the same drawing and offered the same
+  others, from the whole catalog and from what expires, with the on-device model of macOS
+  27.0.1.
+- **Groceries and Pantry Dates:** in disposable clones synced to this release's code, with
+  their sets recorded, the tests of GroceriesKit and PantryDatesKit passed on the Mac with no
+  change to either app, and so did Groceries' Python tests that name managed scripts.
+- **Names other than a shopping list's:** of 61 made-up names of routines, matched with
+  `household` and a stand-in for `universal`'s catalog, 51 got a fitting drawing, where the
+  shopping list's wording got 35.
+- **A first sync's output** with `clip-art` fell from over 33 KB to 2 KB.
+- **Answers cut off:** on the old code, the new tests failed with the traceback. They cut
+  answers off with stand-ins for Resend, R2, swift.org, and an app's server, so no real
+  service's answer was cut off. In disposable clones of Groceries, Honeydo, and Screenr,
+  synced to these fixes alone, the tests that name managed scripts passed. Screenr's include
+  a backup and restore check of its test database that runs the new `host-job`.
+
 ## 4.58.0 — 2026-12-29
 
 ### Synced
