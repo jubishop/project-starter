@@ -35,6 +35,11 @@ SERVICE = {
 SERVICE_DETAILS = {"description": "A sample service", "production": ["ops/*"],
                    "settings": {"name": "The service's name", "port": "Its loopback port"}}
 
+# A bundle's rules for agents, in the managed block of a page that the project extends.
+END = "<!-- project-starter:end -->\n"
+APP_RULES = ("# App rules\n\n<!-- project-starter:begin -->\nThe app bundle's rules.\n\n- Build from the command line.\n"
+             + END + "\n## This app\n")
+
 
 class SyncTests(unittest.TestCase):
     def setUp(self):
@@ -133,7 +138,7 @@ class SyncTests(unittest.TestCase):
             self.assertIn(anchor, {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}, page)
         return {page + "#" + anchor for page, anchor in found}
 
-    def add_bundle(self, source, name, files, details, tag=None):
+    def add_bundle(self, source, name, files, details, tag=None, rules=None):
         """Write a bundle into a disposable source, with files that start with #! executable, and commit it."""
         folder = source / "bundles" / name
         folder.mkdir(parents=True, exist_ok=True)
@@ -143,6 +148,8 @@ class SyncTests(unittest.TestCase):
             path.write_text(text)
             path.chmod(0o755 if text.startswith("#!") else 0o644)
         (folder / "bundle.json").write_text(json.dumps(details))
+        if rules is not None:
+            (folder / "AGENTS.md").write_text(rules)
         self.commit(source, "Bundle " + name)
         if tag:
             self.run_command("git", "tag", tag, cwd=source)
@@ -528,6 +535,71 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.manifest(repo)["blocks"][".gitignore"], foundation_block)
         self.check_documents(repo)
 
+    def test_a_bundles_rules_join_the_managed_block_beside_the_path_its_setting_names(self):
+        source = self.source()
+        details = {"description": "App rules", "settings": {"project": "The project's path"}, "rules": "project"}
+        self.add_bundle(source, "app", {}, details, tag="v2.1.0", rules=APP_RULES)
+        foundation = (source / "starter/AGENTS.md").read_text()
+        joined = foundation.replace(END, "\nThe app bundle's rules.\n\n- Build from the command line.\n" + END)
+        repo = self.target()
+
+        def configure(project, message):
+            manifest = self.manifest(repo)
+            manifest["bundles"]["app"] = {"project": project}
+            self.write_manifest(repo, manifest, message)
+            return self.sync(str(repo), source=source).stdout
+
+        # Until the setting is there, no file gets the rules, and sync says how they arrive.
+        adopted = self.sync("--init", "--bundle", "app", str(repo), source=source).stdout
+        self.assertIn("note: the app bundle's rules go in the AGENTS.md beside its setting project; record it, and sync"
+                      " again\n", adopted)
+        self.assertEqual((repo / "AGENTS.md").read_text(), foundation)
+        self.assertEqual(set(self.manifest(repo)["blocks"]), {"AGENTS.md", ".gitignore"})
+        self.commit(repo, "Adopt")
+
+        # A project in a folder of its own gets the rules in that folder, in a new file or below an existing one's title,
+        # and the hash covers them.
+        own = "# Phone rules\n\nNo tabs.\n"
+        (repo / "phone").mkdir()
+        (repo / "phone/AGENTS.md").write_text(own)
+        self.assertIn("  added: ios/AGENTS.md\n", configure("ios/App.xcodeproj", "Name the project"))
+        self.assertEqual((repo / "ios/AGENTS.md").read_text(), APP_RULES)
+        self.commit(repo, "Sync")
+        self.check_documents(repo)
+        nested = repo / "ios/AGENTS.md"
+        nested.write_text(APP_RULES.replace("command line", "IDE"))
+        self.assertIn("ios/AGENTS.md: managed block differs", self.check_documents(repo, check=False).stderr)
+        nested.write_text(APP_RULES)
+
+        # When the project moves, so do the rules, and the project's own text stays in both files.
+        moved = configure("phone/App.xcodeproj", "Move the project")
+        self.assertIn("  updated: ios/AGENTS.md, phone/AGENTS.md\n", moved)
+        self.assertIn("note: ios/AGENTS.md no longer has a managed block; move or delete what is left in it\n", moved)
+        self.assertEqual(nested.read_text(), "# App rules\n\n## This app\n")
+        block = APP_RULES[APP_RULES.index("<!--"):APP_RULES.index(END) + len(END)]
+        self.assertEqual((repo / "phone/AGENTS.md").read_text(), "# Phone rules\n\n" + block + "\nNo tabs.\n")
+        self.commit(repo, "Sync")
+
+        # A project at the root gets them at the end of the foundation's block.
+        configure("App.xcodeproj", "Move the project to the root")
+        self.assertEqual((repo / "AGENTS.md").read_text(), joined)
+        self.assertEqual((repo / "phone/AGENTS.md").read_text(), own)
+        self.assertEqual(set(self.manifest(repo)["blocks"]), {"AGENTS.md", ".gitignore"})
+        self.commit(repo, "Sync")
+        self.check_documents(repo)
+        self.assertNotIn("match", self.status(self.base, source)["adopter"])
+
+        # Removing the bundle takes its rules out, unless the block that holds them has local changes.
+        configure("ios/App.xcodeproj", "Move the project back")
+        self.assertEqual((repo / "AGENTS.md").read_text(), foundation)
+        nested.write_text(nested.read_text().replace("command line", "IDE"))
+        self.commit(repo, "Edit the rules")
+        refused = self.sync("--remove-bundle", "app", str(repo), source=source, check=False)
+        self.assertIn("conflict: ios/AGENTS.md: managed block has local changes\n", refused.stderr)
+        self.sync("--remove-bundle", "app", "--force", str(repo), source=source)
+        self.assertNotIn("project-starter", nested.read_text())
+        self.check_documents(repo)
+
     def test_sync_refuses_unknown_bundle_choices_and_bundles_that_could_not_sync(self):
         source = self.source()
         self.assertEqual(self.sync("--list-bundles", source=source).stdout, "")
@@ -567,7 +639,7 @@ class SyncTests(unittest.TestCase):
             ("the foundation already syncs README.md", {"README.md": "# Readme\n"}, {"description": "Broken"}),
             ("bundles/broken and bundles/service both sync bin/service-address",
              {"bin/service-address": "# again\n"}, {"description": "Broken"}),
-            ("holds only description, settings, production, checked, and gitignore",
+            ("holds only description, settings, rules, production, checked, and gitignore",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "productoin": ["bin/*"]}),
             ("production pattern deploy/* matches none of its files",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "production": ["deploy/*"]}),
@@ -580,7 +652,7 @@ class SyncTests(unittest.TestCase):
              {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": 8080}}),
             ("settings must map each setting to its description",
              {"bin/broken": "# broken\n"}, {"description": "Broken", "settings": {"port": {"unsetWhile": {"name": ""}}}}),
-            ("syncs no files or .gitignore lines", {}, {"description": "Broken", "gitignore": []}),
+            ("syncs no files, rules, or .gitignore lines", {}, {"description": "Broken", "gitignore": []}),
         ]
         cases += [("gitignore must list one-line patterns, with no comments or Project Starter markers",
                    {}, {"description": "Broken", "gitignore": lines})
@@ -593,9 +665,18 @@ class SyncTests(unittest.TestCase):
                    {"description": "Broken", "settings": {"name": "The service's name", "port": {
                        "description": "Its port", "unsetWhile": condition}}})
                   for condition in ({}, "name", {"nmae": ""}, {"port": 0}, {"name": None})]
-        for message, files, details in cases:
-            with self.subTest(message=message, details=details):
-                self.add_bundle(source, "broken", files, details)
+        cases = [(*case, None) for case in cases]
+        # Rules need a setting that says where they go, and a block whose text reads the same at any depth.
+        ruled = {"description": "Broken", "settings": {"project": "The project's path"}, "rules": "project"}
+        linked = APP_RULES.replace("the command line", "[a script](bin/build)")
+        cases += [("rules must name one of its settings, and need bundles/broken/AGENTS.md", {}, details, rules)
+                  for details, rules in ((ruled, None), ({**ruled, "rules": "path"}, APP_RULES),
+                                         ({"description": "Broken", "gitignore": [".build/"]}, APP_RULES))]
+        cases += [("bundles/broken/AGENTS.md: needs a title, then a managed block with no relative links", {}, ruled, rules)
+                  for rules in ("# App rules\n", APP_RULES.partition("\n\n")[2], linked)]
+        for message, files, details, rules in cases:
+            with self.subTest(message=message, details=details, rules=rules):
+                self.add_bundle(source, "broken", files, details, rules=rules)
                 listed = self.sync("--list-bundles", "--ref", "HEAD", source=source, check=False)
                 self.assertNotEqual(listed.returncode, 0)
                 self.assertIn("bundles/broken", listed.stderr)

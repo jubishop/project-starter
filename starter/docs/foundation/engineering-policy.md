@@ -366,7 +366,10 @@ read through `bundle_settings` in `bin/_checks.py` and name when one is
 missing. Settings are tracked, so keep secrets out of them; a setting may
 name an untracked file that holds them. A bundle may also add lines to the
 managed `.gitignore` block, under a comment naming it; when sync names lines
-it adds, remove the project's own lines that they cover. Link each page a
+it adds, remove the project's own lines that they cover. It may also share
+rules for agents, in a managed block of the `AGENTS.md` that its settings
+place; add the project's own rules after the block, with each deliberate
+exception and its reason. Link each page a
 bundle syncs under `docs/`, such as `vps-service`'s
 `docs/vps-service/README.md`, from `docs/README.md` or a README index it
 links, as `bin/check` requires, and remove the link with the bundle. Improve

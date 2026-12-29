@@ -39,6 +39,26 @@ source folders named `build`.
 [Its test](tests/test_gitignore.py) syncs the bundle into a fixture adopter
 and checks which output and source files Git then lists as untracked.
 
+## Shared rules
+
+[`AGENTS.md`](AGENTS.md) holds the rules for iOS code that every app shares, in
+the block that sync puts beside the app's Xcode project, as
+[rules in bundles](../../docs/releases.md#rules-in-bundles) describes
+([issue #321](https://github.com/jubishop/project-starter/issues/321)). The
+owner asked for one copy on 2026-12-29, since PodHaven still banned UI tests
+long after the other apps had them. The rules began as the sections that the
+four newer apps' `ios/AGENTS.md` files already shared. Choices about them:
+
+- **Beside the project,** not in the root `AGENTS.md`, so that work on an app's
+  server doesn't load them. PodHaven's project is at its root, so its rules are
+  too.
+- **Left to the engineering policy:** red-green tests, fakes at system
+  boundaries, and which test level to use.
+- **Left to each app:** VoiceOver, which Screenr and PodHaven don't support, how
+  it passes dependencies, and which third-party packages it uses.
+- **UI tests** are for an app with a real interface. Health Bridge has little and
+  works in the background, so the owner decided on 2026-12-29 that it needs none.
+
 ## Sentry intake and triage
 
 The bundle syncs the daily Sentry intake workflow, `bin/snissue`,

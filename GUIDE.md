@@ -38,7 +38,9 @@ commands run in the target.
    [bundle settings](docs/releases.md#bundle-settings) describes, take the
    other adoption steps of each page an enabled bundle syncs under `docs/`,
    such as wiring `ios-app`'s checks, and remove the project's own
-   `.gitignore` lines that the bundle lines it names cover.
+   `.gitignore` lines that the bundle lines it names cover. A
+   [bundle's rules](docs/releases.md#rules-in-bundles) for agents arrive only
+   once the setting they wait for is recorded, so then commit and sync again.
 3. **Merge project-owned pages.** Fold starter guidance into an existing
    README and knowledge indexes, keep useful existing content, and link
    `foundation/README.md` and each page an enabled bundle syncs under `docs/`
@@ -52,9 +54,10 @@ commands run in the target.
    the home guidance review, as the
    [engineering policy](starter/docs/foundation/engineering-policy.md#deployment-decisions)
    says.
-4. **Tailor `AGENTS.md`** below the managed block with the `edit-agents-md`
-   skill, also removing project rules the block already covers. A runtime
-   that needs another filename should reference `AGENTS.md`.
+4. **Tailor `AGENTS.md`**, and any other that holds a bundle's rules, below the
+   managed block with the `edit-agents-md` skill, also removing project rules
+   the block already covers. A runtime that needs another filename should
+   reference `AGENTS.md`.
 5. **Wire application checks.** Put application typechecking, lint, tests, and
    builds in an executable `bin/check-application`, which only
    `bin/check --full` runs. Point CI at `bin/check --full`, skipping

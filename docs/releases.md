@@ -18,7 +18,7 @@ sync, which commit nothing here, follow the landing.
 | Category | Files | Sync behavior |
 | --- | --- | --- |
 | Managed | The foundation, everything in `starter/` not listed below, and `bundles/<name>/files/` for each [bundle](#bundles) the adopter enables | Replaced each release; hashes recorded in `.project-starter.json` and verified by every `bin/check` mode. |
-| Managed blocks | The marked sections of `AGENTS.md` and `.gitignore`, whose block ends with the `.gitignore` lines of each [bundle](#bundles) the adopter enables | Only the text between the `project-starter:begin` and `project-starter:end` markers is replaced and hashed. |
+| Managed blocks | The marked sections of `AGENTS.md`, `.gitignore`, whose block ends with the `.gitignore` lines of each [bundle](#bundles) the adopter enables, and each other `AGENTS.md` that holds a [bundle's rules](#rules-in-bundles) | Only the text between the `project-starter:begin` and `project-starter:end` markers is replaced and hashed. |
 | Project-owned | `README.md`, `docs/README.md`, `memory/README.md`, `docs/development-workflow.md`, `docs/git-remotes.md`, `.config/knowledge.json`, `.github/workflows/check.yml` | Copied by `--init` when missing, then never changed. |
 
 A managed file that differs from its recorded hash is a conflict, and sync
@@ -47,6 +47,8 @@ choices for maintainers, such as where its commands write output.
   one-line description, or to an object of its `description` and `unsetWhile`,
   the values of other settings that together leave it unneeded, such as
   `{"sentryProjects": []}`.
+- `rules`: the setting that says where the bundle's
+  [rules](#rules-in-bundles) go.
 - `production`: patterns, such as `Packages/Telemetry/*`, where `*` also
   matches `/`, for its [production files](#production-files-in-bundles).
 - `checked`: patterns, as for `production`, for its
@@ -56,7 +58,7 @@ choices for maintainers, such as where its commands write output.
 
 `bin/sync --bundle <name>` enables a bundle, with `--init` or in a later sync,
 and later syncs keep it. `--remove-bundle <name>` removes its unchanged files,
-its `.gitignore` lines, and its settings. A sync that adds a bundle's
+its `.gitignore` lines, its rules, and its settings. A sync that adds a bundle's
 `.gitignore` lines names them; remove the adopter's own lines that they
 cover. A bundle's files are managed files: hashes, conflicts,
 overrides, drift, and the scans for
@@ -98,6 +100,28 @@ the adopter lacks, except one whose `unsetWhile` the adopter's other settings
 match. A bundle's scripts read them through the managed `bin/_checks.py`:
 `bundle_settings("ios-app", "scheme")` returns the bundle's settings, or
 exits with a message naming each listed setting that is missing or null.
+
+### Rules in bundles
+
+A bundle can share rules for agents, as `ios-app` does for iOS code.
+`bundles/<name>/AGENTS.md` holds them in a managed block, as
+`starter/AGENTS.md` holds the foundation's, and `rules` in `bundle.json` names
+the setting whose path says where they go: the `AGENTS.md` in that path's
+folder. With `"rules": "project"`, an adopter whose `project` is
+`ios/App.xcodeproj` gets them in `ios/AGENTS.md`, which sync creates, or adds
+the block to, below its title. One whose project is at the root gets them at
+the end of the foundation's block in the root `AGENTS.md`. When the setting
+changes, the rules move, and removing the bundle takes them out; the project's
+own text stays. Until the adopter records the setting, sync says that the rules
+wait for it, so record it, commit, and sync again.
+
+The block may hold no relative links, since adopters hold it at different
+depths. Every session under it reads it, so keep it to rules that every adopter
+of the bundle needs, and leave out what the foundation's block, the engineering
+policy, or `~/AGENTS.md` says. An adopter adds its own rules after the block,
+with each exception to a shared rule and its reason. A release that adds or
+changes a rule gives each adopter whose own text now repeats or contradicts it
+a manual follow-up.
 
 ### Production files in bundles
 

@@ -8,7 +8,7 @@ import functools
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -17,12 +17,13 @@ import tarfile
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "starter/bin"))
-from _checks import digest, managed_block, MARKERS  # noqa: E402
+from _checks import digest, link_targets, managed_block, MARKERS  # noqa: E402
 from _knowledge import matches  # noqa: E402
 
 MANIFEST = ".project-starter.json"
 GITIGNORE = ".gitignore"
-BLOCKS = ("AGENTS.md", GITIGNORE)
+AGENTS = "AGENTS.md"
+BLOCKS = (AGENTS, GITIGNORE)
 # Pages each project adapts: --init copies them once, and sync never changes them.
 PROJECT_OWNED = {"README.md", "docs/README.md", "memory/README.md", "docs/development-workflow.md",
                  "docs/git-remotes.md", ".config/knowledge.json", ".github/workflows/check.yml"}
@@ -31,12 +32,15 @@ EXTRAS = {".github/workflows/check.yml": "extras/github/.github/workflows/check.
 # maps each enabled bundle to its settings and lists the managed files that are production code, and those that are
 # checked: files outside production that decide whether the project's checks pass, whose change makes those checks run
 # again rather than reuse an earlier pass, such as a formatter's rules or the scripts that apply them. A bundle's
-# .gitignore lines join the end of the managed .gitignore block, under a comment naming it.
+# .gitignore lines join the end of the managed .gitignore block, under a comment naming it. Its rules for agents, the
+# managed block of bundles/<name>/AGENTS.md, go in the AGENTS.md beside the path that the setting its bundle.json names
+# as "rules" holds, or at the end of the foundation's block when that is the root one.
 BUNDLES = "bundles"
+RULES = "rules"
 PRODUCTION = "production"
 CHECKED = "checked"
 BUNDLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-BUNDLE_FIELDS = {"description", "settings", PRODUCTION, CHECKED, "gitignore"}
+BUNDLE_FIELDS = {"description", "settings", RULES, PRODUCTION, CHECKED, "gitignore"}
 WORKTREE = "WORKTREE"
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?|(?:ssh://)?git@)github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?", re.I)
 SECRET_SCANNING = {"secret_scanning": "secret scanning", "secret_scanning_push_protection": "push protection"}
@@ -96,6 +100,8 @@ def release(ref):
             name, _, rest = source.removeprefix(BUNDLES + "/").partition("/")
             if rest == "bundle.json":
                 raw.setdefault(name, {})["details"] = data
+            elif rest == AGENTS:
+                raw.setdefault(name, {})[RULES] = data.decode()
             elif rest.startswith("files/"):
                 raw.setdefault(name, {}).setdefault("files", {})[rest.removeprefix("files/")] = (data, executable)
             return
@@ -148,11 +154,28 @@ def checked_settings(settings, problem):
     return result
 
 
+def checked_rules(where, setting, settings, page):
+    """Return a bundle's rules as (the setting that says where they go, the page that holds them), or None without any."""
+    if setting is None and page is None:
+        return None
+    if page is None or not isinstance(setting, str) or setting not in settings:
+        raise RuntimeError(where + "/bundle.json: rules must name one of its settings, and need " + where + "/" + AGENTS)
+    try:
+        block = managed_block(page)
+        relative = [link for link in link_targets(block or "") if not re.match(r"[a-z]+:", link)]
+    except ValueError as error:
+        raise RuntimeError(where + "/" + AGENTS + ": " + str(error)) from None
+    if not page.startswith("# ") or not (block or "").strip() or relative:
+        raise RuntimeError(where + "/" + AGENTS + ": needs a title, then a managed block with no relative links, since"
+                           " an adopter may hold it at any depth")
+    return setting, page
+
+
 def checked_bundles(raw, foundation):
     """Check each bundle's bundle.json and files, refusing a release with any bundle that could not sync safely.
 
-    Return {name: {"description", "settings": as checked_settings returns them, "production": [patterns],
-    "checked": [patterns], "gitignore": [lines], "files"}}.
+    Return {name: {"description", "settings": as checked_settings returns them, "rules": as checked_rules returns them,
+    "production": [patterns], "checked": [patterns], "gitignore": [lines], "files"}}.
     """
     result, owners = {}, {}
     taken = set(foundation) | PROJECT_OWNED | set(BLOCKS) | {MANIFEST}
@@ -171,7 +194,7 @@ def checked_bundles(raw, foundation):
             return RuntimeError(where + "/bundle.json: " + text)
 
         if not isinstance(details, dict) or set(details) - BUNDLE_FIELDS:
-            raise problem("holds only description, settings, production, checked, and gitignore")
+            raise problem("holds only description, settings, rules, production, checked, and gitignore")
         description, settings = details.get("description"), details.get("settings", {})
         patterns = {field: details.get(field, []) for field in (PRODUCTION, CHECKED)}
         gitignore = details.get("gitignore", [])
@@ -185,9 +208,10 @@ def checked_bundles(raw, foundation):
                 isinstance(line, str) and line.splitlines() == [line] == [line.strip()] and not line.startswith("#")
                 and not any(marker in line for marker in MARKERS) for line in gitignore):
             raise problem("gitignore must list one-line patterns, with no comments or Project Starter markers")
+        rules = checked_rules(where, details.get(RULES), settings, parts.get(RULES))
         files = parts.get("files", {})
-        if not files and not gitignore:
-            raise RuntimeError(where + ": syncs no files or .gitignore lines")
+        if not files and not gitignore and not rules:
+            raise RuntimeError(where + ": syncs no files, rules, or .gitignore lines")
         for field, listed in patterns.items():
             for pattern in listed:
                 if not any(matches(path, [pattern]) for path in files):
@@ -198,8 +222,8 @@ def checked_bundles(raw, foundation):
             if path in owners:
                 raise RuntimeError(BUNDLES + "/" + owners[path] + " and " + where + " both sync " + path)
             owners[path] = name
-        result[name] = {"description": description.strip(), "settings": settings, **patterns, "gitignore": gitignore,
-                        "files": files}
+        result[name] = {"description": description.strip(), "settings": settings, RULES: rules, **patterns,
+                        "gitignore": gitignore, "files": files}
     return result
 
 
@@ -216,6 +240,23 @@ def block_digest(text):
 def read_manifest(target):
     path = target / MANIFEST
     return json.loads(path.read_text()) if path.is_file() else None
+
+
+def extended_block(template, lines):
+    """Return a template with lines added at the end of its managed block."""
+    before, marker, after = template.rpartition(next(line for line in template.splitlines(keepends=True)
+                                                     if MARKERS[1] in line))
+    return before + lines + marker + after
+
+
+def rules_path(name, setting, settings):
+    """Return the AGENTS.md beside the path a bundle's setting holds, where its rules go, or None while it is unset."""
+    value = settings.get(setting)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value or value.startswith("/") or ".." in value.split("/"):
+        raise RuntimeError(MANIFEST + ": " + BUNDLES + "." + name + "." + setting + " must be a path inside the project")
+    return (PurePosixPath(value).parent / AGENTS).as_posix()
 
 
 def enabled_bundles(manifest, available, label, enable, remove):
@@ -261,7 +302,8 @@ class Plan:
 def plan(target, label, files, manifest, init, enabled=None, available=None):
     """Decide every change before writing, so conflicts leave the target untouched.
 
-    Each enabled bundle's files join the foundation's as managed files, and its .gitignore lines join the block.
+    Each enabled bundle's files join the foundation's as managed files, its .gitignore lines join that block, and its
+    rules join the block of an AGENTS.md.
     """
     result = Plan()
     overrides = dict(manifest.get("overrides", {}))
@@ -282,11 +324,23 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
                                 + BUNDLES + "." + name + ": " + ", ".join(missing))
     ignored = {name: available[name]["gitignore"] for name in sorted(enabled) if available[name]["gitignore"]}
     if ignored:
-        foundation = files[GITIGNORE][0].decode().splitlines(keepends=True)
-        end = next(i for i, line in enumerate(foundation) if MARKERS[1] in line)
         groups = ["\n# " + name + " bundle\n" + "".join(line + "\n" for line in patterns)
                   for name, patterns in ignored.items()]
-        files[GITIGNORE] = ("".join(foundation[:end] + groups + foundation[end:]).encode(), files[GITIGNORE][1])
+        files[GITIGNORE] = (extended_block(files[GITIGNORE][0].decode(), "".join(groups)).encode(), files[GITIGNORE][1])
+    blocks = list(BLOCKS)
+    for name, settings in sorted(enabled.items()):
+        if not available[name][RULES]:
+            continue
+        setting, page = available[name][RULES]
+        relative = rules_path(name, setting, settings)
+        if relative is None:
+            result.notes.append("the " + name + " bundle's rules go in the " + AGENTS + " beside its setting " + setting
+                                + "; record it, and sync again")
+        elif relative in blocks:
+            files[relative] = (extended_block(files[relative][0].decode(), "\n" + managed_block(page)).encode(), False)
+        else:
+            files[relative] = (page.encode(), False)
+            blocks.append(relative)
 
     def bases(relative, block):
         recorded = manifest.get("blocks" if block else "managed", {}).get(relative)
@@ -310,7 +364,7 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
             result.summary["updated"].append(relative)
         result.writes[relative] = (data, executable)
 
-    managed = sorted(p for p in files if p not in PROJECT_OWNED and p not in BLOCKS and p != MANIFEST)
+    managed = sorted(p for p in files if p not in PROJECT_OWNED and p not in blocks and p != MANIFEST)
     for relative in managed:
         data, executable = files[relative]
         path = target / relative
@@ -335,7 +389,28 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
         result.removals.append(relative)
         result.summary["removed"].append(relative)
 
-    for relative in BLOCKS:
+    # A block that a bundle's rules left, as when the project moves or removes the bundle, goes, and the rest stays.
+    for relative in sorted(set(manifest.get("blocks", {})) - set(blocks)):
+        path = target / relative
+        if relative in overrides or not path.is_file():
+            continue
+        text = path.read_text()
+        try:
+            current = block_digest(text)
+        except ValueError as error:
+            result.conflicts.append(relative + ": " + str(error))
+            continue
+        if current is None:
+            continue
+        if current not in bases(relative, True):
+            result.conflicts.append(relative + ": managed block has local changes")
+        lines = text.splitlines(keepends=True)
+        begin, end = (next(i for i, line in enumerate(lines) if marker in line) for marker in MARKERS)
+        result.writes[relative] = (("".join(lines[:begin]) + "".join(lines[end + 1:]).lstrip("\n")).encode(), False)
+        result.summary["updated"].append(relative)
+        result.notes.append(relative + " no longer has a managed block; move or delete what is left in it")
+
+    for relative in blocks:
         template = files[relative][0].decode()
         path = target / relative
         if relative in overrides:
@@ -368,8 +443,9 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
         last = next(i for i, line in enumerate(template_lines) if MARKERS[1] in line)
         region = "".join(template_lines[first:last + 1])
         if current is None:
-            title = next((i for i, line in enumerate(lines) if line.startswith("# ")), None) if relative == "AGENTS.md" else None
-            if title is None and relative == "AGENTS.md":
+            agents = relative != GITIGNORE
+            title = next((i for i, line in enumerate(lines) if line.startswith("# ")), None) if agents else None
+            if title is None and agents:
                 updated = region + "\n" + text
             elif title is None:
                 updated = text + ("" if not text or text.endswith("\n") else "\n") + region
@@ -377,8 +453,9 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
                 head = "".join(lines[:title + 1])
                 tail = "".join(lines[title + 1:]).lstrip("\n")
                 updated = head + "\n" + region + ("\n" + tail if tail else "")
-            if relative == "AGENTS.md":
-                result.notes.append("AGENTS.md now contains the managed block; remove rules it duplicates outside the markers")
+            if agents:
+                result.notes.append(relative + " now contains the managed block; remove rules it duplicates outside the"
+                                    " markers")
         else:
             if current not in bases(relative, True):
                 result.conflicts.append(relative + ": managed block has local changes")
@@ -400,7 +477,7 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
     updated_manifest = {
         "version": template["version"], "source": template["source"], "ref": label,
         "managed": {relative: digest(files[relative][0]) for relative in managed},
-        "blocks": {relative: block_digest(files[relative][0].decode()) for relative in BLOCKS},
+        "blocks": {relative: block_digest(files[relative][0].decode()) for relative in blocks},
         "overrides": overrides,
     }
     if enabled:

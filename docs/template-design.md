@@ -2230,6 +2230,22 @@ decided from that evidence on 2026-12-17:
   only the scripts passes it, and the adopter's `bin/check --full` runs the
   check again.
 
+### Rules in bundles — 2026-12-29
+
+The owner asked for one synced copy of the rules that the iOS apps share, so
+that none falls behind
+([issue #321](https://github.com/jubishop/project-starter/issues/321)). The
+issue preferred a managed block to a linked page, which can go unread. The
+agent chose, from the six apps' layouts, how
+[rules in bundles](releases.md#rules-in-bundles) work:
+
+- The block's place comes from a setting the adopter already has, `project`
+  for `ios-app`, rather than a new one, since each app's iOS rules sat beside
+  its Xcode project.
+- In the root `AGENTS.md`, the rules join the foundation's block, as a bundle's
+  `.gitignore` lines join theirs, so each file has at most one block, and
+  adopters' checks verify it as they did before.
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)
