@@ -29,7 +29,7 @@ exception, with its reason; those win.
   memory safety. Default actor isolation is MainActor in targets that show an
   interface and nonisolated in every other, packages and tests included.
 - **Warnings:** warnings are errors, and every build and test run ends with
-  none. Fix a warning rather than silence it.
+  none. Fix a warning, and silence one only when nothing can fix it.
 - **Formatting:** run `bin/format-swift`. The app's build phase fails on
   unformatted Swift: 2-space indents and 100-column lines.
 - **Errors:** no `try?`; use `do`/`catch`. Catch where the code can recover or

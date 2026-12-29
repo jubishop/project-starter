@@ -121,7 +121,8 @@ of the bundle needs, and leave out what the foundation's block, the engineering
 policy, or `~/AGENTS.md` says. An adopter adds its own rules after the block,
 with each exception to a shared rule and its reason. A release that adds or
 changes a rule gives each adopter whose own text now repeats or contradicts it
-a manual follow-up.
+a manual follow-up. An adopter that needs a new exception commits it with the
+sync, so that no session reads the rule without it.
 
 ### Production files in bundles
 

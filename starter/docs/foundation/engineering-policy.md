@@ -50,8 +50,8 @@ test, and keep end-to-end tests for complete journeys and behavior that
 depends on the real interaction surface. Moving a slow case must keep
 equivalent evidence.
 
-Delete each test that a change makes redundant, and any that guards against a
-break too minor to justify its cost, saying in the change what would now go
+Delete each test that a change makes redundant. A change may also delete one
+whose break is too minor to justify its cost, if it says what would now go
 unnoticed.
 
 Measure representative runs before and after test-performance work, and

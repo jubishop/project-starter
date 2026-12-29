@@ -32,8 +32,10 @@ isn't worth its cost when it says what would now go unnoticed.
 For the adopters that enable `ios-app`, except Routines, whose new `ios/AGENTS.md` waits for
 its app. Remove what the block now says from the app's own text, and keep the rest. Where
 this list names no exception, any difference from the block is drift, so remove it too.
-Except in Health, the follow-up changes only text, so it may come after the sync in a commit
-of its own, with `bin/check --documents-only`.
+In Health and PodHaven, commit the follow-up with the sync, since until then the block
+describes a setup they don't have. In the other four, whose own text still agrees with the
+block, it may come later in a commit of its own. Except in Health, it changes only text, so
+it needs only `bin/check --documents-only`.
 
 - **Groceries, Honeydo, Pantry Dates, and Screenr:** in `ios/AGENTS.md`, keep the paragraph
   that links the app's pages, without the sentence on which app's rules it adapts, and then
@@ -63,11 +65,12 @@ of its own, with `bin/check --documents-only`.
   Say beside its Factory rules why it keeps Factory, which the block leaves to each app.
 - **Health:** move the root rule that the app needs no UI tests to
   `ios/HealthBridge/AGENTS.md`, as an exception beside two more: its logic stays in its small
-  app target, and it keeps Swift 5 mode and its settings in `project.pbxproj` until
-  [jubishop/health#81](https://github.com/jubishop/health/issues/81). Link that file from the
-  root one. Add `":(exclude,glob)**/*.md"` to `checkedPaths`, so that a change to the rules
-  needs no iOS check. The new setting needs a new pass, so commit the sync and this together
-  without `[skip ci]`, run `bin/check --full`, push, and confirm CI.
+  app target, and until [jubishop/health#81](https://github.com/jubishop/health/issues/81) it
+  keeps Swift 5 mode, MainActor isolation in its tests, its settings in `project.pbxproj`, and
+  no build phase that checks formatting. Link that file from the root one. Add
+  `":(exclude,glob)**/*.md"` to `checkedPaths`, so that a change to the rules needs no iOS
+  check. The new setting needs a new pass, so commit the sync and this together without
+  `[skip ci]`, run `bin/check --full`, push, and confirm CI.
 
 Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
 
