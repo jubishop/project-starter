@@ -56,7 +56,8 @@ it needs only `bin/check --documents-only`.
     images of tags and Smart Lists.
   - The default isolation of `nonisolated`, since much of the app runs off the main actor.
   - `try?` around `Task.checkCancellation()` and `sleeper.sleep()`, `Assert` in place of
-    `fatalError()`, the Dynamic Type clamps, and the two functions that silence a warning.
+    `fatalError()`, the Dynamic Type clamps, the two functions that silence a warning, and
+    tests that poll with `Wait` where no event exists to await.
   - Its code in the app target until jubishop/podhaven#1407, build settings in
     `project.pbxproj` until jubishop/podhaven#1405, no UI tests until jubishop/podhaven#1401
     or audits until jubishop/podhaven#1404, and the test target's looser Swift rules until
