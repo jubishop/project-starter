@@ -31,6 +31,10 @@ import _ios_step as steps  # noqa: E402
 WRAPPER = "build-slots"
 TOOL = "xcodebuild"
 DESCRIPTOR = "BUILD_SLOT_FD"
+# The home repository's ~/bin/build-slots, in jubishop/zshrc, reads this name too, and takes the process at the socket's
+# other end for the script that keeps the slot to its end. That script's later calls must never give the slot up, since
+# one that then waited in line with the My Mac test lock held could stop every build. No test fails when the two
+# disagree, so change this name, or which process opens the socket, only along with HANDOVER_VARIABLE there.
 CHANNEL = "IOS_APP_BUILD_SLOT_CHANNEL"
 # The folder, in this file's checkout, whose TOOL is a link to this file. Every run shares it, so one that is killed
 # leaves nothing that only it used.
