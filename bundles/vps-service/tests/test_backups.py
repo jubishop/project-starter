@@ -58,10 +58,13 @@ class BackupTests(Fixture):
             self.assertNotIn(secret, output)
         return output
 
-    def emails(self):
+    def email_requests(self):
         path = self.state / 'http.jsonl'
         requests = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-        return [request['body'] for request in requests if request['url'] == RESEND]
+        return [request for request in requests if request['url'] == RESEND]
+
+    def emails(self):
+        return [request['body'] for request in self.email_requests()]
 
     def snapshots(self):
         return json.loads((self.state / 'restic/snapshots.json').read_text())
@@ -278,6 +281,27 @@ class BackupTests(Fixture):
             (self.state / 'resend-status').unlink()
             self.start(f'{SERVICE}-backup-size.service')
             self.assertEqual(self.emails()[-1]['subject'], 'Groceries backup storage exceeds 1G')
+
+        sent = len(self.emails())
+        with self.subTest('a warning whose answer is cut short is sent again with its key'):
+            (self.state / 'r2-bytes').write_text('10')
+            self.start(f'{SERVICE}-backup-size.service')
+            (self.state / 'r2-bytes').write_text('1000000001')
+            (self.state / 'resend-cuts').write_text('1')
+            self.assertIn('Backup storage warning accepted by Resend.', self.start(f'{SERVICE}-backup-size.service'))
+            first, second = [request['headers']['Idempotency-key'] for request in self.email_requests()[sent:]]
+            self.assertEqual(first, second)
+
+        with self.subTest('answers that are all cut short fail the check with one line'):
+            (self.state / 'r2-bytes').write_text('10')
+            self.start(f'{SERVICE}-backup-size.service')
+            (self.state / 'r2-bytes').write_text('1000000001')
+            for service, error in (('resend', 'Resend did not accept the backup storage warning after 3 attempts.'),
+                                   ('r2', 'IncompleteRead')):
+                (self.state / f'{service}-cuts').write_text('9')
+                output = self.start(f'{SERVICE}-backup-size.service', succeeds=False)
+                self.assertEqual(output.splitlines()[-1], f'host-job backup-size: {error}')
+                self.assertNotIn('Traceback', output)
 
     def test_app_units_alert_once_systemd_stops_restarting_them(self):
         self.backed_up(SQLITE)

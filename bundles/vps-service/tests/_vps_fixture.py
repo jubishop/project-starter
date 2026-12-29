@@ -244,15 +244,26 @@ cursor.write_text(str(shown))
 
 # The host's python3: the real interpreter, with sleeps skipped so health waits take no time. It answers Resend with an
 # email ID, or state/resend-status's HTTP status, and R2's bucket listing with one object of state/r2-bytes, logging
-# each request to state/http.jsonl.
+# each request to state/http.jsonl. It cuts short as many more of each one's answers as state/resend-cuts and
+# state/r2-cuts say.
 FAKE_PYTHON = r'''
-import io, json, runpy, sys, time, urllib.error, urllib.request
+import http.client, io, json, runpy, sys, time, types, urllib.error, urllib.request
 from pathlib import Path
 state = Path(__file__).resolve().parents[2].parent / 'state'
 time.sleep = lambda seconds: None
 
 def read(name, default=''):
     return (state / name).read_text().strip() if (state / name).exists() else default
+
+def answer(service, body):
+    # A cut answer's connection closes 5 bytes before the length its headers give.
+    cuts = int(read(service + '-cuts', '0'))
+    if cuts:
+        (state / (service + '-cuts')).write_text(str(cuts - 1))
+    sent = f'HTTP/1.1 200 OK\r\nContent-Length: {len(body) + (5 if cuts else 0)}\r\n\r\n{body}'.encode()
+    response = http.client.HTTPResponse(types.SimpleNamespace(makefile=lambda mode: io.BytesIO(sent)))
+    response.begin()
+    return response
 
 def urlopen(request, timeout=None):
     url = request.full_url
@@ -262,11 +273,11 @@ def urlopen(request, timeout=None):
     if url == 'https://api.resend.com/emails':
         if read('resend-status'):
             raise urllib.error.HTTPError(url, int(read('resend-status')), 'refused', {}, io.BytesIO(b''))
-        return io.BytesIO(json.dumps({'id': 'email-' + str(len(read('http.jsonl').splitlines()))}).encode())
+        return answer('resend', json.dumps({'id': 'email-' + str(len(read('http.jsonl').splitlines()))}))
     if '.r2.cloudflarestorage.com/' in url and request.get_header('Authorization', '').startswith('AWS4-HMAC-SHA256 '):
-        return io.BytesIO(('<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false'
-                           '</IsTruncated><Contents><Key>data/00</Key><Size>' + read('r2-bytes', '0') +
-                           '</Size></Contents></ListBucketResult>').encode())
+        return answer('r2', '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false'
+                            '</IsTruncated><Contents><Key>data/00</Key><Size>' + read('r2-bytes', '0') +
+                            '</Size></Contents></ListBucketResult>')
     raise urllib.error.URLError('the fixture has no network')
 
 urllib.request.urlopen = urlopen
