@@ -3,7 +3,7 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
-## 4.54.3 — 2026-12-28
+## 4.54.4 — 2026-12-29
 
 ### Synced
 
