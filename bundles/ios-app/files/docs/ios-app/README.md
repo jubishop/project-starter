@@ -108,8 +108,8 @@ the [release commands](#releases) share `project`, `scheme`, and
 UI tests take most of a full check's time, so `bin/check-ios --landing` runs
 only those that test the change since `origin`'s default branch most directly,
 and everything else a full check does. The push gate accepts its pass when that
-ran every UI test the pushed commit selects. A release doesn't: `releaseGate` runs
-`bin/check-ios --reuse`, which needs a full check's pass, so a release to
+ran every UI test the pushed commit selects. A release doesn't: `releaseGate`
+runs `bin/check-ios --reuse`, which needs a full check's pass, so a release to
 TestFlight runs every test unless one already did for the same files. A gate of
 `bin/check --full` would run only the landing check that
 `bin/check-application` does. When a release fails,

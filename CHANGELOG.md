@@ -24,13 +24,18 @@ An adopter that doesn't enable the bundle receives only the new version.
 
 ### Manual follow-up
 
-None. Every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+- **Pantry Dates and Screenr:** `docs/development-workflow.md` still says that
+  `ios/ui-tests.json` maps each UI test class to the files "it exercises". Say "it tests most
+  directly" there, in the sync's commit or one of its own. That changes only text, so it needs
+  only `bin/check --documents-only`.
+
+Every other adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
 
 ### Verified
 
-The release changes only text, so only the document checks ran, and passed on macOS 27.0.1.
-A disposable clone of Pantry Dates synced to it, where sync named no production or checked
-file, passed `bin/check --documents-only`.
+The release changes only text, and the document checks passed on macOS 27.0.1. Disposable
+clones of Pantry Dates and Screenr synced to it, where sync named no production or checked
+file, passed `bin/check --documents-only` with the follow-up made.
 
 ## 4.56.0 — 2026-12-29
 
