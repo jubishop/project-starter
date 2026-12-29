@@ -40,6 +40,11 @@ text = open("ios/Config/Version.xcconfig").read()
 with open(os.environ["FAKE_EVENTS"], "a") as stream:
     stream.write(json.dumps({"tool": "gate", "args": sys.argv[1:], "head": head,
                              "version": re.search(r"MARKETING_VERSION = (\S+)", text)[1]}) + "\n")
+if os.environ.get("FAKE_CHECK_REPORT"):
+    # What bin/check-ios leaves of a run that failed.
+    os.makedirs(".build/xcode/check/20270101-000000-now")
+    with open(".build/xcode/check/20270101-000000-now/run.json", "w") as stream:
+        stream.write(os.environ["FAKE_CHECK_REPORT"])
 sys.exit(int(os.environ.get("FAKE_GATE_STATUS", "0")))
 '''
 FAKES = r'''
@@ -193,6 +198,23 @@ if tool == "sentry":
 if tool == "gh":
     found = state("GH_STATE")
     if args[:2] == ["auth", "status"]:
+        finish()
+    if args[:2] == ["issue", "list"]:
+        if found.get("issues_fail"):
+            print("HTTP 502: Bad Gateway", file=sys.stderr)
+            finish(1)
+        print(json.dumps(found.get("issues", [])))
+        finish()
+    if args[:2] == ["label", "list"]:
+        print(json.dumps([{"name": name} for name in found.get("labels", [])]))
+        finish()
+    if args[:2] in (["issue", "create"], ["issue", "comment"]):
+        event["body"] = sys.stdin.read()
+        if args[1] == "create":
+            url = "https://github.com/example/app/issues/7"
+            found.setdefault("issues", []).append({"url": url, "body": event["body"]})
+            save("GH_STATE", found)
+            print(url)
         finish()
     if args[:2] == ["release", "view"]:
         finish(0 if args[2] in found.get("releases", {}) else 1)

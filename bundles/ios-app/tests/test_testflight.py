@@ -5,9 +5,11 @@ sentry, gh, and llm, pushing to a bare origin, and the module requires that its 
 tester route of the fake.
 """
 
+from datetime import datetime, timedelta, timezone
 import fcntl
 import json
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -291,6 +293,10 @@ class Release(Fixture):
             stream.flush()
             result = self.run_command("bin/testflight", code=1)
         self.assertIn(f"Another release command holds {lock}: pid 1: bin/appstore elsewhere.", result.stderr)
+        # What only the person who ran the release can settle files nothing: the changes, the commit, and the lock.
+        self.assertEqual([(arguments[1], "Set ASC_KEY_ID" in body, "in Sentry" in body)
+                          for arguments, body in self.filed()],
+                         [("create", True, False), ("create", False, True), ("comment", False, True)])
         self.assertEqual((self.origin_git("rev-parse", "main"), self.writes(), self.archives()), (main, [], []))
 
     def test_a_failed_gate_leaves_the_version_commit_for_the_next_run_to_push(self):
@@ -304,6 +310,56 @@ class Release(Fixture):
         self.assertIn("Pushing the version change to main", result.stdout)
         self.assertEqual(self.origin_git("rev-parse", "main^"), main)
         self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.1b10")
+
+    def filed(self):
+        """The arguments and body of each issue and comment that a release wrote."""
+        return [(event["args"], event["body"]) for event in self.events("gh") if "body" in event]
+
+    def test_a_failed_release_files_an_issue_and_then_comments_on_it(self):
+        self.write_state("gh.json", {"labels": ["bug", "p1", "p2"]})
+        now = datetime.now(timezone.utc)
+        old = self.repo / ".build/xcode/check/20261201-000000-old/run.json"
+        old.parent.mkdir(parents=True)
+        old.write_text(json.dumps({"result": "failed", "startedAt": (now - timedelta(hours=1)).isoformat(),
+                                   "detail": "An earlier check's failure"}))
+        detail = (f"ListTests.testOpens(): no row for tester@example.com\n```\n"
+                  f"Tests on iPhone failed; see {self.repo.resolve()}/.build/xcode/check/now/report.txt and "
+                  "/Users/someone/Library/Logs/app.log")
+        env = {"FAKE_GATE_STATUS": "3", "FAKE_CHECK_REPORT": json.dumps(
+            {"result": "failed", "startedAt": (now + timedelta(seconds=1)).isoformat(), "detail": detail})}
+        result = self.run_command("bin/testflight", code=1, env=env)
+        self.assertIn("This failure is tracked in https://github.com/example/app/issues/7", result.stdout)
+        self.assertIn("error: The release gate, bin/release-gate --fast, failed.", result.stderr)
+        [(arguments, body)] = self.filed()
+        self.assertEqual(arguments, [
+            "issue", "create", "--title",
+            "Fix the failed TestFlight release: The release gate, bin/release-gate --fast, failed", "--body-file",
+            "-", "--label", "bug", "--label", "p1"])
+        self.assertIn(f"releasing version 1.0.1 from {self.git('rev-parse', '--short=12', 'HEAD')}. Its last step "
+                      "was: Running the release gate, bin/release-gate --fast\n", body)
+        self.assertIn("failed. Fix it on main before releasing (status 3)", body)
+        # What the check found, from this release's own run, in a fence that its text can't close.
+        self.assertIn("\n````text\nListTests.testOpens(): no row for <email>\n```\nTests on iPhone failed; see "
+                      ".build/xcode/check/now/report.txt and ~/Library/Logs/app.log\n````\n", body)
+        self.assertIn("in `.build/xcode/check/20270101-000000-now`", body)
+        self.assertNotIn("An earlier check's failure", body)
+
+        # The same failure on another commit goes to the same issue, and another failure gets its own.
+        shutil.rmtree(self.repo / ".build/xcode/check/20270101-000000-now")
+        self.run_command("bin/testflight", code=1, env={"FAKE_GATE_STATUS": "4"})
+        arguments, body = self.filed()[-1]
+        self.assertEqual(arguments[:3], ["issue", "comment", "https://github.com/example/app/issues/7"])
+        self.assertTrue(body.startswith("It failed this way again.\n\n`bin/testflight` failed on "), body)
+        self.run_command("bin/testflight", code=1, env={"FAKE_ARCHIVE_STATUS": "65"})
+        arguments, body = self.filed()[-1]
+        self.assertEqual(arguments[1], "create")
+        self.assertIn("error: Signing failed", body)
+
+    def test_a_failure_that_cannot_be_filed_still_ends_the_release_with_its_own_error(self):
+        self.write_state("gh.json", {"issues_fail": True})
+        result = self.run_command("bin/testflight", code=1, env={"FAKE_GATE_STATUS": "3"})
+        self.assertIn("Couldn't file a GitHub issue about this failure: gh issue list failed: HTTP 502", result.stdout)
+        self.assertIn("error: The release gate, bin/release-gate --fast, failed.", result.stderr)
 
     def test_build_secrets_reach_the_archive_through_an_ignored_xcconfig(self):
         def use(path):

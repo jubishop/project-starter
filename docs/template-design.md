@@ -1868,7 +1868,7 @@ running no UI tests before a landing, and over running all of them once. The
 cost is that a UI bug outside a change's own screens can reach `main`, to be
 found by the next full check.
 
-- **The full check stays the default,** so a release gate, a nightly run, or a
+- **The full check stays the default,** so a release gate, or a
   script written before this can't take a landing check for a full one. A
   landing check's pass has its own record, which names the UI tests it ran.
 - **Each adopter keeps a map** rather than having coverage choose, since Xcode
@@ -1881,6 +1881,16 @@ found by the next full check.
 - **The selection counts from where the branch left the default branch,** as the
   push gate's does, so a later push of the branch still needs the UI tests of
   its earlier commits.
+
+- **A TestFlight release runs every test,** rather than a nightly job, since the
+  user retired the Mac mini's nightly runs the same day. So a release can be the
+  first to see a failure, and `bin/testflight` files each one as an issue
+  ([issue #318](https://github.com/jubishop/project-starter/issues/318)). It
+  tracks a failure by its message without the paths, commits, and numbers, so a
+  repeated one adds a comment, and it files under the login that runs it, since
+  only that login's issues are searched for the marker: anyone can write one into
+  a public repository. The user asked for any error, and what files nothing is
+  only what an agent couldn't fix in the repository, such as uncommitted changes.
 
 ### vps-service backups — 2026-12-16
 

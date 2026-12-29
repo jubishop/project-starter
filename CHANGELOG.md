@@ -12,12 +12,20 @@ In the `ios-app` bundle, **an iOS change can land without running every UI test.
 affect, by a map the adopter keeps, and everything else a full check runs
 ([issue #317](https://github.com/jubishop/project-starter/issues/317)). `bin/pre-push-ios`
 accepts its pass, and names it as the check to run. `bin/check-ios` alone still runs every
-test, and only its pass satisfies a `releaseGate` of `bin/check-ios --reuse`, so nothing
-changes for releases or the Mac mini's nightly runs. The adopter page's
+test, and only its pass satisfies a `releaseGate` of `bin/check-ios --reuse`, so a release
+to TestFlight runs them all, where it used to reuse a landing's pass. The adopter page's
 [landing checks](bundles/ios-app/files/docs/ios-app/README.md#landing-checks) describe the
 map. The bundle gains the setting `uiTestMap` and the checked file `bin/_ios_ui_tests.py`.
 
-An adopter that doesn't enable the bundle receives only the new version.
+**A TestFlight release that fails files a GitHub issue** in the app's repository, or comments
+on the open one about the same failure
+([issue #318](https://github.com/jubishop/project-starter/issues/318)). It gives the commit,
+the step, the error, and what `bin/check-ios` found, such as the failing tests. See
+[a failed TestFlight release](bundles/ios-app/files/docs/ios-app/README.md#a-failed-testflight-release)
+for what it leaves out and which failures file nothing.
+
+The adopter page no longer asks for an entry in the Mac mini's nightly test runs, which are
+retired. An adopter that doesn't enable the bundle receives only the new version.
 
 ### Manual follow-up
 

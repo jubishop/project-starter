@@ -691,7 +691,7 @@ class SyncTests(unittest.TestCase):
         self.assertIn("bin/check --full", synced)
         self.assertTrue(synced.endswith("\nDeploy: skip\n"))
         self.assertEqual(self.manifest(repo)["checked"], [".swift-format", "bin/_ios_app.py", "bin/_ios_simulators.py",
-                                                          "bin/check-ios", "bin/check-swift-results",
+                                                          "bin/_ios_ui_tests.py", "bin/check-ios", "bin/check-swift-results",
                                                           "bin/format-swift"])
 
     def test_a_sync_asks_for_no_other_sentry_setting_while_sentry_projects_is_empty(self):

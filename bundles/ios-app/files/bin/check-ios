@@ -35,9 +35,9 @@ CHECKED_SETTINGS and the content of the CHECK_SCRIPTS that _ios_app.py names, th
 with this macOS for My Mac. On any other checkout, the check says before its first step that its pass won't count.
 With --landing, the check runs everything but the UI tests that the change since the default branch can't affect, which
 bin/_ios_ui_tests.py chooses by the uiTestMap setting's map. Its pass is recorded apart, with the UI tests it ran, and
-counts only for landings: for --landing with --reuse or --verify, and for bin/pre-push-ios. A release and the nightly
-runs need a full check's pass, which counts for a landing too. Without a map, or a default branch to compare with, a
-landing check is a full one.
+counts only for landings: for --landing with --reuse or --verify, and for bin/pre-push-ios. A release needs a full
+check's pass, which counts for a landing too. Without a map, or a default branch to compare with, a landing check is a
+full one.
 
 With --reuse, the check skips itself when such a pass is under 7 days old, and --verify only reports whether one
 exists. bin/pre-push-ios refuses a push that changes the covered files without one. The CHECK_SCRIPTS aren't covered
@@ -723,6 +723,8 @@ def main():
                 report["result"] = "passed"
             except BaseException as error:
                 report["error"] = str(error).strip().splitlines()[-1] if str(error).strip() else type(error).__name__
+                # Whole, for the issue that bin/testflight files when this is its release gate.
+                report["detail"] = str(error).strip()
                 raise
             finally:
                 # A run on the second Mac left its own report.

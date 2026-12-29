@@ -26,9 +26,9 @@ Besides recording the [settings](#settings), an adopter:
 
 1. Runs `bin/check-ios --landing --reuse` from `bin/check-application`, so
    `bin/check --full` runs a [landing check](#landing-checks), skipping it
-   when the covered files, those `checkedPaths` names, `.swift-format`, and AppTelemetry's
-   `Package.swift` and sources, have a recorded pass, or otherwise runs
-   `bin/check-ios` before it pushes. Since `bin/check-ios` fails without
+   when the covered files, those `checkedPaths` names, `.swift-format`, and
+   AppTelemetry's `Package.swift` and sources, have a recorded pass, or
+   otherwise runs that check before it pushes. Since `bin/check-ios` fails without
    Xcode, `bin/check-application` runs it only where `xcodebuild` exists, as
    `bin/pre-push-ios` checks pushes only there. Every Mac has `xcodebuild`,
    so one without Xcode fails, while Linux, such as the CI that
@@ -46,7 +46,7 @@ Besides recording the [settings](#settings), an adopter:
    Git's standard input on, so a push that changes the covered files, or the
    settings the check reads, needs a pass. A sync that changes only the
    bundle's check scripts, which `bin/sync` lists under `checked`, needs none
-   to push, though the next `bin/check-ios --reuse` runs the check again.
+   to push, though the next check with `--reuse` runs again.
    With no other pre-push checks, that file is:
 
    ```sh
@@ -57,18 +57,13 @@ Besides recording the [settings](#settings), an adopter:
 3. To run checks on a second Mac, sets the Git config value that
    `testHostConfig` names to that Mac's SSH destination. Its lanes take any
    app's checks, several of one app's at once too.
-4. Adds itself to the Mac mini's nightly test runs, which find flaky tests:
-   once `bin/check-ios` passes on its `main`, puts `ios_app("<repository>")`
-   in `SUITES` in home-infra's `scripts/mac_mini_nightly_tests.py`, in place
-   of any entry it has there. The runs use `bin/check-ios --here` and report
-   in the adopter's repository.
-5. Sets up the
+4. Sets up the
    [Sentry intake and triage](../../.agents/scripts/sentry-cli/README.md#setup)
    and [AppTelemetry](../../Packages/AppTelemetry/README.md#use) as their
    pages describe. That includes the rule that keeps the sender's location out
    of the app's Sentry project, and choosing whether crashes go with their
    text.
-6. To release or manage TestFlight testers, sets `ASC_KEY_PATH`,
+5. To release or manage TestFlight testers, sets `ASC_KEY_PATH`,
    `ASC_KEY_ID`, and `ASC_ISSUER_ID` for an App Store Connect API key, which
    Xcode also signs with, whose role can upload and submit builds, such as
    App Manager. A release also needs `sentry` and `gh` signed in, and `llm`
@@ -108,8 +103,10 @@ UI tests take most of a full check's time, so `bin/check-ios --landing` runs
 only those the change since `origin`'s default branch could affect, and
 everything else a full check does. The push gate accepts its pass when that ran
 every UI test the pushed commit selects. A release doesn't: `releaseGate` runs
-`bin/check-ios --reuse`, which needs a full check's pass, and so do the nightly
-runs. A full pass counts for a landing too.
+`bin/check-ios --reuse`, which needs a full check's pass, so a release to
+TestFlight runs every test unless one already did for the same files. When that
+fails, [an issue says why](#a-failed-testflight-release). A full pass counts for
+a landing too.
 
 The map that `uiTestMap` names, kept among the covered files, chooses the tests:
 
@@ -321,6 +318,20 @@ commit, and say what production lacks. When they can't tell, they stop too.
   a change that `origin/main`, as last fetched, has, or nothing when it lacks
   none, and exits 1 when it can't tell. It gets five minutes.
 - **With neither,** the app counts as having no server.
+
+#### A failed TestFlight release
+
+When `bin/testflight` fails, it files a GitHub issue in this repository, labeled
+`bug` and `p1` where those labels exist, or comments on the open one that tracks
+the same failure. The issue gives the commit, the version, the last step, and
+the error, and for a release gate that ran `bin/check-ios`, what that check
+found, such as the failing tests. An app's repository may be public, so it leaves
+out email addresses and home folders, and names the logs without copying them. A
+UI test's failure text can reach it, so give those tests only sample data.
+
+It files nothing when someone stops the release, or when only the person who ran
+it can go on: with uncommitted changes, off `origin/main`, while another release
+runs, without the drafted notes, or while `gh` isn't signed in.
 
 #### A TestFlight-only app
 

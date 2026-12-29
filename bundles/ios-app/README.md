@@ -848,7 +848,9 @@ gives what the bundle took from PodHaven and Screenr.
   build its testers can install, `--add-tester` adds a person without an
   invitation, since Apple refuses to send one. Each release then invites the
   testers App Store Connect lists as `NOT_INVITED`, but not those it lists as
-  `REVOKED`, who left or were removed.
+  `REVOKED`, who left or were removed. One that fails
+  [files an issue](files/docs/ios-app/README.md#a-failed-testflight-release)
+  (`bin/_ios_release_issue.py`).
 - `bin/appstore` releases the next minor version, or `--release`'s, to the
   App Store for automatic release after approval, replacing an older version
   still pending, and with `--status` only reads App Store Connect. When

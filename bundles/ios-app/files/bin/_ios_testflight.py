@@ -3,8 +3,10 @@ list the group's testers. _ios_release.py describes the settings, versions, tags
 bin/appstore and bin/version."""
 
 import argparse
+from datetime import datetime
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +14,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _app_store_connect as asc  # noqa: E402
 import _ios_release as rel  # noqa: E402
+import _ios_release_issue as release_issue  # noqa: E402
 
 log = rel.log
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
@@ -37,8 +40,10 @@ server, it first refuses unless production has every server change that the rele
    whom TestFlight hasn't, such as those added before it had a build.
 
 Running it again on a tagged commit resumes that build's Sentry commits and distribution, without another
-upload. The tester options change or list the group's testers without a release, and may repeat; adding someone
-already in the group, or removing someone who isn't, changes nothing."""
+upload. A release that fails files a GitHub issue that says why, or comments on the open one about the same
+failure, unless you stopped it or only you can settle it, such as by committing changes. The tester options change
+or list the group's testers without a release, and may repeat; adding someone already in the group, or removing
+someone who isn't, changes nothing."""
 EPILOG = """\
 Needs ASC_KEY_PATH, ASC_KEY_ID, and ASC_ISSUER_ID for the App Store Connect API key, which every request uses. A
 release also needs the sentry CLI and gh signed in, llm unless --notes is given, openssl, and Git access to push to
@@ -244,6 +249,29 @@ def main(prog):
     os.chdir(rel.ROOT)
     if args.manage:
         return manage_testers(args)
+    started = datetime.now().astimezone()
+    try:
+        return release(prog, args)
+    except asc.Unready:
+        raise
+    except (*rel.FAILURES, OSError, subprocess.CalledProcessError) as error:
+        track(error, started)
+        raise
+
+
+def track(error, started):
+    """File the failure as a GitHub issue. Without one, the release still fails with its own error."""
+    try:
+        version = rel.read_version(rel.settings(sentry=False))
+        url = release_issue.file("bin/testflight", error, started, rel.STEPS[-1],
+                                 rel.git("rev-parse", "--short=12", "HEAD"), version)
+    except (*rel.FAILURES, OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as problem:
+        log(f"==> Couldn't file a GitHub issue about this failure: {problem}")
+    else:
+        log(f"==> This failure is tracked in {url}")
+
+
+def release(prog, args):
     found = rel.settings(sentry=not args.distribute_only)
     waiting = rel.waiting()
     credentials = asc.credentials()
