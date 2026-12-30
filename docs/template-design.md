@@ -2054,7 +2054,8 @@ their settings; these choices shaped them:
   release gate, so that it gets one fix, and each comment names its command. What
   Apple holds up, such as a rejected build, files nothing from `bin/appstore`,
   since only a person can answer it, while `bin/testflight` still files it, as the
-  user asked for any error there.
+  user asked for any error there. An App Store issue is done without another
+  release, unlike a TestFlight one, since the user picks each App Store release.
 - The commands refuse to release an app until production has the released
   commit's server changes, by the owner's decision of 2026-12-26: a build ahead
   of its server can lose what it sends, as when an older Groceries server rejects

@@ -928,12 +928,13 @@ def replace_version(client, plan, version, waiting):
 
 
 def review_step(send, path, body):
-    """Send a step of a version's submission for review. Apple refuses one with 409 while the version lacks something
-    that only App Store Connect takes, such as an answer to the age rating's newest question."""
+    """Send a step of a version's submission for review. Apple refuses one with a STATE_ERROR while the version lacks
+    something that only App Store Connect takes, such as an answer to the age rating's newest question. Its other
+    refusals, such as ENTITY_ERROR for a malformed request, can have the same status, 409, but need a fix."""
     try:
         return send(path, body)
     except AppleError as error:
-        if error.status != 409:
+        if not any(code.startswith("STATE_ERROR") for code in error.codes):
             raise
         raise Unready(str(error)) from None
 

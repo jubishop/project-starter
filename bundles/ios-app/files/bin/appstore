@@ -342,7 +342,7 @@ def release(args):
             raise kind(f"{error} If App Store Connect rejected the build, {abandon(receipt)}.") from None
         audience = build["attributes"].get("buildAudienceType")
         if audience != "APP_STORE_ELIGIBLE":
-            raise asc.Unready(f"Build {receipt.build} isn't App Store eligible: {audience or 'unknown audience'}; "
+            raise asc.Failure(f"Build {receipt.build} isn't App Store eligible: {audience or 'unknown audience'}; "
                               f"{abandon(receipt)}.")
         state = asc.submit_version(client, app, receipt.version, build, receipt.notes, waiting)
         receipt.status = "submitted"

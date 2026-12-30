@@ -8,13 +8,16 @@ the fake.
 import json
 from pathlib import Path
 import re
+import signal
+import subprocess
 import sys
+import time
 import unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import asc_fake  # noqa: E402
-from release_fixture import Fixture, VERSION_FILE  # noqa: E402
+from release_fixture import Fixture, HANG_GUARD, VERSION_FILE  # noqa: E402
 
 HITS = set()
 
@@ -166,7 +169,7 @@ class AppStore(Fixture):
         # The answer Apple gave on 2026-12-23 to an update that had never answered the age rating's newest question.
         required = "The provided entity is missing a required attribute"
         self.asc.fail("POST", "/v1/reviewSubmissionItems", 409, "Please check associated errors to see why.",
-                      associated={
+                      code="STATE_ERROR.ENTITY_STATE_INVALID", associated={
                           "/v1/ageRatingDeclarations/age-1": [
                               {"code": "ENTITY_ERROR.ATTRIBUTE.REQUIRED", "title": required,
                                "detail": "You must provide a value for the attribute 'socialMedia' with this request"},
@@ -182,11 +185,14 @@ class AppStore(Fixture):
                          "'gambling' with this request; /v1/appInfos/info-1: The app has no primary category")
         # Only answers in App Store Connect settle them, so no issue asks for a fix.
         self.assertEqual(self.filed(), [])
-        # A request that Apple fails to answer does get one.
+        # A request that Apple fails to answer does get one, and so does one that it calls malformed, with 409 too.
         self.asc.fail("POST", "/v1/reviewSubmissionItems", 500)
         self.run_command("bin/appstore", code=1)
-        [(_, body)] = self.filed()
-        self.assertIn("POST /v1/reviewSubmissionItems failed with 500", body)
+        self.asc.fail("POST", "/v1/reviewSubmissionItems", 409, "The relationship 'appStoreVersion' is invalid",
+                      code="ENTITY_ERROR.RELATIONSHIP.INVALID")
+        self.run_command("bin/appstore", code=1)
+        for (_, body), status in zip(self.filed(), (500, 409), strict=True):
+            self.assertIn(f"POST /v1/reviewSubmissionItems failed with {status}", body)
         # Once they are settled, repeating the command submits the same build.
         result = self.run_command("bin/appstore")
         self.assertIn("==> Resuming App Store 1.1, uploaded", result.stdout)
@@ -344,7 +350,9 @@ class AppStore(Fixture):
         self.assertTrue(body.startswith("`bin/appstore` failed on "), body)
         self.assertIn(f", in the App Store release of version 1.1 from {head}. Its last step was: Running the release "
                       "gate, bin/release-gate --fast\n", body)
-        self.assertIn("- `bin/appstore` releases the app again", body)
+        # Whoever fixes it doesn't release the app to the App Store to show that, as they do to TestFlight.
+        self.assertIn("- What failed works again, shown without an App Store release.", body)
+        self.assertNotIn("releases the app again", body)
         # The same failure goes to the same issue, whichever command meets it, and each comment names its command.
         self.run_command("bin/appstore", code=1, env={"FAKE_GATE_STATUS": "4"})
         self.run_command("bin/testflight", "--notes", "Search.", code=1, env={"FAKE_GATE_STATUS": "4"})
@@ -395,6 +403,21 @@ class AppStore(Fixture):
         self.assertIn("Couldn't file a GitHub issue about this failure: gh issue list failed: HTTP 502", result.stdout)
         self.assertIn("error: The release gate, bin/release-gate --fast, failed.", result.stderr)
 
+    def test_a_stop_while_filing_still_ends_the_release_with_its_own_error(self):
+        started = self.base / "filing"
+        self.write_state("gh.json", {"issues_hang": str(started)})
+        with subprocess.Popen([str(self.repo / "bin/appstore")], cwd=self.repo, env={**self.env, "ASC_KEY_ID": ""},
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True) as release:
+            deadline = time.monotonic() + HANG_GUARD
+            while not started.exists() and release.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            release.send_signal(signal.SIGINT)
+            output, errors = release.communicate(timeout=HANG_GUARD)
+        self.assertEqual(release.returncode, 1, (output, errors))
+        self.assertIn("Couldn't file a GitHub issue about this failure: stopped", output)
+        self.assertTrue(errors.startswith("error: Set ASC_KEY_ID to "), errors)
+
     def test_what_app_store_connect_needs_from_a_person_files_nothing(self):
         self.give_testers_head()
         release = ("bin/appstore", "--notes", "Faster search.")
@@ -427,14 +450,17 @@ class AppStore(Fixture):
         self.asc.reviews.clear()
         build = self.asc.builds["build-11"]
         for change, expected in (({"usesNonExemptEncryption": None}, "1.1 (11) is missing export compliance."),
-                                 ({"expired": True}, "1.1 (11) has expired in App Store Connect."),
-                                 ({"buildAudienceType": "INTERNAL_ONLY"}, "Build 11 isn't App Store eligible")):
+                                 ({"expired": True}, "1.1 (11) has expired in App Store Connect.")):
             with self.subTest(expected):
                 before = dict(build)
                 build.update(change)
                 refused(expected)
                 build.update(before)
         self.assertEqual(self.filed(), [])
+        # The release exports each build for the App Store, so one that Apple doesn't take for it needs a fix.
+        build["buildAudienceType"] = "INTERNAL_ONLY"
+        refused("Build 11 isn't App Store eligible")
+        self.assertIn("Build 11 isn't App Store eligible: INTERNAL_ONLY", self.filed()[-1][1])
 
     def test_a_release_without_a_build_in_testing_or_a_live_version_files_nothing(self):
         self.give_testers_head()

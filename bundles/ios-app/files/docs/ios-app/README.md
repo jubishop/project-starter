@@ -373,6 +373,10 @@ release runs, without the drafted notes, or while `gh` isn't signed in.
 
 `bin/appstore --status` files nothing.
 
+An issue about an App Store release asks whoever fixes it to show that without
+running `bin/appstore`, since only the person releasing the app submits it to App
+Review.
+
 #### A TestFlight-only app
 
 A TestFlight build expires 90 days after its upload and then no longer opens, so

@@ -207,6 +207,9 @@ if tool == "gh":
         if found.get("issues_fail"):
             print("HTTP 502: Bad Gateway", file=sys.stderr)
             finish(1)
+        if found.get("issues_hang"):
+            Path(found["issues_hang"]).touch()
+            time.sleep(HANG_GUARD)
         print(json.dumps(found.get("issues", [])))
         finish()
     if args[:2] == ["label", "list"]:

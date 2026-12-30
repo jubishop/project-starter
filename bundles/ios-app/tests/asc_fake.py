@@ -171,9 +171,10 @@ class AppStoreConnect:
         self.reviews[identifier] = {"state": state, "items": list(items)}
         return identifier
 
-    def fail(self, method, path, status=500, detail="Apple is unavailable", times=1, associated=None):
-        """Refuse the next requests, with any associated errors, which Apple maps from each resource at fault."""
-        error = {"title": "Refused", "detail": detail}
+    def fail(self, method, path, status=500, detail="Apple is unavailable", times=1, associated=None, code=None):
+        """Refuse the next requests, with any code and associated errors, which Apple maps from each resource at
+        fault."""
+        error = {"title": "Refused", "detail": detail, **({"code": code} if code else {})}
         if associated:
             error["meta"] = {"associatedErrors": associated}
         self.failures[(method, path)] = [(status, error)] * times
