@@ -3,6 +3,58 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.64.0 — 2026-12-30
+
+### Synced
+
+In the `app-sync` bundle, **a phone, or the server's own code, can erase records for good**
+in an app whose feeds have a rule
+([issue #335](https://github.com/jubishop/project-starter/issues/335)). Until now only a
+script beside the server could. The adopter page says how to
+[erase a record](bundles/app-sync/files/docs/app-sync/README.md#erasing-a-record) each way.
+
+- **On a phone,** an edit's `erase` takes up to 500 records as one unit. They leave the phone
+  at once, each with its photo unless another live record names it, and the server and the
+  other phones once it syncs, even when some were added or deleted offline.
+- **The app's server decides what goes,** in the new `recordsToErase`, from its copies at that
+  moment. Until an app supplies it, a phone can erase nothing. What the app keeps comes back
+  to the phone whole, photos included.
+- **The server's own code,** such as a daily service, erases with `transaction.erase`. Either
+  way, the app hears of each record in the same transaction, in the new `recordErased`, and can
+  drop its own rows about it.
+- **An older server takes no erasure,** so the phone keeps it in its queue until the server is
+  updated. An older build drops an erased record as it does one that leaves its feed.
+
+An app with one feed can't erase, and its phones and server send what they did. An adopter
+that doesn't enable `app-sync` receives only the new version.
+
+### Manual follow-up
+
+Only for the adopters that enable `app-sync`, Groceries and Honeydo; every other takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles) of the app and its server, so
+it takes each app's path for production code, with `bin/check --full`, and deploys the server.
+Neither app's tables or code need a change.
+
+- **Honeydo** can then erase from its Trash and daily, by supplying `recordsToErase` and
+  `recordErased`. Ship its server before a build that erases.
+- **Groceries,** which has one feed, needs nothing else.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3, Git 2.98.0, and Xcode
+  27.3, with `app-sync`'s Swift package tests on the Mac and in the iOS 27.3 Simulator.
+  `bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. In
+  the `swift:latest` container, the shared and server packages' tests passed, and both sample
+  apps' static servers passed `bin/smoke-server`.
+- **What must not happen:** with each of thirteen rules broken on purpose, such as a phone that
+  takes silence for success or erases what its feed doesn't carry, the new tests failed.
+- **An older server:** 4.59.0's read past a push's erasure, kept the record, and answered as it
+  does any push, which the phone takes for an erasure still to send.
+- **Groceries and Honeydo:** in disposable clones synced to this release's code, each app's
+  server, harness, and app package tests passed on the Mac with no change to either app.
+
 ## 4.63.0 — 2026-12-30
 
 ### Synced
