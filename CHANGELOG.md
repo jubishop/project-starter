@@ -3,6 +3,77 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.62.0 — 2026-12-29
+
+### Synced
+
+In the `ios-app` bundle, **`bin/test-ios` runs part of the tests, on the second Mac when one of
+its lanes is free**
+([issue #336](https://github.com/jubishop/project-starter/issues/336)). Until now only a whole
+check of a clean commit could go there, so each focused run waited for a build slot on the primary
+Mac, or used a throwaway script. The adopter page has a section on
+[focused runs](bundles/ios-app/files/docs/ios-app/README.md#focused-runs).
+
+- **It tests the working tree as it is,** uncommitted changes and new files included, or a
+  revision with `--at`, to which `--with` adds files such as a new test that should fail there.
+- **It takes `xcodebuild`'s `-only-testing`, `-skip-testing`, and options that repeat tests,** and
+  passes on the tests' `TEST_RUNNER_` variables.
+- **It follows `bin/check-ios`'s rules,** brings the log and result bundle back, prints why each
+  test failed, and records no pass. Stopping it stops its run on either Mac.
+- **The shared iOS rules name it** as the way to run part of the tests.
+
+**`bin/check-ios` runs further test plans after its main one**
+([issue #337](https://github.com/jubishop/project-starter/issues/337)). The new setting
+`moreTestPlans` lists them, each with its own log, result bundle, and, if it needs one, time limit.
+One marked `alone` runs one test at a time on a Simulator that has settled, for timing budgets. A
+check passes only when every plan does, wherever it runs. See
+[further test plans](bundles/ios-app/files/docs/ios-app/README.md#further-test-plans).
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[checked files](docs/releases.md#checked-files-in-bundles) in each of the seven, so none can take
+that path.
+
+1. Record `"moreTestPlans": []` under `bundles.ios-app` in `.project-starter.json`, in the sync's
+   commit. `bin/check-ios` refuses to run without it.
+2. Run `bin/check --full` on that commit before pushing it. The new setting is one that a pass
+   covers, so the push gate needs a new pass too.
+3. **Groceries, Honeydo, Pantry Dates, PodHaven, and Screenr:** each has a page that gives an
+   `xcodebuild` command with `-only-testing`: `docs/ios-app.md` in the first three,
+   `docs/swift-validation.md`, `docs/carplay-validation.md`, and `README.md` in PodHaven, and
+   `ios/README.md` in Screenr. For tests on a Simulator, give `bin/test-ios` instead.
+
+PodHaven's own timing and database suites keep running as they do now, until
+[jubishop/podhaven#1402](https://github.com/jubishop/podhaven/issues/1402) moves them into plans.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3, Git 2.98.0, and Xcode
+  27.3. No bundle's Swift package changed, so their Swift tests didn't run. `bin/check-linux`
+  passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **Against the old code:** the tests that a failure in a second plan fails the check, here and in
+  a lane, failed on 4.60.0's code, whose check passed without running that plan.
+- **Focused runs on the second Mac:** in a disposable clone of Health, `bin/test-ios` passed there
+  for a commit and for uncommitted changes with a new test file, an app change, a `TEST_RUNNER_`
+  variable, and repeated tests, and left the checkout and its index as they were. Stopped partway
+  through its tests, it left no process or Simulator there and freed its lane.
+- **A focused run on the primary Mac:** a new test failed, as it should, on a revision of Health from
+  before this release, whose checkout and Simulator were gone afterward.
+- **A check with two plans on the second Mac:** Health's check passed in a lane with a second plan,
+  marked `alone`. The evidence of both came back, and `--verify` took the pass here.
+- **Timing on both Macs:** PodHaven's OPML and Siri suites stayed within half of each budget on
+  both. The longest that the main thread stayed busy, whose budget is 250 ms, was 123 ms on the
+  primary Mac and 116 ms on the second, where they also ran beside a check in the other lane.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced
+  to this code with the setting recorded, the tests that cover their use of the changed files
+  passed.
+
 ## 4.61.0 — 2026-12-29
 
 ### Synced
