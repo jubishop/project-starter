@@ -612,6 +612,8 @@ def xcodebuild(label, log_path, arguments, secrets, env=None):
                 with stops.released():
                     for line in process.stdout:
                         stream.write(without_secrets(line))
+                    # Not left to the end of its with block, where stops wait for as long as xcodebuild runs on.
+                    process.wait()
             except BaseException:
                 # Interrupted rather than killed, xcodebuild first stops the compilers that write its derived data.
                 process.send_signal(signal.SIGINT)

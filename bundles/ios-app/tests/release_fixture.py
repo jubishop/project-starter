@@ -109,6 +109,10 @@ if tool == "xcodebuild" and "archive" in args:
         signal.signal(signal.SIGINT, signal.default_int_handler)
         Path(setting("ARCHIVE_HANGS")).touch()
         try:
+            if setting("ARCHIVE_CLOSES_OUTPUT"):
+                sys.stdout.flush()
+                os.close(1)
+                os.close(2)
             time.sleep(HANG_GUARD)
         except KeyboardInterrupt:
             # Its compilers can still write derived data until it exits.

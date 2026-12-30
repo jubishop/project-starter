@@ -506,6 +506,14 @@ class Release(Fixture):
                 self.assertEqual([path.name for path in folder.iterdir()], ["archive.log"])
                 self.assertEqual(self.filed(), [])
 
+    def test_a_stop_ends_an_xcodebuild_that_runs_on_once_its_output_has_closed(self):
+        folder = self.use_build_secrets("APP_KEY=server-key\n")
+        self.run_command("bin/testflight", code=130, env={
+            "FAKE_ARCHIVE_HANGS": str(self.base / "started"), "FAKE_ARCHIVE_CLOSES_OUTPUT": "1",
+            **stop_once(self.base, "xcodebuild", "wait")})
+        self.assertTrue(self.archives()[-1]["interrupted"])
+        self.assertEqual([path.name for path in folder.iterdir()], ["archive.log"])
+
     def test_a_stop_just_after_the_archive_removes_the_build_secrets(self):
         folder = self.use_build_secrets("APP_KEY=server-key\n")
         self.run_command("bin/testflight", code=130, env=stop_once(self.base, "xcodebuild", "archive_and_upload"))
