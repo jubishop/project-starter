@@ -847,11 +847,11 @@ and its review's, and the user wants a pass on a rerun met with suspicion.
   reports its wait in the check's output, and the check fails when the wrapper
   gives up. `bin/_ios_build_slot.py` hands the slot over. On a Mac without
   such wrappers, the check takes none.
-  - **Why the whole check holds it:** Screenr's own check does, and Groceries'
-    `bin/check-application` instead pauses a step's limit while the wrapper
-    says it waits. Pausing would let the check wait again before each step,
-    such as with its Simulator cloned or the My Mac test lock held, and depends
-    on the wrapper's wording
+  - **Why the whole check holds it:** Screenr's own check does. Until 4.67.0's
+    `bin/check-server`, Groceries' `bin/check-application` instead paused a
+    step's limit while the wrapper said it waited. Pausing would let the check
+    wait again before each step, such as with its Simulator cloned or the My Mac
+    test lock held, and depends on the wrapper's wording
     ([issue #158](https://github.com/jubishop/project-starter/issues/158)).
 - **My Mac test lock:** one My Mac test run at a time on each Mac, the second
   one too, with `caffeinate` keeping the display awake, since UIKit on the
