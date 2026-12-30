@@ -3,6 +3,64 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.67.0 — 2026-12-30
+
+### Synced
+
+The `app-sync` bundle gains **`bin/check-server`, which checks an app's server on a Mac**
+([issue #344](https://github.com/jubishop/project-starter/issues/344)). It builds the server
+natively and runs `bin/smoke-server` on it, so a server that the smoke test rejects fails before
+a push rather than in CI. It came from Groceries' `bin/check-application`.
+
+- **It skips both steps when they passed** in the last seven days for the files they read, such as
+  after a change only to the app, and names the pass it reuses.
+- **It needs the `ios-app` bundle,** and names it where it is missing. It builds where
+  `bin/check-ios` tests the server's package, so neither repeats the other's work.
+- **It becomes the command it is given,** such as `bin/check-ios --landing --reuse`, so a stop of
+  the check reaches whichever is running. The adopter page
+  [shows how to run it](bundles/app-sync/files/docs/app-sync/README.md#checking-the-server-on-a-mac).
+
+In the `ios-app` bundle, **`bin/pre-push-ios` accepts a landing check's pass for a push that names
+a URL** ([issue #343](https://github.com/jubishop/project-starter/issues/343)). It judges such a
+push as one to the configured remote with that push URL, where it used to refuse it and advise a
+landing check that couldn't help. When no remote has the URL, it now says to push by a remote's
+name. For a push to a remote other than `origin`, it advises a full `bin/check-ios`, since a
+landing check chooses its UI tests by `origin`'s default branch.
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the two that enable `app-sync`; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync adds a
+[checked file](docs/releases.md#checked-files-in-bundles), `bin/check-server`, so run
+`bin/check --full` on the commit below before pushing it. That commit changes only the
+application check, its tests, and text:
+
+- **Honeydo:** on a Mac, have `bin/check-application` end with
+  `exec bin/check-server bin/check-ios --landing --reuse`. In `docs/development-workflow.md`, say so
+  under Checks, and replace the two commands that smoke test the server on a Mac by hand.
+- **Groceries:** on a Mac, have `bin/check-application` become the same command after its script
+  tests. Delete its `smoke_server()`, `server_packages()`, and what only they use: their
+  constants and time limits, and `run()`'s handling of build slots, which its steps on Linux never
+  wait for. Drop the tests of those, and keep those of stops and time limits on a step that stays.
+  Update Checks in `docs/development-workflow.md`.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **On real servers,** with Xcode 27.3 on macOS 27.0.1: in disposable clones of Groceries and
+  Honeydo, `bin/check-server` built each app's server and its smoke test passed. After a change
+  only in `ios/` it built nothing and named that pass, and after one to the server it ran both
+  steps again.
+- **Against the old code:** the new tests of pushes by URL failed on 4.66.1's `bin/pre-push-ios`.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. No adopter's whole check
+  has run with it.
+
 ## 4.66.1 — 2026-12-30
 
 ### Synced
