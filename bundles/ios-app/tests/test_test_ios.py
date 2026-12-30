@@ -360,11 +360,12 @@ class RevisionTests(TestIOS):
         process.wait(timeout=HANG_GUARD)
         self.wait_for(f"{shutdown}.started", "its cleanup")
         self.assert_ended(f"{release}.started")
-        after, waiting = self.start_focused("--here", ONLY)
+        after, waiting = self.start_focused("--here", "--at", self.old, ONLY)
         self.wait_for_text(waiting, "Waiting for the other run in this checkout to finish", after)
         self.assertTrue((self.repo / ".build/xcode/revision/bin/test-ios").is_file())
         shutdown.touch()
         self.assertEqual(after.wait(timeout=HANG_GUARD), 0, waiting.read_text())
+        self.assertFalse((self.repo / ".build/xcode/revision").exists())
         self.assertTrue(json.loads((self.evidence()[0] / "run.json").read_text())["stopped"])
         self.assertEqual(self.left(), [])
 

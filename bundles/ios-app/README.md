@@ -427,7 +427,8 @@ one in a lane ([issue #336](https://github.com/jubishop/project-starter/issues/3
   a full copy for each such run could fill the disk. In a lane, which has a
   checkout already, it builds on the lane's. Another copy of the command runs
   there, which stops once a pipe from the first one closes, so a SIGKILL, which the
-  first can't handle, leaves nothing running with this Mac's slots either.
+  first can't handle, leaves nothing running with this Mac's slots either. It does
+  leave the checkout, which the next such run deletes.
 - **It takes only `xcodebuild`'s options that choose or repeat tests.** Another
   destination, worker count, or build folder would break the lane's limits.
 - **It runs only on a Simulator.** Tried on My Mac on 2026-12-29, a run held its lane

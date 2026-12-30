@@ -412,7 +412,7 @@ class AppStore(Fixture):
             deadline = time.monotonic() + HANG_GUARD
             while not started.exists() and release.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.05)
-            release.send_signal(signal.SIGINT)
+            release.send_signal(signal.SIGTERM)
             output, errors = release.communicate(timeout=HANG_GUARD)
         self.assertEqual(release.returncode, 1, (output, errors))
         self.assertIn("Couldn't file a GitHub issue about this failure: stopped", output)

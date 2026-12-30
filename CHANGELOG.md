@@ -64,17 +64,23 @@ PodHaven's own timing and database suites keep running as they do now, until
 - **Focused runs on the second Mac:** in a disposable clone of Health, `bin/test-ios` passed there
   for a commit and for uncommitted changes with a new test file, an app change, a `TEST_RUNNER_`
   variable, and repeated tests, and left the checkout and its index as they were. Stopped partway
-  through its tests, it left no process or Simulator there and freed its lane.
-- **A focused run on the primary Mac:** a new test failed, as it should, on a revision of Health from
-  before this release, whose checkout and Simulator were gone afterward.
+  through its tests, and killed there in another run, it left no process or Simulator there and
+  freed its lane.
+- **Focused runs on the primary Mac:** the tests of a revision of Health passed. A new test failed, as
+  it should, on one from before this release, whose checkout and Simulator were gone afterward.
+  Killed amid its tests, a run left no process or Simulator and gave its build slot back.
+- **Checks without the setting:** Health's check passed on the primary Mac, and `--verify` and
+  `--reuse` took its pass. A landing check passed in a lane. After a focused run passed on a changed
+  test file, `--verify` and `bin/pre-push-ios` still refused that commit.
 - **A check with two plans on the second Mac:** Health's check passed in a lane with a second plan,
   marked `alone`. The evidence of both came back, and `--verify` took the pass here.
+- **Plans that test nothing:** given a misspelled plan, an empty one, and one that skips every test,
+  `bin/test-ios`, which judges a plan by the check's code, failed each on the second Mac.
 - **Timing on both Macs:** PodHaven's OPML and Siri suites stayed within half of each budget on
   both. The longest that the main thread stayed busy, whose budget is 250 ms, was 123 ms on the
   primary Mac and 116 ms on the second, where they also ran beside a check in the other lane.
 - **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced
-  to this code with the setting recorded, the tests that cover their use of the changed files
-  passed.
+  to this code without the setting, the tests that cover their use of the changed files passed.
 
 ## 4.61.0 — 2026-12-29
 
