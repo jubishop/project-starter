@@ -3,7 +3,7 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
-## 4.63.0 — 2026-12-29
+## 4.61.0 — 2026-12-29
 
 ### Synced
 
@@ -14,7 +14,8 @@ failure, whichever command filed it
 command and the kind of release, and the version is the one being released, even while the checkout
 still sets the older one. `bin/appstore` files nothing for what only the person releasing can
 settle, such as app changes that testers lack, or a build that Apple rejected, and nothing for
-`--status`. See
+`--status`. Its issue asks for the fix without another App Store release, which stays that
+person's to start. See
 [a failed TestFlight release](bundles/ios-app/files/docs/ios-app/README.md#a-failed-testflight-release),
 which describes both commands. What `bin/testflight` files is unchanged but for its wording. An
 adopter that doesn't enable the bundle receives only the new version.
