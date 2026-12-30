@@ -48,8 +48,8 @@ Neither app's tables or code need a change.
   `bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. In
   the `swift:latest` container, the shared and server packages' tests passed, and both sample
   apps' static servers passed `bin/smoke-server`.
-- **What must not happen:** with each of seventeen rules broken on purpose, such as a phone that
-  takes silence for success, or that drops a photo before the server answers, the new tests failed.
+- **What must not happen:** with rules broken on purpose one at a time, such as a phone that takes
+  silence for success, or that drops a photo before the server answers, the new tests failed.
 - **An older server:** 4.59.0's read past a push's erasure, kept the record, and answered as it
   does any push, which the phone takes for an erasure still to send.
 - **Groceries and Honeydo:** in disposable clones synced to this release's code, each app's
