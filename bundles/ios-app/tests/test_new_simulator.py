@@ -1,7 +1,11 @@
 """Exercise bin/new-simulator, which makes a muted Simulator for work outside bin/check-ios."""
 
+from datetime import datetime, timedelta, timezone
 import fcntl
+import os
+import plistlib
 import signal
+import time
 import unittest
 
 from ios_fixture import HANG_GUARD, TEMPLATE, TOOLS_NAMED
@@ -47,6 +51,41 @@ class NewSimulatorTests(NewSimulators):
         self.assertEqual([command[:3] for command in self.simctl()], [["clone", TEMPLATE["udid"], "app-dev"]])
         self.assertEqual(self.left(), ["app-dev"])
         self.assertEqual(self.device(udid)["name"], "app-dev")
+
+    def record(self, udid):
+        """Return the file that holds when each background task of this Simulator last ran."""
+        return self.base / "devices" / udid / "data/Library/Preferences/com.apple.xpc.activity2.plist"
+
+    def test_a_clone_of_an_older_template_has_no_more_background_tasks_due_than_one_of_a_new_template(self):
+        now, age = datetime.now(timezone.utc).replace(tzinfo=None), timedelta(days=40)
+        # As a template made 40 days ago keeps them: a task's last run then, and one that it had put off for 30 days.
+        ran = {"daily": now - age, "monthly": now - age + timedelta(days=30)}
+        record = self.record(TEMPLATE["udid"])
+        record.parent.mkdir(parents=True)
+        record.write_bytes(plistlib.dumps({"ProductBuildVersion": "26A434", "ActivityBaseDates": ran}))
+        made = time.time() - age.total_seconds()
+        os.utime(record, (made, made))
+        before = record.read_bytes()
+        result = self.new("app-dev")
+        stored = plistlib.loads(self.record(result.stdout.strip()).read_bytes())
+        self.assertEqual((stored["ProductBuildVersion"], list(stored["ActivityBaseDates"])),
+                         ("26A434", ["daily", "monthly"]))
+        for task, due in (("daily", now), ("monthly", now + timedelta(days=30))):
+            self.assertLess(abs(stored["ActivityBaseDates"][task] - due), timedelta(seconds=HANG_GUARD), task)
+        self.assertNotIn("background tasks", result.stderr)
+        # The template's own stays, since its time says how old the next clone's is.
+        self.assertEqual((record.read_bytes(), record.stat().st_mtime), (before, made))
+
+    def test_makes_a_simulator_whose_background_tasks_it_cannot_read_and_says_so(self):
+        record = self.record(TEMPLATE["udid"])
+        record.parent.mkdir(parents=True)
+        for text in (b"not a property list", plistlib.dumps({}), plistlib.dumps({"ActivityBaseDates": ["daily"]}),
+                     plistlib.dumps({"ActivityBaseDates": {"daily": "yesterday"}})):
+            with self.subTest(text):
+                record.write_bytes(text)
+                result = self.new("app-dev")
+                self.assertIn("may take longer to set itself up", result.stderr)
+                self.assertEqual(self.record(result.stdout.strip()).read_bytes(), text)
 
     def test_makes_a_simulator_of_the_device_type_it_is_given(self):
         for name in ("iPhone 11", "iphone-11"):

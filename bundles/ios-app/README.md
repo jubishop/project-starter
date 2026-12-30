@@ -284,7 +284,8 @@ check:
   and Xcodes and of older versions, but keeps newer versions', so checkouts
   on either side of a new version don't take turns making theirs
   ([Screenr #891](https://github.com/jubishop/screenr/issues/891)). Raise
-  `TEMPLATE_VERSION` when a template is made differently.
+  `TEMPLATE_VERSION` when a template is made differently. No check makes one
+  again [for its age](#a-templates-age).
 - **Checks at once:** `simulator-template.lock`, beside the
   [slots](#slots-and-locks) in `~/.cache/ios-app/`, is exclusive to make or
   delete a template and shared to clone one. A template has another name until
@@ -307,6 +308,43 @@ that also built on earlier output. Making the template took two minutes and
 
 A Simulator kept booted between checks would cost less still, but would carry
 one check's apps, Keychain, and permissions into the next.
+
+#### A template's age
+
+Clones of a template over a day old take somewhat longer to set themselves up
+([issue #296](https://github.com/jubishop/project-starter/issues/296)). A
+Simulator records when each background task last ran, in
+`data/Library/Preferences/com.apple.xpc.activity2.plist`, and a clone keeps the
+template's dates. By the intervals that iOS 27.3 declares, about 35 of its
+repeating tasks are due after 16 hours and 96 after 24, since 64 are daily. So
+`renew_tasks()` moves the dates in each new clone forward by the template's age.
+
+On 2026-12-30, 18 pairs of clones booted side by side on the M5 Pro, at peak load
+averages of 180 to 551. In each pair, one clone's dates were over a day old:
+
+| What else differed in the pair | Pairs | Old dates later in | Median seconds from boot to VoiceOver's first move | Median gap |
+| --- | --- | --- | --- | --- |
+| Nothing: clones of one template, one with its dates moved | 13 | 10 | 117, not 100 | 20 |
+| The template: a day old, beside one made that night | 5 | 5 | 167, not 114 | 53 |
+
+- **The Mac's load matters far more.** Those times ran from 27 to 653 seconds. Pairs
+  of one kind, booted at different times, differed up to sixfold, enough to reverse
+  the order, so only clones booted side by side can be compared.
+- **How sure this is:** over the 13 pairs, chance alone gives such a difference in
+  about 1 of 200 tries, counted from the boot. Counted from when VoiceOver was
+  turned on, the old dates were later in 11, by a median of 24 seconds, but one pair
+  whose app launched late hides that in the average. The first count was chosen after
+  three pairs, and pairs were added as the results came in, so chance is somewhat
+  likelier than that.
+- **Double taps** don't tell them apart. In the 18 pairs, clones with old dates lost 72
+  of 720 and the others 64, nearly all of them in four clones.
+- **Why not make the template again each day:** that takes a build slot, two minutes,
+  and 430 to 510 core-seconds for each Mac and device type, where moving the dates
+  needs no boot. The new template did gain more, but it was one template beside one
+  other, so the rest may be their own difference.
+- **The M2 Pro decides nothing here.** The comparison there stopped after one pair, since
+  Simulators that shut down held up that Mac's own services for about a second, which
+  [jubishop/home-infra#362](https://github.com/jubishop/home-infra/issues/362) tracks.
 
 ### Simulators that have just booted
 
@@ -352,12 +390,12 @@ Those are clones on the M2 Pro, booted in pairs. The first three seemed to help,
 each template had been made or booted that day, and the one in use the evening before.
 A new one that settled for 90 seconds, as checks make them, did as well as one settled
 until its daemons finished: VoiceOver first moved after a median of 6 and 7 seconds on
-their clones, and 37 on those of the one in use. So a template's age may be what
-matters, which [issue #296](https://github.com/jubishop/project-starter/issues/296) is
-to find out. Settling until the daemons finish also took 16 minutes on the busy M5 Pro,
-where VoiceOver still took about 4 to 5 minutes to answer on three of four clones of
-that template. The last remedy helps little, since `dasd` itself puts the thread that
-waits in the background band.
+their clones, and 37 on those of the one in use. That one was about 15 hours old, too
+young for [its age](#a-templates-age) to explain much of this, so the cause isn't known.
+Settling until the daemons finish also took 16 minutes on the busy M5 Pro, where
+VoiceOver still took about 4 to 5 minutes to answer on three of four clones of that
+template. The last remedy helps little, since `dasd` itself puts the thread that waits
+in the background band.
 
 Waiting for each clone to settle before its tests was rejected: it costs every check
 that time, and can't reach `xcodebuild`'s clones, which it boots itself.

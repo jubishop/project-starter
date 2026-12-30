@@ -40,8 +40,8 @@ class CheckIOSTests(Fixture):
         steps = self.steps()
         self.assertEqual(steps[:7], CHECK_STEPS)
         self.assertEqual([step for step in steps if step.startswith(("simctl", "xcodebuild test"))],
-                         ["simctl list", "simctl list", "simctl list", "simctl list", "simctl clone", "xcodebuild test",
-                          "simctl list", "simctl shutdown", "simctl delete"])
+                         ["simctl list", "simctl list", "simctl list", "simctl list", "simctl clone", "simctl list",
+                          "xcodebuild test", "simctl list", "simctl shutdown", "simctl delete"])
         (run,) = self.runs()
         lint = self.events("xcrun")[0]
         self.assertEqual(lint[1:7], ["swift-format", "lint", "--strict", "--parallel", "--configuration",
