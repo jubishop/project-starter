@@ -3,6 +3,59 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.60.0 — 2026-12-29
+
+### Synced
+
+In the `clip-art` bundle, **the `universal` set has its first 45 drawings, and `household` gains
+23 jobs around the home**
+([issue #327](https://github.com/jubishop/project-starter/issues/327)):
+
+- **`universal`:** travel, such as a suitcase, a tent, and a car; places, such as a house and a
+  school; activities, such as a dumbbell and a book; everyday things, such as a calendar, a gift,
+  and a paw print; and the weather. Its fallback is the checklist, so an app that takes it before
+  `groceries`, or without it, no longer has to name its own.
+- **`household`:** a new category, Home and garden, with a hot tub, a vacuum, a lawn mower, a
+  toolbox, and the like.
+- **The catalog's `revision` is 2,** so an app that keeps it with each pick knows to pick again.
+
+Every earlier drawing and item stays as it was. An adopter that doesn't enable the bundle
+receives only the new version.
+
+### Manual follow-up
+
+Only for Groceries, Pantry Dates, and Routines; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles) in each of the three, so it takes
+the app's path for production code, with `bin/check --full`. No app's code has to change.
+
+- **Groceries and Pantry Dates** gain only the 23 household jobs, about 0.7 MB in the app.
+  Groceries picks drawings again for the items whose drawing nobody chose. Pantry Dates offers
+  only what expires, which none of the new drawings do, and looks for each food's drawing once
+  more.
+- **Routines** gains all 68. Bring the clip art section of its `docs/architecture.md` up to date:
+  `universal` has its drawings, and names the checklist as the fallback.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3, Git 2.98.0, and Xcode
+  27.3, and ClipArt's Swift tests in the iOS Simulator. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **The drawings:** each was looked at large and at list-row size, on light and dark, and then
+  beside the older household ones. Xcode's `actool` compiled them all without a warning.
+- **The three apps:** in disposable clones synced to this release with their sets recorded, every
+  earlier drawing and item stayed the same. Groceries and Pantry Dates gained the 23 household
+  jobs and kept the grocery bag as the fallback, and Routines got the checklist.
+- **Names of routines:** with `universal` and `household` and the on-device model of macOS 27.0.1,
+  102 of 111 made-up names got a fitting drawing, such as the suitcase for packing for a trip,
+  the hot tub for cleaning one, the car for washing it, and the snowflake for winterizing the
+  yard. The synonyms were chosen with those names in view. Of 68 names written before any result,
+  60 did.
+- **Shopping items:** of 102 made-up ones, matched as Groceries does, 92 got the same drawing as
+  with 4.59.0, and 8 a better or equal one, such as the broom for a broom. A grill brush lost its
+  scrub brush, and bath salts got the bathtub.
+
 ## 4.59.0 — 2026-12-29
 
 ### Synced
