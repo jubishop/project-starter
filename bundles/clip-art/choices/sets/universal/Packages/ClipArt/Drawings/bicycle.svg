@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="metalRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#E6EAEE"/>
+      <stop offset="1" stop-color="#95A1AC"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(6.7 1.5) scale(0.951)">
+    <g transform="translate(0 6)">
+      <circle cx="68" cy="156" r="44" fill="none" stroke="#56626E" stroke-width="17.9"/>
+      <circle cx="188" cy="156" r="44" fill="none" stroke="#56626E" stroke-width="17.9"/>
+      <circle cx="68" cy="156" r="44" fill="none" stroke="#A3AEB9" stroke-width="8.4"/>
+      <circle cx="188" cy="156" r="44" fill="none" stroke="#A3AEB9" stroke-width="8.4"/>
+      <path d="M68 112 L 68 200 M24 156 L 112 156 M37 125 L 99 187 M99 125 L 37 187 M188 112 L 188 200 M144 156 L 232 156 M157 125 L 219 187 M219 125 L 157 187" fill="none" stroke="#67727D" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+      <path d="M68 156 L 122 156 L 164 90 L 94 90 Z" fill="none" stroke="#9E2420" stroke-width="15.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M68 156 L 122 156 L 164 90 L 94 90 Z" fill="none" stroke="#E4564B" stroke-width="6.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M122 156 L 88 68" fill="none" stroke="#9E2420" stroke-width="15.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M122 156 L 88 68" fill="none" stroke="#E4564B" stroke-width="6.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M188 156 L 158 58" fill="none" stroke="#9E2420" stroke-width="15.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M188 156 L 158 58" fill="none" stroke="#E4564B" stroke-width="6.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M64 62 C 72 54 100 54 112 62 C 108 72 74 74 64 62 Z" fill="#717D89" stroke="#333D47" stroke-width="5.3" stroke-linejoin="round"/>
+      <path d="M136 56 L 162 54 C 178 52 184 62 176 72" fill="none" stroke="#333D47" stroke-width="14.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M136 56 L 162 54 C 178 52 184 62 176 72" fill="none" stroke="#798591" stroke-width="5.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="122" cy="156" r="14" fill="url(#metalRound)" stroke="#67727D" stroke-width="5.3" stroke-linejoin="round"/>
+      <path d="M122 156 L 138 178" fill="none" stroke="#333D47" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M128 182 L 148 176" fill="none" stroke="#333D47" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="68" cy="156" r="8" fill="#E6EAEE" stroke="#67727D" stroke-width="4.2" stroke-linejoin="round"/>
+      <circle cx="188" cy="156" r="8" fill="#E6EAEE" stroke="#67727D" stroke-width="4.2" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

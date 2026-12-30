@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="orange" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFAE45"/>
+      <stop offset="1" stop-color="#E5700F"/>
+    </linearGradient>
+    <linearGradient id="wheat" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FCE3A6"/>
+      <stop offset="1" stop-color="#EDBE62"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(7.8 7.3) scale(0.943)">
+    <path d="M96 52 L 164 40 L 236 194 L 182 218 Z" fill="url(#orange)" stroke="#A84F08" stroke-width="5.3" stroke-linejoin="round"/>
+    <path d="M130 58 L 206 206 L 232 194 L 164 44 Z" fill="#A84F08" opacity="0.25"/>
+    <path d="M96 52 L 182 218 L 20 218 Z" fill="url(#orange)" stroke="#A84F08" stroke-width="5.3" stroke-linejoin="round"/>
+    <path d="M97 98 L 138 218 L 56 218 Z" fill="#56626E" stroke="#333D47" stroke-width="5.3" stroke-linejoin="round"/>
+    <path d="M97 98 C 98 150 82 196 42 218 L 58 218 Z" fill="url(#wheat)" stroke="#B07F30" stroke-width="5.3" stroke-linejoin="round"/>
+    <path d="M97 98 C 100 146 116 194 158 218 L 136 218 Z" fill="url(#wheat)" stroke="#B07F30" stroke-width="5.3" stroke-linejoin="round"/>
+    <path d="M96 52 L 90 40 M96 52 L 104 38" fill="none" stroke="#7A4520" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M82 92 L 54 154" fill="none" stroke="#FFFFFF" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/>
+    <path d="M18 218 L 238 218" fill="none" stroke="#3B7A2A" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M32 218 L 26 204 M38 218 L 42 206 M210 218 L 206 206 M216 218 L 222 204" fill="none" stroke="#3B7A2A" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

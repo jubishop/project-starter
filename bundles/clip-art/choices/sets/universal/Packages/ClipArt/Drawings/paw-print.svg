@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="woodRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#E7AE6C"/>
+      <stop offset="1" stop-color="#B56E32"/>
+    </radialGradient>
+  </defs>
+  <path d="M128 122 C 160 122 170 148 192 166 C 216 186 208 226 172 226 C 154 226 146 216 128 216 C 110 216 102 226 84 226 C 48 226 40 186 64 166 C 86 148 96 122 128 122 Z" fill="url(#woodRound)" stroke="#7A4520" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="46" cy="124" rx="24" ry="32" transform="rotate(-24 46 124)" fill="url(#woodRound)" stroke="#7A4520" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="96" cy="66" rx="26" ry="37" transform="rotate(-8 96 66)" fill="url(#woodRound)" stroke="#7A4520" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="160" cy="66" rx="26" ry="37" transform="rotate(8 160 66)" fill="url(#woodRound)" stroke="#7A4520" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="210" cy="124" rx="24" ry="32" transform="rotate(24 210 124)" fill="url(#woodRound)" stroke="#7A4520" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M72 184 C 78 172 90 164 100 152" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/>
+  <path d="M82 60 C 82 50 86 44 92 40 M146 60 C 146 50 150 44 156 40" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/>
+</svg>

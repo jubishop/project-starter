@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9AD3F7"/>
+      <stop offset="1" stop-color="#3D9BE9"/>
+    </linearGradient>
+    <linearGradient id="yellow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </linearGradient>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5B86C4"/>
+      <stop offset="1" stop-color="#2A4F8F"/>
+    </linearGradient>
+    <radialGradient id="yellowRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(8.9 7) scale(0.934)">
+    <path d="M78 220 L 178 220 M64 236 L 192 236" fill="none" stroke="#B56E32" stroke-width="9.6" stroke-linecap="round"/>
+    <path d="M90 204 L 56 240 M166 204 L 200 240" fill="none" stroke="#95A1AC" stroke-width="9.6" stroke-linecap="round"/>
+    <path d="M58 74 C 58 32 88 18 128 18 C 168 18 198 32 198 74 L 198 170 C 198 194 184 208 164 208 L 92 208 C 72 208 58 194 58 170 Z" fill="url(#blue)" stroke="#185A9A" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M190 60 C 194 66 196 70 196 78 L 196 170 C 196 192 182 206 164 206 L 116 206 C 172 196 192 150 190 60 Z" fill="#185A9A" opacity="0.25"/>
+    <rect x="104" y="32" width="48" height="16" rx="8" fill="url(#yellow)" stroke="#B9820F" stroke-width="4.3" stroke-linejoin="round"/>
+    <path d="M76 78 Q 76 62 92 62 L 164 62 Q 180 62 180 78 L 180 116 Q 180 126 170 126 L 86 126 Q 76 126 76 116 Z" fill="url(#navy)" stroke="#17315F" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M128 62 L 128 126" fill="none" stroke="#17315F" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
+    <path d="M90 108 L 114 76" fill="none" stroke="#FFFFFF" stroke-width="8.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.6"/>
+    <path d="M60 146 L 196 146" stroke="#FFFFFF" stroke-width="8.6" opacity="0.9"/>
+    <circle cx="88" cy="174" r="13" fill="url(#yellowRound)" stroke="#B9820F" stroke-width="4.3" stroke-linejoin="round"/>
+    <circle cx="168" cy="174" r="13" fill="url(#yellowRound)" stroke="#B9820F" stroke-width="4.3" stroke-linejoin="round"/>
+    <path d="M116 180 L 140 180" fill="none" stroke="#185A9A" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M70 92 C 70 64 74 50 88 40" fill="none" stroke="#FFFFFF" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/>
+  </g>
+</svg>

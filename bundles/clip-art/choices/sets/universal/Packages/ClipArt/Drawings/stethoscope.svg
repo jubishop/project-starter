@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E6EAEE"/>
+      <stop offset="1" stop-color="#95A1AC"/>
+    </linearGradient>
+    <radialGradient id="metalRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#E6EAEE"/>
+      <stop offset="1" stop-color="#95A1AC"/>
+    </radialGradient>
+    <radialGradient id="whiteRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D6DCE2"/>
+    </radialGradient>
+  </defs>
+  <path d="M58 34 C 34 34 34 66 40 96 C 46 128 66 142 88 142 C 110 142 130 128 136 96 C 142 66 142 34 118 34" fill="none" stroke="#17315F" stroke-width="19" stroke-linecap="round"/>
+  <path d="M88 142 L 88 176 C 88 218 120 230 146 230 C 178 230 196 208 196 178 L 196 146" fill="none" stroke="#17315F" stroke-width="19" stroke-linecap="round"/>
+  <path d="M58 34 C 34 34 34 66 40 96 C 46 128 66 142 88 142 C 110 142 130 128 136 96 C 142 66 142 34 118 34" fill="none" stroke="#5AAEF0" stroke-width="9" stroke-linecap="round"/>
+  <path d="M88 142 L 88 176 C 88 218 120 230 146 230 C 178 230 196 208 196 178 L 196 146" fill="none" stroke="#5AAEF0" stroke-width="9" stroke-linecap="round"/>
+  <rect x="56" y="22" width="24" height="24" rx="8" fill="url(#metal)" stroke="#67727D" stroke-width="5" stroke-linejoin="round"/>
+  <rect x="96" y="22" width="24" height="24" rx="8" fill="url(#metal)" stroke="#67727D" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="196" cy="118" r="36" fill="url(#metalRound)" stroke="#67727D" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="196" cy="118" r="20" fill="url(#whiteRound)" stroke="#8E9AA6" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M172 108 C 176 98 184 92 192 90" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+</svg>

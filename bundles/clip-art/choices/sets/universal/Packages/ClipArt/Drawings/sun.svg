@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="yellowRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(10.9 10.9) scale(0.918)">
+    <g fill="#F28F2A" stroke="#A84F08" stroke-width="5.4" stroke-linejoin="round">
+      <path d="M128 14 L 144 50 L 112 50 Z"/>
+      <path d="M128 14 L 144 50 L 112 50 Z" transform="rotate(45 128 128)"/>
+      <path d="M128 14 L 144 50 L 112 50 Z" transform="rotate(90 128 128)"/>
+      <path d="M128 14 L 144 50 L 112 50 Z" transform="rotate(135 128 128)"/>
+      <path d="M128 14 L 144 50 L 112 50 Z" transform="rotate(180 128 128)"/>
+      <path d="M128 14 L 144 50 L 112 50 Z" transform="rotate(225 128 128)"/>
+      <path d="M128 14 L 144 50 L 112 50 Z" transform="rotate(270 128 128)"/>
+      <path d="M128 14 L 144 50 L 112 50 Z" transform="rotate(315 128 128)"/>
+    </g>
+    <circle cx="128" cy="128" r="67" fill="url(#yellowRound)" stroke="#B9820F" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M190 112 C 198 160 164 194 116 192 C 156 180 182 154 190 112 Z" fill="#B9820F" opacity="0.25"/>
+    <path d="M78 118 C 82 98 94 84 112 78" fill="none" stroke="#FFFFFF" stroke-width="9.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+  </g>
+</svg>

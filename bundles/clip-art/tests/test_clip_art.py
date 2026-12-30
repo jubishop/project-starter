@@ -334,7 +334,9 @@ class SyncTests(ClipArtFixture):
             return {entry["key"] for name in names for entry in sets[name][field]}
 
         self.sync("--init", "--bundle", "clip-art")
-        for chosen in (["household"], ["groceries", "household"], ["groceries"], ["household", "groceries"]):
+        for chosen, fallback in ((["household"], None), (["groceries", "household"], "grocery-bag"),
+                                 (["groceries"], "grocery-bag"), (["household", "groceries"], "grocery-bag"),
+                                 (["universal", "household"], "checklist")):
             with self.subTest(chosen=chosen):
                 catalog = self.choose(chosen)
                 drawings = {path.stem for path in (self.repo / "Packages/ClipArt/Drawings").iterdir()}
@@ -343,7 +345,7 @@ class SyncTests(ClipArtFixture):
                 self.assertEqual({entry["key"] for entry in catalog["categories"]}, keys(*chosen, field="categories"))
                 self.assertEqual(set(self.manifest()["production"]), self.built(catalog))
                 self.assertEqual("shopping" in catalog, "groceries" in chosen)
-                self.assertEqual(catalog.get("fallback"), "grocery-bag" if "groceries" in chosen else None)
+                self.assertEqual(catalog.get("fallback"), fallback)
         self.assertIsInstance(catalog["revision"], int)
 
     def test_groceries_and_pantry_dates_keep_every_drawing_and_the_order_of_their_categories(self):
@@ -351,7 +353,8 @@ class SyncTests(ClipArtFixture):
         catalog = self.choose(["groceries", "household"])
         self.assertEqual([entry["key"] for entry in catalog["categories"]], [
             "produce", "dairy-and-eggs", "bakery", "meat-and-seafood", "pantry", "condiments-and-spices",
-            "snacks-and-sweets", "frozen", "drinks", "household", "personal-care", "baby", "pets", "other"])
+            "snacks-and-sweets", "frozen", "drinks", "household", "home-and-garden", "personal-care", "baby", "pets",
+            "other"])
         self.assertGreaterEqual({entry["key"] for entry in catalog["items"]},
                                 {"apples", "paper-towels", "vitamins", "diapers", "cat-food", "flowers", "grocery-bag"})
 

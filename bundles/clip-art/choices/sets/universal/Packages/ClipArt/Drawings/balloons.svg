@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9AD3F7"/>
+      <stop offset="1" stop-color="#3D9BE9"/>
+    </linearGradient>
+    <linearGradient id="yellow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </linearGradient>
+    <radialGradient id="blueRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#9AD3F7"/>
+      <stop offset="1" stop-color="#3D9BE9"/>
+    </radialGradient>
+    <radialGradient id="yellowRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </radialGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F26B5B"/>
+      <stop offset="1" stop-color="#C9302C"/>
+    </linearGradient>
+    <radialGradient id="redRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#F26B5B"/>
+      <stop offset="1" stop-color="#C9302C"/>
+    </radialGradient>
+  </defs>
+  <path d="M70 128 C 72 170 112 184 124 236 M186 124 C 184 170 138 180 128 236 M128 152 C 134 180 122 200 126 236" fill="none" stroke="#95A1AC" stroke-width="5" stroke-linecap="round"/>
+  <path d="M62 140 L 70 126 L 82 138 Z" fill="url(#blue)" stroke="#185A9A" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M176 136 L 186 122 L 196 134 Z" fill="url(#yellow)" stroke="#B9820F" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="66" cy="82" rx="44" ry="52" transform="rotate(-10 66 82)" fill="url(#blueRound)" stroke="#185A9A" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="190" cy="78" rx="44" ry="52" transform="rotate(10 190 78)" fill="url(#yellowRound)" stroke="#B9820F" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M118 172 L 128 156 L 140 172 Z" fill="url(#red)" stroke="#9E2420" stroke-width="5" stroke-linejoin="round"/>
+  <ellipse cx="128" cy="102" rx="49" ry="59" fill="url(#redRound)" stroke="#9E2420" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M40 74 C 40 58 48 48 58 44 M98 92 C 98 74 106 62 118 58 M166 62 C 170 50 176 44 184 42" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.6"/>
+</svg>

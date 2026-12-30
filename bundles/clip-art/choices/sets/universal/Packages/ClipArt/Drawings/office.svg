@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5B86C4"/>
+      <stop offset="1" stop-color="#2A4F8F"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9AD3F7"/>
+      <stop offset="1" stop-color="#3D9BE9"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C2F1F8"/>
+      <stop offset="1" stop-color="#5EC7DE"/>
+    </linearGradient>
+    <linearGradient id="white" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D6DCE2"/>
+    </linearGradient>
+  </defs>
+  <path d="M158 92 L 214 92 Q 222 92 222 100 L 222 228 L 158 228 Z" fill="url(#navy)" stroke="#17315F" stroke-width="5" stroke-linejoin="round"/>
+  <g fill="#FFE27A">
+    <rect x="178" y="112" width="14" height="16" rx="2"/>
+    <rect x="200" y="112" width="12" height="16" rx="2"/>
+    <rect x="178" y="142" width="14" height="16" rx="2"/>
+    <rect x="200" y="142" width="12" height="16" rx="2"/>
+    <rect x="178" y="172" width="14" height="16" rx="2"/>
+    <rect x="200" y="172" width="12" height="16" rx="2"/>
+  </g>
+  <path d="M50 28 Q 50 20 58 20 L 156 20 Q 164 20 164 28 L 164 228 L 50 228 Z" fill="url(#blue)" stroke="#185A9A" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M162 40 L 162 226 L 90 226 C 134 200 154 130 162 40 Z" fill="#185A9A" opacity="0.25"/>
+  <g fill="#FFFFFF" stroke="#185A9A" stroke-width="4">
+    <rect x="68" y="42" width="20" height="22" rx="3"/>
+    <rect x="97" y="42" width="20" height="22" rx="3"/>
+    <rect x="126" y="42" width="20" height="22" rx="3" fill="#FFE27A"/>
+    <rect x="68" y="80" width="20" height="22" rx="3" fill="#FFE27A"/>
+    <rect x="97" y="80" width="20" height="22" rx="3"/>
+    <rect x="126" y="80" width="20" height="22" rx="3"/>
+    <rect x="68" y="118" width="20" height="22" rx="3"/>
+    <rect x="97" y="118" width="20" height="22" rx="3" fill="#FFE27A"/>
+    <rect x="126" y="118" width="20" height="22" rx="3"/>
+  </g>
+  <path d="M82 228 L 82 172 L 132 172 L 132 228 Z" fill="url(#water)" stroke="#2E7F99" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M107 172 L 107 228" stroke="#2E7F99" stroke-width="4"/>
+  <rect x="72" y="156" width="70" height="16" rx="5" fill="url(#white)" stroke="#8E9AA6" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M30 230 L 234 230" fill="none" stroke="#95A1AC" stroke-width="9" stroke-linecap="round"/>
+</svg>

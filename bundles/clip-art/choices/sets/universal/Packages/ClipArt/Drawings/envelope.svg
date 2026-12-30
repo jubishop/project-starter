@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="wheat" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FCE3A6"/>
+      <stop offset="1" stop-color="#EDBE62"/>
+    </linearGradient>
+    <radialGradient id="redRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#F26B5B"/>
+      <stop offset="1" stop-color="#C9302C"/>
+    </radialGradient>
+  </defs>
+  <rect x="20" y="54" width="216" height="150" rx="12" fill="url(#wheat)" stroke="#B07F30" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M26 198 L 104 128 M230 198 L 152 128" fill="none" stroke="#B07F30" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
+  <path d="M24 58 Q 28 54 34 54 L 222 54 Q 228 54 232 58 L 140 144 Q 128 154 116 144 Z" fill="url(#wheat)" stroke="#B07F30" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="128" cy="140" r="25" fill="url(#redRound)" stroke="#9E2420" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M128 153 C 114 144 112 134 119 130 C 124 128 128 132 128 135 C 128 132 132 128 137 130 C 144 134 142 144 128 153 Z" fill="#FFFFFF" opacity="0.9"/>
+  <path d="M34 88 L 34 140" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.6"/>
+</svg>

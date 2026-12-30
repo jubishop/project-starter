@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E6EAEE"/>
+      <stop offset="1" stop-color="#95A1AC"/>
+    </linearGradient>
+    <linearGradient id="yellow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </linearGradient>
+    <radialGradient id="yellowRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(5.5 15)">
+    <g transform="rotate(24 108 78)">
+      <path d="M98 96 L 120 96 L 120 214 L 109 226 L 98 214 L 98 202 L 82 202 L 82 184 L 98 184 L 98 172 L 88 172 L 88 154 L 98 154 Z" fill="url(#metal)" stroke="#67727D" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="109" cy="70" r="38" fill="url(#metal)" stroke="#67727D" stroke-width="5" stroke-linejoin="round"/>
+    </g>
+    <g transform="rotate(-26 128 70)">
+      <path d="M124 100 L 150 100 L 150 216 L 137 230 L 124 216 Z" fill="url(#yellow)" stroke="#B9820F" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M148 126 L 166 126 L 166 144 L 158 150 L 166 158 L 166 176 L 148 176 Z" fill="url(#yellow)" stroke="#B9820F" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M124 100 L 148 100 L 148 178 L 124 178 Z" fill="url(#yellow)"/>
+      <path d="M124 96 L 124 178 M137 118 L 137 208" fill="none" stroke="#B9820F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/>
+      <circle cx="137" cy="66" r="42" fill="url(#yellowRound)" stroke="#B9820F" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="137" cy="66" r="24" fill="#F2B825" stroke="#B9820F" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M106 62 C 108 48 116 40 126 36" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+    </g>
+    <circle cx="116" cy="44" r="27" fill="none" stroke="#67727D" stroke-width="13"/>
+    <circle cx="116" cy="44" r="27" fill="none" stroke="#D3DAE0" stroke-width="4"/>
+  </g>
+</svg>

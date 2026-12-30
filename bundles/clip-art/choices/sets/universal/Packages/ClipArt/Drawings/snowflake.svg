@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9AD3F7"/>
+      <stop offset="1" stop-color="#3D9BE9"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="#185A9A" stroke-width="19" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(60 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(120 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(180 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(240 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(300 128 128)"/>
+  </g>
+  <g fill="none" stroke="#8FCDF5" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(60 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(120 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(180 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(240 128 128)"/>
+    <path d="M128 128 L 128 26 M128 56 L 104 36 M128 56 L 152 36 M128 88 L 102 68 M128 88 L 154 68" transform="rotate(300 128 128)"/>
+  </g>
+  <path d="M128 104 L 149 116 L 149 140 L 128 152 L 107 140 L 107 116 Z" fill="url(#blue)" stroke="#185A9A" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M118 122 L 128 116" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+  <path d="M126 32 L 126 48" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+</svg>

@@ -33,6 +33,7 @@ struct ClipArtCatalogTests {
   // An app can name its own fallback, and must when none of its sets does.
   @Test func theFallbackIsTheAppsOrElseItsSets() throws {
     #expect(try clipArt(["household", "groceries"]).fallback.key == "grocery-bag")
+    #expect(try clipArt(["universal", "household"]).fallback.key == "checklist")
     let catalog = try clipArt(fallback: "flowers")
     #expect(catalog.fallback.key == "flowers")
     #expect(catalog.expiring.fallback.key == "flowers")

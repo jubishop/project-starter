@@ -1,6 +1,7 @@
 {
   "categories": [
     {"key": "household", "name": "Household"},
+    {"key": "home-and-garden", "name": "Home and garden"},
     {"key": "personal-care", "name": "Personal care"},
     {"key": "baby", "name": "Baby"},
     {"key": "pets", "name": "Pets"},
@@ -216,6 +217,167 @@
       "category": "household",
       "expires": false,
       "synonyms": ["sandwich bags", "freezer bags", "storage bags", "resealable bags"]
+    },
+    {
+      "key": "bathtub",
+      "name": "Bathtub",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["bath tub", "bath time", "take a bath", "take a shower", "clean the bathroom", "scrub the tub"]
+    },
+    {
+      "key": "broom",
+      "name": "Broom",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["dustpan", "broom and dustpan", "sweep", "sweeping", "sweep the floor"]
+    },
+    {
+      "key": "clothes-iron",
+      "name": "Clothes iron",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["steam iron", "ironing", "ironing board", "iron the clothes", "iron shirts"]
+    },
+    {
+      "key": "cooking-pot",
+      "name": "Cooking pot",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["saucepan", "stockpot", "cookware", "pots and pans", "cook dinner", "meal prep"]
+    },
+    {
+      "key": "dishwasher",
+      "name": "Dishwasher",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["load the dishwasher", "unload the dishwasher", "do the dishes", "dirty dishes"]
+    },
+    {
+      "key": "garden-hose",
+      "name": "Garden hose",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["water hose", "sprinkler", "watering", "water the garden", "water the lawn"]
+    },
+    {
+      "key": "grill",
+      "name": "Grill",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["barbecue grill", "bbq grill", "barbecuing", "cookout"]
+    },
+    {
+      "key": "hot-tub",
+      "name": "Hot tub",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["jacuzzi", "spa", "whirlpool"]
+    },
+    {
+      "key": "ladder",
+      "name": "Ladder",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["step ladder", "stepladder", "clean the gutters"]
+    },
+    {
+      "key": "lawn-mower",
+      "name": "Lawn mower",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["lawnmower", "mower", "lawn care", "mow", "mowing", "mow the lawn", "cut the grass"]
+    },
+    {
+      "key": "mop",
+      "name": "Mop",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["mop bucket", "mopping", "mop the floors", "wash the floors"]
+    },
+    {
+      "key": "oven",
+      "name": "Oven",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["stove", "stovetop", "kitchen range", "clean the oven"]
+    },
+    {
+      "key": "paint-roller",
+      "name": "Paint roller",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["wall paint", "house paint", "paint the walls", "paint a room", "redecorate"]
+    },
+    {
+      "key": "potted-plant",
+      "name": "Potted plant",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["house plant", "houseplant", "indoor plant", "water the plants", "repot"]
+    },
+    {
+      "key": "rake",
+      "name": "Rake",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["leaf rake", "raking", "rake leaves", "fallen leaves"]
+    },
+    {
+      "key": "refrigerator",
+      "name": "Refrigerator",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["fridge", "freezer", "mini fridge", "clean the fridge"]
+    },
+    {
+      "key": "sink",
+      "name": "Sink",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["kitchen sink", "bathroom sink", "faucet", "leaky faucet", "plumbing"]
+    },
+    {
+      "key": "snow-shovel",
+      "name": "Snow shovel",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["shovel", "shoveling", "shovel snow", "shovel the driveway"]
+    },
+    {
+      "key": "toilet",
+      "name": "Toilet",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["toilet bowl", "toilet seat", "scrub the toilet", "unclog the toilet"]
+    },
+    {
+      "key": "toolbox",
+      "name": "Toolbox",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["tool box", "tools", "repair kit", "home repair", "fix things", "handyman", "maintenance", "home improvement"]
+    },
+    {
+      "key": "trash-can",
+      "name": "Trash can",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["garbage can", "trash bin", "recycling bin", "take out the trash", "garbage day"]
+    },
+    {
+      "key": "vacuum",
+      "name": "Vacuum",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["vacuum cleaner", "vacuuming", "hoover", "vacuum the carpet"]
+    },
+    {
+      "key": "washing-machine",
+      "name": "Washing machine",
+      "category": "home-and-garden",
+      "expires": false,
+      "synonyms": ["washer", "laundry", "do the laundry", "wash clothes", "fold clothes", "fold the laundry", "laundry day"]
     },
     {
       "key": "allergy-medicine",

@@ -1,9 +1,10 @@
 # clip-art bundle
 
-Clip art that apps share, in [sets](#sets) each app chooses from: about 430
-drawings of grocery and household items, and the Swift package that searches them
-and matches names to them. An app enables it with `bin/sync --bundle clip-art`,
-as [bundles](../../docs/releases.md#bundles) describe, and follows the synced
+Clip art that apps share, in [sets](#sets) each app chooses from: about 500
+drawings of groceries, household items and jobs, and things any app might
+picture, and the Swift package that searches them and matches names to them. An
+app enables it with `bin/sync --bundle clip-art`, as
+[bundles](../../docs/releases.md#bundles) describe, and follows the synced
 [adopter page](files/docs/clip-art/README.md), which also says how an app uses
 its sets and how matching works. This page is for whoever changes the sets: their
 decisions, catalogs, and the style guide that every drawing follows so later
@@ -80,13 +81,30 @@ in every app that takes its set. The agent decided the rest that day, in
   that put the thing cleaned before the tool it is cleaned with was no better
   over all, but got the hot tub for cleaning one rather than a sponge.
 
+Later that day, the agent drew `universal` and `household`'s jobs around the home
+in [issue #327](https://github.com/jubishop/project-starter/issues/327), and
+decided:
+
+- **The checklist is `universal`'s fallback,** since it suits any routine or list.
+- **A job is pictured by its tool or place,** such as a rake or a hot tub, which
+  reads at list-row size and also suits a shopping list.
+- **`household`'s synonyms stay narrow,** as [the catalog](#catalog) describes,
+  since Groceries matches food against them too. Of 102 made-up shopping items,
+  most of them chosen to collide, 10 got another drawing than before: 8 a better
+  or equal one, while a grill brush lost its scrub brush and bath salts got the
+  bathtub.
+- **The model's wording stays.** With the real drawings, 102 of the 111 names of
+  routines tried on the stand-in, which got 88, got a fitting one. The synonyms
+  were chosen with those names in view. Of 68 names written before any result,
+  60 did.
+
 ## Sets
 
 | Set | Holds | Fallback |
 | --- | --- | --- |
 | `groceries` | Food and drink. | `grocery-bag` |
 | `household` | Supplies, such as cleaning, personal care, baby, and pet items, and jobs around the home, such as mowing the lawn. | None |
-| `universal` | Things any app might picture, such as travel, places, and a calendar. It is empty until [issue #327](https://github.com/jubishop/project-starter/issues/327) draws them. | None |
+| `universal` | Things any app might picture, such as travel, places, and a calendar. | `checklist` |
 
 To choose a set for a new drawing, ask which apps would want it. What people eat
 or drink goes in `groceries`. What they use up or do to look after a home, its
@@ -158,7 +176,9 @@ teaches it what a drawing shows.
 item's first and last words, so a synonym such as `soup` covers every kind of
 soup. Give a food whose last word means something else its whole name as a
 synonym, such as `peanut butter cups`, which aren't cups, or `lemon juice`, since
-`juice` alone is orange juice.
+`juice` alone is orange juice. For the same reason, leave out a lone word that
+also names something else an app holds: with `iron` as a synonym of the clothes
+iron, iron supplements got that instead of vitamins.
 
 ## In an app
 
@@ -166,7 +186,7 @@ iOS draws SVGs only from an asset catalog, so `bundle-clip-art` compiles the
 drawings into `ClipArt.bundle` in the app, beside `catalog.json`. Adding a
 drawing needs no change to an app's project. The bundle holds each drawing's
 vectors, which draw at any size, and copies already drawn at 64 points, a
-little over a list row's, which keep it near 12 MB; copies at the canvas's own
+little over a list row's, which keep it near 13 MB; copies at the canvas's own
 256 points would take about 80 MB.
 
 ## Style guide
@@ -270,7 +290,7 @@ units off the canvas's center, and exits 1 if any does.
 
 ## Size
 
-With `groceries` and `household`, an app gets 436 files that hold 1.0 MB. On
+With `groceries` and `household`, an app gets 459 files that hold 1.0 MB. On
 2026-12-22, when that was 406, enabling the bundle in disposable clones of the
 two apps on an M-series Mac changed no time an adopter would notice, so the
 drawings stay in a bundle:

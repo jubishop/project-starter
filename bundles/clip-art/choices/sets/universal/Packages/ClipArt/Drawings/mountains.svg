@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="yellowRound" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#F2B825"/>
+    </radialGradient>
+    <linearGradient id="purple" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#D2B4F5"/>
+      <stop offset="1" stop-color="#8C5CD6"/>
+    </linearGradient>
+    <linearGradient id="white" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D6DCE2"/>
+    </linearGradient>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5B86C4"/>
+      <stop offset="1" stop-color="#2A4F8F"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FD16A"/>
+      <stop offset="1" stop-color="#4E9F38"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8.9 4.6) scale(0.934)">
+    <circle cx="194" cy="66" r="25" fill="url(#yellowRound)" stroke="#B9820F" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M116 206 L 178 96 Q 184 86 190 96 L 230 184 L 226 212 Z" fill="url(#purple)" stroke="#5B3496" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M178 96 Q 184 86 190 96 L 206 126 L 192 136 L 182 124 L 170 136 L 160 128 Z" fill="url(#white)" stroke="#8E9AA6" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M18 212 L 100 48 Q 108 36 116 48 L 200 212 Z" fill="url(#navy)" stroke="#17315F" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M108 42 Q 113 42 116 48 L 198 210 L 134 210 C 146 160 128 100 108 42 Z" fill="#17315F" opacity="0.35"/>
+    <path d="M100 48 Q 108 36 116 48 L 142 100 L 126 116 L 110 98 L 94 118 L 74 100 Z" fill="url(#white)" stroke="#8E9AA6" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M16 206 C 50 180 84 192 116 200 C 152 184 206 176 240 204 L 240 212 Q 240 224 228 224 L 28 224 Q 16 224 16 212 Z" fill="url(#leaf)" stroke="#3B7A2A" stroke-width="5.4" stroke-linejoin="round"/>
+    <path d="M98 66 L 90 82" fill="none" stroke="#FFFFFF" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>
+    <path d="M34 206 C 50 198 62 197 78 200" fill="none" stroke="#FFFFFF" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/>
+  </g>
+</svg>
