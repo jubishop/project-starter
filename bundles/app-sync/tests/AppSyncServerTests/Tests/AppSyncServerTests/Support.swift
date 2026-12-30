@@ -119,6 +119,28 @@ struct Phone: Sendable {
     try await send(.post, SyncAPI.Path.records, json: PushRequest(cursor: cursor, records: records))
   }
 
+  // Pushes records, and then what the phone erased, by its units.
+  func push(
+    _ records: [SyncRecord] = [],
+    erasing units: [[RecordKey]],
+    cursor: String? = nil
+  ) async throws -> TestResponse {
+    try await push(
+      wire: records.map(WireRecord.init),
+      erasing: units.map { WireErasure(records: $0.map(WireKey.init)) },
+      cursor: cursor
+    )
+  }
+
+  func push(
+    wire records: [WireRecord] = [],
+    erasing units: [WireErasure],
+    cursor: String? = nil
+  ) async throws -> TestResponse {
+    let push = PushRequest(cursor: cursor, records: records, erasures: units)
+    return try await send(.post, SyncAPI.Path.records, json: push)
+  }
+
   func pull(
     after cursor: String? = nil,
     ifNoneMatch: String? = nil,

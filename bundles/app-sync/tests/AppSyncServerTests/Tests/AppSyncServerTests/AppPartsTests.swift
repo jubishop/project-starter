@@ -60,6 +60,32 @@ struct AppPartsTests {
     }
   }
 
+  // The app hears of an erasure once everything that goes with it is gone, and can still stop it.
+  @Test(arguments: ["Sweep", "Keep me"])
+  func theErasureHookEndsATransactionOrRollsItBack(title: String) async throws {
+    try await withChores { phone, server in
+      _ = try await phone.push([
+        Self.task(phone.clock(1), "Rake"), Self.task(phone.clock(1), title, UUID()),
+      ])
+      let before = try await phone.pull()
+      let answer = try await phone.send(.delete, "/v1/tasks")
+      let rows = try await server.query("SELECT * FROM erasures ORDER BY title")
+      let after = try await phone.pull()
+      if title == "Keep me" {
+        #expect(answer.status == .internalServerError)
+        #expect(rows.isEmpty)
+        #expect(after.body == before.body)
+        #expect(try await server.query("SELECT * FROM records").count == 2)
+      } else {
+        #expect(answer.status == .noContent)
+        #expect(rows.map { $0.column("title")?.string } == ["Rake", "Sweep"])
+        #expect(rows.map { $0.column("tasks")?.integer } == [0, 0])
+        #expect(rows.allSatisfy { $0.column("client")?.isNull == true })
+        #expect(try after.decode(PullResponse.self).removed.count == 2)
+      }
+    }
+  }
+
   @Test func recordsKeptApartGoToTheAppAndNoPhone() async throws {
     let server = try TestServer()
     try await server.run { client in

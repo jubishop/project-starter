@@ -7,17 +7,54 @@ import GRDB
 import SQLiteNIO
 import SampleApps
 import SamplePhones
+import Synchronization
 import Testing
 
-// Either app's server, which notes when its feeds rotated.
+// Either app's server, which notes when its feeds rotated and what was erased.
 struct SampleServer: ServerApp {
   let definition: SyncDefinition
+  // Whether it erases every deleted task as it starts and then daily.
+  var erasesDaily = false
   let migrations: [Migration] = [
     .syncTables, Migration("CREATE TABLE rotations (at INTEGER NOT NULL)"),
+    Migration("CREATE TABLE erased (id TEXT NOT NULL, title TEXT NOT NULL, member TEXT)"),
   ]
 
   func feedsRotated(at time: Int, in transaction: Transaction) async throws {
     try await transaction.execute("INSERT INTO rotations (at) VALUES (?)", [.integer(time)])
+  }
+
+  // A unit goes only while its first task is deleted, and then without the others that aren't.
+  func recordsToErase(
+    _ request: ErasureRequest,
+    in transaction: Transaction
+  ) async throws -> [SyncRecord] {
+    guard let first = request.records.first, first.key == request.asked.first, first.deleted else {
+      return []
+    }
+    return request.records.filter(\.deleted)
+  }
+
+  func recordErased(_ erasure: RecordErasure, in transaction: Transaction) async throws {
+    try await transaction.execute(
+      "INSERT INTO erased (id, title, member) VALUES (?, ?, ?)",
+      [
+        .text(erasure.record.id.uuidString), .text(erasure.record.string(.title)),
+        erasure.arrival.map { .text($0.member.uuidString) } ?? .null,
+      ]
+    )
+  }
+
+  func services(on server: Server) -> [ServerService] {
+    guard erasesDaily else { return [] }
+    return [
+      .daily("erasing", on: server) {
+        try await server.write { transaction in
+          let deleted = try await transaction.records(.task).filter(\.deleted)
+          try await transaction.erase(deleted.map(\.key))
+        }
+      }
+    ]
   }
 }
 
@@ -46,6 +83,30 @@ extension HarnessServer {
     try await query("SELECT id FROM records ORDER BY id").compactMap { $0.column("id")?.string }
   }
 
+  // What the app heard was erased, by title, each with the member who asked, or nil for the server.
+  func erased() async throws -> [String: UUID?] {
+    let rows = try await query("SELECT title, member FROM erased")
+    let erased = rows.map { row in
+      (
+        row.column("title")?.string ?? "",
+        row.column("member")?.string.flatMap { UUID(uuidString: $0) }
+      )
+    }
+    // Hearing of one twice is a mistake.
+    try #require(Set(erased.map(\.0)).count == erased.count)
+    return Dictionary(uniqueKeysWithValues: erased)
+  }
+
+  // The file that the server keeps a photo in.
+  func file(of photo: Data) -> URL {
+    let address = PhotoAddress.of(photo)
+    return directory.appending(path: "photos/\(address.prefix(2))/\(address).jpg")
+  }
+
+  func has(_ photo: Data) -> Bool {
+    FileManager.default.fileExists(atPath: file(of: photo).path(percentEncoded: false))
+  }
+
   // Runs statements on the server's database, from a connection of its own, and returns the last
   // one's rows.
   @discardableResult
@@ -65,11 +126,33 @@ extension HarnessServer {
   }
 }
 
+// A link to a server from before phones could erase, which reads past what they erased and says
+// nothing of it, until the server is updated.
+final class OlderServerLink: HTTPTransport {
+  private let link: ServerLink
+  private let isOlder = Mutex(false)
+
+  init(_ link: ServerLink) { self.link = link }
+
+  func use(olderServer: Bool) { isOlder.withLock { $0 = olderServer } }
+
+  func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    var request = request
+    if isOlder.withLock({ $0 }), request.httpMethod == "POST", let body = request.httpBody {
+      var push = try JSONDecoder().decode(PushRequest.self, from: body)
+      push.erasures = nil
+      request.httpBody = try JSONEncoder().encode(push)
+    }
+    return try await link.send(request)
+  }
+}
+
 // One person's phone, with a database and a time of its own.
 struct TestPhone: HarnessPhone {
   let store: PhoneStore
   let engine: SyncEngine
   let link = ServerLink()
+  let olderLink: OlderServerLink
   let client: ClientHeader
   let time = PhoneTime()
   let reporter = RecordingReporter()
@@ -89,10 +172,11 @@ struct TestPhone: HarnessPhone {
     store = phone.store
     if let member { try store.choose(member) }
     client = try #require(ClientHeader(version: "1.0", build: 7))
+    olderLink = OlderServerLink(link)
     engine = SyncEngine(
       store: store,
       server: .harness(definition, client: client),
-      transport: link,
+      transport: olderLink,
       reporter: reporter,
       now: now
     )
@@ -113,10 +197,11 @@ struct TestPhone: HarnessPhone {
 // Runs `body` with Ann's and Ben's phones and the app's server, none of which has anything yet.
 func withPhones<Result>(
   _ definition: SyncDefinition,
+  erasesDaily: Bool = false,
   clock: SharedClock? = nil,
   _ body: (HarnessServer<SampleServer>, TestPhone, TestPhone) async throws -> Result
 ) async throws -> Result {
-  let server = HarnessServer(SampleServer(definition: definition))
+  let server = HarnessServer(SampleServer(definition: definition, erasesDaily: erasesDaily))
   defer { server.remove() }
   let now: @Sendable () -> ContinuousClock.Instant = { clock?.instant ?? ContinuousClock.now }
   let ann = try TestPhone(definition, of: Person.ann, now: now)

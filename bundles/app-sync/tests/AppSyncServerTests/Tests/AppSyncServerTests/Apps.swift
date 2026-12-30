@@ -54,6 +54,8 @@ struct ChoresServer: ServerApp {
   var laterMigrations: [Migration] = []
   // How long its reminder waits for a commit.
   var reminderWait: Duration?
+  // What it lets go of a unit that a phone erased, or nil to leave that to what every app does.
+  var letsGo: (@Sendable (ErasureRequest) -> [SyncRecord])?
 
   var migrations: [Migration] {
     [
@@ -62,7 +64,8 @@ struct ChoresServer: ServerApp {
         "CREATE TABLE changes (task TEXT, before TEXT, after TEXT, pushed INTEGER, client TEXT)",
         "CREATE TABLE rotations (at INTEGER NOT NULL)",
         "CREATE TABLE devices (id TEXT PRIMARY KEY NOT NULL, token TEXT NOT NULL, member TEXT)",
-        "CREATE TABLE reminders (tasks INTEGER NOT NULL)"
+        "CREATE TABLE reminders (tasks INTEGER NOT NULL)",
+        "CREATE TABLE erasures (title TEXT NOT NULL, client TEXT, tasks INTEGER NOT NULL)"
       ),
     ] + laterMigrations
   }
@@ -82,12 +85,39 @@ struct ChoresServer: ServerApp {
     )
   }
 
+  func recordsToErase(
+    _ request: ErasureRequest,
+    in transaction: Transaction
+  ) async throws -> [SyncRecord] {
+    letsGo?(request) ?? []
+  }
+
+  // It notes how many tasks are left, too.
+  func recordErased(_ erasure: RecordErasure, in transaction: Transaction) async throws {
+    guard erasure.record.string(.title) != "Keep me" else { throw Refused() }
+    try await transaction.execute(
+      "INSERT INTO erasures (title, client, tasks) VALUES (?, ?, ?)",
+      [
+        .text(erasure.record.string(.title)),
+        erasure.arrival.map { .text($0.client.description) } ?? .null,
+        .integer(try await transaction.records(.task).count),
+      ]
+    )
+  }
+
   func feedsRotated(at time: Int, in transaction: Transaction) async throws {
     try await transaction.execute("INSERT INTO rotations (at) VALUES (?)", [.integer(time)])
   }
 
   func routes(on server: Server) -> [ServerRoute] {
     [
+      // Erases every task, as the server's own code may.
+      ServerRoute(.delete, "/v1/tasks") { _ in
+        try await server.write { transaction in
+          try await transaction.erase(try await transaction.records(.task).map(\.key))
+        }
+        return .noContent
+      },
       ServerRoute(.put, "/v1/devices/:id", needsMember: false) { request in
         guard let id = request.parameter("id"), id != "none" else {
           throw APIError.badRequest("The device has no ID.")

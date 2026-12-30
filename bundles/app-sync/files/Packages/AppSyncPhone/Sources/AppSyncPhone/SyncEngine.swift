@@ -6,7 +6,8 @@ import os
 // What a sync cycle came to.
 public enum SyncOutcome: Equatable, Sendable {
   // Every edit queued as the cycle began reached the server, but those that wait for a photo to
-  // upload, and the phone holds the server's changes.
+  // upload and any erasure that the server is too old to take, and the phone holds the server's
+  // changes.
   case synced
   // Nobody has chosen who uses this phone, so it has no member to sync.
   case noMember
@@ -128,6 +129,10 @@ public actor SyncEngine {
   private var unavailablePhotos: [String: Int] = [:]
   // Photos the server refused, which wait for the next launch.
   private var refusedPhotos: Set<String> = []
+  // Photos of the records that the server kept when the phone erased them, which left with those. The
+  // phone fetches them again even for a deleted record, whose photo it otherwise leaves until the
+  // record is no longer deleted, as it does for these from the next launch on.
+  private var keptPhotos: Set<String> = []
   // How many times this launch has tried each photo. The least tried goes first, so one that can't
   // get through holds up no other going the same way.
   private var photoTries: [String: Int] = [:]
@@ -277,51 +282,93 @@ public actor SyncEngine {
   // same feed, who sends what still waits.
   private func pushOutbox(_ member: UUID) async throws {
     var newest = try await store.writer.read(Outbox.newest)
+    // The erasures sent, which each cycle sends once, since the server may not take them. Those that
+    // it is to get again after a write come back in new rows.
+    var sent: Set<Int64> = []
     while true {
-      let next = try await store.writer.read { [store, newest] db in
+      let next = try await store.writer.read { [store, newest, sent] db in
         try Self.checkPerson(member, still: store, in: db)
         return try Outbox.nextBatch(
           db,
           in: store.definition,
           through: newest,
+          passing: sent,
           cursor: try SyncProgress.fetch(db)?.cursor
         )
       }
       guard let next else { return }
-      if let retry = try await push(next.push, rows: next.rows, member: member) { newest = retry }
+      sent.formUnion(next.erasures)
+      let retry = try await push(
+        next.push,
+        rows: next.rows,
+        erasures: next.erasures,
+        member: member
+      )
+      if let retry { newest = retry }
       let at = store.time.milliseconds
       if observer != nil { traffic.edits += next.edits.map { .init(record: $0, at: at) } }
     }
   }
 
-  // Pushes a batch, then in one transaction removes `rows`, the outbox rows it carried, and settles
-  // the records the server rejected. Returns the newest outbox row when it holds any to retry.
+  // Pushes a batch, then in one transaction removes `rows`, the outbox rows of the writes it carried,
+  // and settles `erasures`, those of the units it erased, and the records the server rejected.
+  // Returns the newest outbox row when it holds any to retry.
   //
   // Without a cursor, the phone can't tell which feed took the batch. Were the server restored
   // before a pull gives it one, nothing would show that the batch was lost, so until then the phone
   // is reconciling.
   @discardableResult
-  private func push(_ batch: PushBatch, rows: [Int64], member: UUID) async throws -> Int64? {
+  private func push(
+    _ batch: PushBatch,
+    rows: [Int64],
+    erasures: [Int64] = [],
+    member: UUID
+  ) async throws -> Int64? {
     let body = try SyncJSON.encode(batch.request)
     let (data, _) = try await send(
       server.request("POST", SyncAPI.Path.records, member: member, body: body)
     )
-    let rejections = try decode(PushResponse.self, data, path: SyncAPI.Path.records).rejections
+    let answer = try decode(PushResponse.self, data, path: SyncAPI.Path.records)
     traffic.pushed += batch.count
-    let (lost, retry) = try await store.writer.write { [store] db in
+    let (kept, lost, retry) = try await store.writer.write { [store] db in
       try Self.check(member, still: store, in: db)
       try Outbox.remove(rows, in: db)
       if batch.cursor == nil, var progress = try SyncProgress.fetch(db) {
         progress.reconciling = true
         try progress.save(db)
       }
-      let (lost, retried) = try Self.settle(rejections, of: batch, db, in: store.definition)
-      return (lost, retried ? try Outbox.newest(db) : nil)
+      let kept = try Self.settle(answer.erasures ?? [], of: erasures, db, in: store.definition)
+      let (lost, retried) = try Self.settle(
+        answer.rejections,
+        of: batch,
+        db,
+        in: store.definition
+      )
+      return (kept, lost, retried ? try Outbox.newest(db) : nil)
     }
+    keptPhotos.formUnion(kept.flatMap(\.photos))
     for rejection in lost {
       report(.rejected(type: rejection.type, reason: rejection.reason.rawValue))
     }
     return retry
+  }
+
+  // Forgets each unit that the server took up, by the unit's row, and takes back and returns what it
+  // kept. One without an answer, as from a server that knows nothing of erasures, goes on waiting.
+  private static func settle(
+    _ answers: [ErasureAnswer?],
+    of rows: [Int64],
+    _ db: Database,
+    in definition: SyncDefinition
+  ) throws -> [SyncRecord] {
+    var kept: [SyncRecord] = []
+    for (row, answer) in zip(rows, answers) {
+      guard let answer else { continue }
+      try Outbox.remove([row], in: db)
+      kept += try answer.kept.compactMap { try SyncRecord(pulled: $0, in: definition) }
+    }
+    if !kept.isEmpty { try PhoneStore.receive(kept, in: db, of: definition) }
+    return kept
   }
 
   // Settles rejected records, and returns the rejections that cost an edit, to report, and whether
@@ -331,6 +378,10 @@ public actor SyncEngine {
   // One outside the limits that adds items to a field, as when two phones together add too many,
   // loses those items, and the rest is retried the same way. For any other rejection, the server's
   // copy replaces the phone's, or removes it when the server has none.
+  //
+  // A record that the phone has erased since doesn't come back, and costs nothing to report. What is
+  // left of its write still goes, and goes first, since what the server lets the phone erase can hang
+  // on it.
   private static func settle(
     _ rejections: [Rejection],
     of batch: PushBatch,
@@ -339,30 +390,34 @@ public actor SyncEngine {
   ) throws -> (lost: [Rejection], retried: Bool) {
     guard !rejections.isEmpty else { return ([], false) }
     var state = try SyncState.fetch(db)
+    let erased = try Outbox.erased(db, in: definition)
     var retried: [SyncRecord] = []
     var lost: [Rejection] = []
+    var refused: Set<RecordKey> = []
     for rejection in rejections {
-      guard let type = definition.type(rejection.type), let id = UUID(uuidString: rejection.id)
-      else { continue }
-      let key = RecordKey(type: type, id: id)
+      guard let key = RecordKey(type: rejection.type, id: rejection.id, in: definition) else {
+        continue
+      }
+      let isErased = erased.contains(key)
+      refused.insert(key)
       if rejection.reason == .photoMissing {
         guard var record = batch.record(key) else { continue }
         var isLost = false
-        for field in type.photoFields {
+        for field in key.type.photoFields {
           guard case .string(let address)? = record.fields[field]?.value,
-            try !HeldPhotos.uploadAgain(address, in: db)
+            try isErased || !HeldPhotos.uploadAgain(address, in: db)
           else { continue }
           record.fields[field] = Outbox.placeholder(for: field, in: record, definition)
           isLost = true
         }
-        if isLost { lost.append(rejection) }
+        if isLost, !isErased { lost.append(rejection) }
         // Pushed ahead of the retry, a later write could share the record while the server still
         // holds the photo it had while it was hidden.
         record.merge(try Outbox.takeReady(for: key, db, in: definition).fields)
         if !record.fields.isEmpty { retried.append(record) }
         continue
       }
-      lost.append(rejection)
+      if !isErased { lost.append(rejection) }
       let current = try rejection.current.flatMap { try SyncRecord(pulled: $0, in: definition) }
       if let current { state?.latest.observe(current) }
       if rejection.reason == .outsideLimits, var write = batch.record(key),
@@ -373,16 +428,20 @@ public actor SyncEngine {
         write.merge(try Outbox.takeReady(for: key, db, in: definition).fields)
         let rest = write.withoutItems(addedTo: current)
         if !rest.fields.isEmpty { retried.append(rest) }
-        try RecordColumns.replaceItems(of: key, with: current, and: rest, in: db)
+        if !isErased {
+          try RecordColumns.replaceItems(of: key, with: current, and: rest, in: db)
+        }
         continue
       }
       try RecordColumns.delete(key, in: db)
       try Outbox.removePhotos(of: key, in: db)
-      if let current { try RecordColumns.save(current, in: db) }
+      if let current, !isErased { try RecordColumns.save(current, in: db) }
     }
     try state?.save(db)
     try Outbox.append(retried, in: db, of: definition)
-    return (lost, !retried.isEmpty)
+    refused.formIntersection(erased)
+    try Outbox.moveErasures(of: refused, in: db, of: definition)
+    return (lost, !retried.isEmpty || !refused.isEmpty)
   }
 
   // Throws unless `member` still uses the phone.
@@ -478,17 +537,14 @@ public actor SyncEngine {
         report(.unreadable(path: SyncAPI.Path.changes))
         throw Interruption.failed("unreadable")
       }
-      let removed = page.removed.compactMap { wire -> RecordKey? in
-        guard let type = store.definition.type(wire.type), let id = UUID(uuidString: wire.id) else {
-          return nil
-        }
-        return RecordKey(type: type, id: id)
+      let removed = page.removed.compactMap {
+        RecordKey(type: $0.type, id: $0.id, in: store.definition)
       }
       let next = page.cursor
       let (news, phone) = try await store.writer.write { [store, records] db in
         try Self.check(member, still: store, in: db)
         guard var progress = try SyncProgress.fetch(db) else { throw Interruption.personChanged }
-        let news = try PhoneStore.receive(records, in: db)
+        let news = try PhoneStore.receive(records, in: db, of: store.definition)
         for key in removed { try Self.remove(key, db, in: store.definition) }
         progress.cursor = next
         progress.reconciling = false
@@ -568,7 +624,7 @@ public actor SyncEngine {
   }
 
   // Moves one photo, whatever cycle is running: uploads the first one waiting, or fetches one that
-  // a live record names. A call made while a photo is on its way in that direction waits for that
+  // the phone's records need. A call made while a photo is on its way in that direction waits for that
   // one. It returns what that came to, unless it failed: that try began earlier, perhaps on a
   // connection the phone has since lost, so the call then makes one of its own.
   public func movePhoto(_ direction: PhotoDirection) async -> PhotoOutcome {
@@ -594,8 +650,8 @@ public actor SyncEngine {
           if try await upload(address, member: member) { return .moved }
         }
       case .download:
-        let missing = try await store.writer.read { [store] db in
-          try HeldPhotos.missing(db, in: store.definition)
+        let missing = try await store.writer.read { [store, keptPhotos] db in
+          try HeldPhotos.missing(db, in: store.definition, wanted: keptPhotos)
         }
         for address in leastTried(missing) where unavailablePhotos[address] != changes {
           if try await fetch(address, member: member) { return .moved }
@@ -667,8 +723,14 @@ public actor SyncEngine {
       return false
     }
     record(transfer, bytes: jpeg.count)
-    try await store.writer.write { [store] db in
-      try HeldPhotos.save(downloaded: jpeg, address: address, db, in: store.definition)
+    try await store.writer.write { [store, keptPhotos] db in
+      try HeldPhotos.save(
+        downloaded: jpeg,
+        address: address,
+        wanted: keptPhotos,
+        db,
+        in: store.definition
+      )
     }
     return true
   }

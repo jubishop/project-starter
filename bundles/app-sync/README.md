@@ -49,11 +49,11 @@ The agent decided the rest on 2026-12-26, in
   covers what was erased before the server looked for it
   ([issue #295](https://github.com/jubishop/project-starter/issues/295)). So nothing
   else may leave such a removal: a push that sets no field of a new record still
-  stores it, before the pusher's feed gets the removal. An app erases with a script
-  of its own, by the adopter page's
+  stores it, before the pusher's feed gets the removal. Beside the server, an app
+  erases with a script of its own, by the adopter page's
   [statements](files/docs/app-sync/README.md#erasing-a-record), not with a command
-  beside `rotate-feed`. Only Honeydo erases anything, and its script checks in the
-  same transaction what may go, for which a command would need a hook.
+  beside `rotate-feed`. Only Honeydo has one, and it checks in the same transaction
+  what may go.
 - **A photo still to upload clears its field first,** when feeds differ. The rest
   of an edit goes ahead of its photo, so the server could otherwise learn that a
   record is shared while it still holds the photo that the record had while it
@@ -94,6 +94,39 @@ Honeydo's checklists. The agent decided how on 2026-12-26, in
   send its copy with a refusal, and without one the phone can't tell the items it
   added from those it changed, so refusing would cost both. The next pull takes the
   record off the phone, so this can't go on.
+
+**A phone, or the server's own code, can erase records.** The agent decided how on
+2026-12-29, in
+[issue #335](https://github.com/jubishop/project-starter/issues/335):
+
+- **An erasure waits in the outbox,** in a row of its own that holds the unit in place
+  of a write. So the count of edits that wait, a background push, and a change of
+  person all cover it, and no app needs a migration. Until the server answers, the
+  phone skips those records in what it pulls, and drops new writes to them.
+- **A push carries it under a key of its own,** which a server from before reads past,
+  and which a push without any leaves out. The phone goes on asking until an answer
+  names the unit, so silence never passes for success. An app with one feed sends the
+  same bytes as ever, and its server answers as an older one does.
+- **The app decides, and by default refuses,** since only it knows what someone may
+  have brought back meanwhile. The server decides only what every app needs: a phone
+  can't erase what its feed doesn't carry.
+- **Writes go first.** What an app lets go can hang on a write that still waits, such as
+  the one that deleted the record. So the server merges a push's records before it
+  erases, and leaves a unit for later when it refused a write to one of its records.
+  The phone sends what is left of that write, and then the unit again.
+- **A write that waits for its photo to upload goes with the record,** and so does the
+  photo. Uploading one only to erase it would hold up the erasure, and the server's
+  copy never had it.
+- **What the app keeps comes back with its photo,** even a deleted record, whose photo a
+  phone otherwise fetches only once the record is no longer deleted. The engine
+  remembers those photos only until the app quits, so one that it hasn't fetched by then
+  waits for its record too.
+- **A record added and erased in one push leaves a removal in the pusher's feed alone,**
+  which stops a late copy of the push from bringing it back. Nobody else can have
+  pulled it, so their feeds say nothing of it.
+- **A record that the server lacks gets no removal.** After a restore, another phone may
+  still hold it, and the app never said that it may go. So it can come back then, as
+  whatever else was erased since the backup does.
 
 Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
 [issue #252](https://github.com/jubishop/project-starter/issues/252) moved here:
@@ -173,7 +206,8 @@ their tables.
 - **`AppSyncPhoneTests`** tests the phone's package, in the Simulator.
 - **`AppSyncHarnessTests`** runs two phones and the server together, on the Mac.
   `PersonalFeedTests` covers a task that stops and starts being visible to
-  someone, and `ChecklistTests` two people's offline edits to one checklist.
+  someone, `ChecklistTests` two people's offline edits to one checklist, and
+  `ErasureTests` what a phone or the server erases, and what must stay.
 - **`test_server_commands.py`** runs the two commands on stand-ins for Swift and
   for a server whose people read different feeds, `fake_server.py`, and has the
   smoke test catch each thing that server can get wrong.

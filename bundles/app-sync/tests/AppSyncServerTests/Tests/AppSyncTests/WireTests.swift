@@ -136,6 +136,28 @@ struct WireTests {
     )
   }
 
+  // A push without any reads as it did before phones could erase, on both sides.
+  @Test func leavesOutErasuresWhenThereAreNone() throws {
+    #expect(try json(PushResponse(rejections: [])) == #"{"rejections":[]}"#)
+    #expect(try decode(PushResponse.self, #"{"rejections":[]}"#).erasures == nil)
+    #expect(try decode(PushRequest.self, #"{"records":[]}"#).erasures == nil)
+  }
+
+  @Test func writesEachUnitOfErasuresAndItsAnswer() throws {
+    let key = WireKey(RecordKey(type: .task, id: Self.entry))
+    let push = PushRequest(cursor: nil, records: [], erasures: [WireErasure(records: [key])])
+    #expect(
+      try json(push)
+        == #"{"erasures":[{"records":[{"id":"3F2A6B1C-0D4E-8F5A-9B6C-7D8E9F0A1B2C","#
+        + #""type":"task"}]}],"records":[]}"#
+    )
+    #expect(try decode(PushRequest.self, json(push)) == push)
+    // The server hasn't taken up the first.
+    let answer = PushResponse(rejections: [], erasures: [nil, ErasureAnswer()])
+    #expect(try json(answer) == #"{"erasures":[null,{"kept":[]}],"rejections":[]}"#)
+    #expect(try decode(PushResponse.self, json(answer)) == answer)
+  }
+
   @Test func writesARejectionWithoutACurrentCopyAsNull() throws {
     let rejection = Rejection(
       type: "item",

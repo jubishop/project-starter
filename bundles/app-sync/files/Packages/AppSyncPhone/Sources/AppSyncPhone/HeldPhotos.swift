@@ -22,14 +22,16 @@ public enum HeldPhotos {
   }
 
   // Keeps a photo the server sent, unless every record that named it went while it was on its way,
-  // as when the person's feed stopped carrying one.
+  // as when the person's feed stopped carrying one. A deleted record's counts only among `wanted`.
   static func save(
     downloaded jpeg: Data,
     address: String,
+    wanted: Set<String> = [],
     _ db: Database,
     in definition: SyncDefinition
   ) throws {
-    guard try isNamed(address, liveOnly: true, db, in: definition) else { return }
+    let liveOnly = !wanted.contains(address)
+    guard try isNamed(address, liveOnly: liveOnly, db, in: definition) else { return }
     try insert(address, jpeg, uploaded: true, in: db)
   }
 
@@ -57,16 +59,25 @@ public enum HeldPhotos {
     return db.changesCount > 0
   }
 
-  // The photos that live records name and the phone doesn't hold.
-  static func missing(_ db: Database, in definition: SyncDefinition) throws -> [String] {
+  // The photos that the phone doesn't hold and that live records name, or for those in `wanted`,
+  // any record.
+  static func missing(
+    _ db: Database,
+    in definition: SyncDefinition,
+    wanted: Set<String> = []
+  ) throws -> [String] {
     guard let named = named(liveOnly: true, in: definition) else { return [] }
-    return try String.fetchAll(
+    let live = try String.fetchAll(
       db,
       sql: """
         SELECT address FROM (\(named)) WHERE address NOT IN (SELECT address FROM photo)
         ORDER BY address
         """
     )
+    guard !wanted.isEmpty else { return live }
+    return try live
+      + wanted.subtracting(live).subtracting(addresses(db)).sorted()
+      .filter { try isNamed($0, liveOnly: false, db, in: definition) }
   }
 
   static func hasUnused(_ db: Database, in definition: SyncDefinition) throws -> Bool {
