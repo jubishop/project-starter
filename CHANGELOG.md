@@ -3,6 +3,40 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.66.0 — 2026-12-30
+
+### Synced
+
+In the `ios-app` bundle, **a check's Simulator no longer starts with a day's background tasks
+overdue**
+([issue #296](https://github.com/jubishop/project-starter/issues/296)). A clone keeps its
+template's record of when each task last ran, and most repeat daily, so clones of a template over a
+day old had them all to run as they booted. `bin/check-ios`, `bin/test-ios`, and
+`bin/new-simulator` now move those dates forward in each clone. On a busy M5 Pro, VoiceOver then
+first moved about 20 seconds sooner, though the Mac's load matters far more. If an iOS update
+changes the record, they print a line and go on. Templates stay as they are, and none is made
+again. An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes a
+[checked file](docs/releases.md#checked-files-in-bundles), `bin/_ios_simulators.py`, so run
+`bin/check --full` on the sync's commit before pushing it.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **On real Simulators,** with Xcode 27.3 and iOS 27.3: `bin/new-simulator` cloned a day-old
+  template, and the clone's dates came out as those of a new one. Clones made that way booted beside
+  plain clones of the same template in eight of the 18 pairs that the bundle's README reports.
+- **Adopters:** disposable clones of Groceries, Honeydo, and PodHaven, synced to this change, passed
+  their own tests that name `bin/new-simulator`. No adopter's whole check has run with it.
+
 ## 4.65.0 — 2026-12-30
 
 ### Synced
