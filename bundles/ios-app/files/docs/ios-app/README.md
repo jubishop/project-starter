@@ -95,6 +95,7 @@ the [release commands](#releases) share `project`, `scheme`, and
 | `project` | The Xcode project's path, such as `ios/App.xcodeproj` |
 | `scheme` | The app's shared scheme |
 | `testPlan` | The scheme's test plan that `bin/check-ios` runs |
+| `moreTestPlans` | The [further test plans](#further-test-plans) that it runs after that one; may be `[]` |
 | `destinations` | Where the test plan runs: `iPhone`, `iPad`, or `My Mac`, each at most once |
 | `packageTests` | Swift package folders whose tests run with `swift test` on the Mac; may be `[]` |
 | `lintRoots` | Folders whose Swift files `bin/format-swift` formats and checks |
@@ -102,6 +103,29 @@ the [release commands](#releases) share `project`, `scheme`, and
 | `uiTestMap` | The path of the [map](#landing-checks) by which a landing check chooses UI tests, such as `ios/ui-tests.json`; `""` to run them all |
 | `testHostConfig` | The Git config key that holds the second Mac's SSH destination, such as `app.testHost` |
 | `testLane` | The name the adopter's checks go by in the second Mac's lanes, such as `app`, which no other app there uses |
+
+#### Further test plans
+
+`moreTestPlans` lists test plans of the scheme that each check runs after
+`testPlan`'s, on the same `destinations`:
+
+```json
+"moreTestPlans": [
+  {"name": "Timing", "minutes": 30, "alone": true},
+  {"name": "Database"}
+]
+```
+
+- `minutes` is the plan's time limit on each destination, or else the check's own,
+  120 minutes.
+- `alone` runs its tests one at a time, on a Simulator that has finished setting
+  itself up, for tests that measure time.
+
+Each plan gets a test host, a log, and a result bundle of its own, so give suites
+that must not share a host a plan each. A plan's environment variables can run
+the same suites in another mode, such as on another kind of database. The check's
+rules hold for each plan, a pass covers them all, and a landing check runs each
+whole.
 
 #### Landing checks
 

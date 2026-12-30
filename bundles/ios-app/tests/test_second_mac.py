@@ -2,8 +2,8 @@
 
 The fake runs each remote command with /bin/sh in a session of its own, in the host's home folder, with the host's
 fakes for home-infra's lane lock helper and for the commands only the host's desktop session takes ahead of the fake
-Xcode tools on PATH. It passes on the check's environment, with each variable spelled REMOTE_* replacing its
-unprefixed one there, and relays its input to the session, closing the session's input when its own ends. A SIGTERM ends
+Xcode tools on PATH. It passes on the check's environment, but for the TEST_RUNNER_ variables, which ssh passes no more
+than the rest, with each variable spelled REMOTE_* replacing its unprefixed one there, and relays its input to the session, closing the session's input when its own ends. A SIGTERM ends
 it with 255, as it does ssh. While the file FAKE_SSH_DROPS names holds a number above 0, each connection that a check's
 evidence comes back on fails once that begins, taking 1 off. A connection that fetches a check's result waits until the
 file FAKE_SSH_HOLD_FETCH names exists, when it's set, after it writes .started beside it. When FAKE_SSH_LOST names a
@@ -42,7 +42,7 @@ if lost and mode == "run":
 if os.environ.get("FAKE_SSH_UNREACHABLE") or lost and os.path.exists(lost):
     print("ssh: connect to host " + host + " port 22: Host is down", file=sys.stderr)
     sys.exit(255)
-env = {key: value for key, value in os.environ.items() if not key.startswith("REMOTE_")}
+env = {key: value for key, value in os.environ.items() if not key.startswith(("REMOTE_", "TEST_RUNNER_"))}
 env.update({key[len("REMOTE_"):]: value for key, value in os.environ.items() if key.startswith("REMOTE_")})
 drops, release = os.environ.get("FAKE_SSH_DROPS"), os.environ.get("FAKE_SSH_HOLD_FETCH")
 left = int(open(drops).read()) if drops and mode in ("run", "fetch") else 0

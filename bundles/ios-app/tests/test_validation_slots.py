@@ -50,13 +50,13 @@ class ValidationSlotTests(Fixture):
         self.write("ios/App/New.swift", "struct New {}\n")
         # A format difference ends the second check soon after it starts.
         second, second_output = self.start(FAKE_STATUS_LINT="1", FAKE_OUTPUT_LINT="App.swift:1:1: warning: [Spacing]")
-        self.wait_for_text(second_output, "Waiting for the other bin/check-ios run in this checkout", second)
+        self.wait_for_text(second_output, "Waiting for the other run in this checkout", second)
         self.assertEqual(self.steps().count("swift-format lint"), 1)
         self.commit("Add New")
         release.touch()
         self.assertEqual(first.wait(timeout=HANG_GUARD), 0, first_output.read_text())
         self.assertEqual(second.wait(timeout=HANG_GUARD), 1, second_output.read_text())
-        self.assertIn("The other bin/check-ios run in this checkout ended", second_output.read_text())
+        self.assertIn("The other run in this checkout ended", second_output.read_text())
         self.assertNotIn("won't be recorded", second_output.read_text())
         self.assertEqual(self.steps().count("swift-format lint"), 2)
 

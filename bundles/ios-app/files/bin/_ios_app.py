@@ -38,7 +38,7 @@ PACKAGE_FILES = ("Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/S
 # changes one makes the next check run again, while the push gate compares only files_key, which leaves them out, so
 # it lets that sync's commit through.
 CHECK_SCRIPTS = ("bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py",
-                 "bin/_ios_simulators.py", "bin/_ios_ui_tests.py")
+                 "bin/_ios_simulators.py", "bin/_ios_tests.py", "bin/_ios_ui_tests.py")
 MANIFEST = ".project-starter.json"
 DESTINATIONS = {
     "iPhone": "an iPhone Simulator the check creates and deletes",
@@ -73,6 +73,17 @@ def _strings(value, empty):
                                                                 for item in value)
 
 
+def _plans(value):
+    """Report whether this is a list of test plans, each an object with a name of its own and maybe the rest."""
+    kinds = {"name": lambda name: isinstance(name, str) and bool(name.strip()),
+             "minutes": lambda minutes: type(minutes) in (int, float) and minutes > 0,
+             "alone": lambda alone: isinstance(alone, bool)}
+    return (isinstance(value, list) and all(
+        isinstance(plan, dict) and "name" in plan and set(plan) <= set(kinds)
+        and all(kinds[key](plan[key]) for key in plan) for plan in value)
+        and len({plan["name"] for plan in value}) == len(value))
+
+
 # Each setting's check, and what it must hold when the check fails.
 CHECKS = {
     "project": (lambda value: isinstance(value, str) and value.endswith(".xcodeproj")
@@ -80,6 +91,9 @@ CHECKS = {
                 "the Xcode project's path from the repository root, such as ios/App.xcodeproj"),
     "scheme": (lambda value: isinstance(value, str) and bool(value.strip()), "the scheme's name"),
     "testPlan": (lambda value: isinstance(value, str) and bool(value.strip()), "the scheme's test plan's name"),
+    "moreTestPlans": (_plans, "a list of the scheme's further test plans, such as [{\"name\": \"Timing\", \"minutes\": "
+                              "30, \"alone\": true}], each with a name of its own and, if it needs them, minutes and "
+                              "alone, or []"),
     "destinations": (lambda value: _strings(value, False) and set(value) <= set(DESTINATIONS)
                      and len(set(value)) == len(value),
                      "a list of " + ", ".join(DESTINATIONS) + ", each at most once"),
@@ -98,7 +112,8 @@ CHECKS = {
 
 # The settings that decide what a check checks, so a pass covers them; the rest, such as the second Mac's lane and
 # the bundle's Sentry settings, don't change its result.
-CHECKED_SETTINGS = ("project", "scheme", "testPlan", "destinations", "packageTests", "lintRoots", "checkedPaths")
+CHECKED_SETTINGS = ("project", "scheme", "testPlan", "moreTestPlans", "destinations", "packageTests", "lintRoots",
+                    "checkedPaths")
 
 
 def settings(*names):

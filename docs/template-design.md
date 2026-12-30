@@ -2239,9 +2239,9 @@ decided from that evidence on 2026-12-17:
   would depend on someone noticing, and narrowing the definition alone would
   leave the earlier pass approving release builds until an unrelated app
   change. `bin/_ios_app.py` joins them, since its warning patterns decide
-  which build-log lines fail, and `bin/_ios_simulators.py` and
-  `bin/_ios_ui_tests.py`, which decide where the tests run and which of them a
-  landing runs. The push gate still compares only the app's
+  which build-log lines fail, and `bin/_ios_simulators.py`, `bin/_ios_tests.py`,
+  and `bin/_ios_ui_tests.py`, which decide where and how the tests run and which
+  of them a landing runs. The push gate still compares only the app's
   files, `.swift-format`, and the check's settings, so a sync that changes
   only the scripts passes it, and the adopter's `bin/check --full` runs the
   check again.

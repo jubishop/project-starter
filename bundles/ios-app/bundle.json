@@ -17,6 +17,7 @@
     "project": "The Xcode project's path from the repository root, such as ios/App.xcodeproj",
     "scheme": "The app's shared Xcode scheme, such as App",
     "testPlan": "The scheme's test plan that bin/check-ios runs, such as App",
+    "moreTestPlans": "Further test plans of the scheme that bin/check-ios runs after that one, such as [{\"name\": \"Timing\", \"minutes\": 30, \"alone\": true}], whose tests then run one at a time, or []",
     "destinations": "Where bin/check-ios runs the test plan: a list of iPhone, iPad, or My Mac, such as [\"iPhone\"]",
     "packageTests": "Swift package folders whose tests bin/check-ios runs with swift test on the Mac, such as [\"ios/AppKit\"], or []",
     "lintRoots": "Folders whose Swift files bin/format-swift formats and checks, such as [\"ios\"]",
@@ -36,6 +37,6 @@
   },
   "rules": "project",
   "production": ["Packages/AppTelemetry/Package.swift", "Packages/AppTelemetry/Sources/*"],
-  "checked": [".swift-format", "bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py", "bin/_ios_simulators.py", "bin/_ios_ui_tests.py"],
+  "checked": [".swift-format", "bin/check-ios", "bin/check-swift-results", "bin/format-swift", "bin/_ios_app.py", "bin/_ios_simulators.py", "bin/_ios_tests.py", "bin/_ios_ui_tests.py"],
   "gitignore": [".build/", ".swiftpm/", "xcuserdata/", "/Packages/AppTelemetry/Package.resolved"]
 }

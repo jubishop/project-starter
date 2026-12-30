@@ -185,15 +185,14 @@ reuse an earlier pass. In the `ios-app` bundle, `bin/check-ios` applies
 covers that file as it covers the app's, so `bin/pre-push-ios` refuses to
 push a change to it without a new pass. The bundle's check scripts,
 `bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`,
-`bin/_ios_app.py`, `bin/_ios_simulators.py`, and `bin/_ios_ui_tests.py`,
-decide which warnings, skipped tests, and diagnostics fail an unchanged app,
-which tests run, and where,
-and a pass records their content as it records the Xcode
-version, so `bin/check-ios --reuse` runs the check again after one changes,
-while the push gate, which compares only the app's files, `.swift-format`,
-and the check's settings, lets the change through. A file whose change would
-keep an earlier pass doesn't belong under `checked`, since the checks its
-sync takes would test nothing new.
+`bin/_ios_app.py`, `bin/_ios_simulators.py`, `bin/_ios_tests.py`, and
+`bin/_ios_ui_tests.py`, decide which warnings, skipped tests, and diagnostics
+fail an unchanged app, which tests run, and where, and a pass records their
+content as it records the Xcode version, so `bin/check-ios --reuse` runs the
+check again after one changes, while the push gate, which compares only the
+app's files, `.swift-format`, and the check's settings, lets the change
+through. A file whose change would keep an earlier pass doesn't belong under
+`checked`, since the checks its sync takes would test nothing new.
 `bundle.json` lists them under `checked`, and the adopter's manifest records
 them, so removing or dropping the bundle still counts them. A sync that adds,
 changes, or removes one lists it under `checked` and is never sync-only:

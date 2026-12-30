@@ -3,7 +3,8 @@
 Each fake tool appends its name and arguments, as JSON, to the file FAKE_EVENTS names, then acts as the variables
 below say. xcodebuild writes into the result bundle it names the build results, test summary, test tree, and test
 output that xcrun xcresulttool later reads back, and simctl keeps its Simulators in the JSON file FAKE_SIMULATORS
-names, which starts with a template for a check to clone.
+names, which starts with a template for a check to clone. A test run goes by its name, such as Tests or Rerun, or
+"Tests of Slow" for one of a further test plan, whose steps then go by names such as test_Slow.
 """
 
 from contextlib import suppress
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[3]
 HANG_GUARD = 300
 SETTINGS = {"project": "ios/App.xcodeproj", "scheme": "App", "testPlan": "App", "destinations": ["iPhone"],
             "packageTests": ["ios/AppKit"], "lintRoots": ["ios"], "checkedPaths": ["ios", ":(exclude,glob)ios/*.md"],
-            "uiTestMap": "", "testHostConfig": "app.testHost", "testLane": "app"}
+            "uiTestMap": "", "moreTestPlans": [], "testHostConfig": "app.testHost", "testLane": "app"}
 XCODE = "Xcode 27.0\nBuild version 27A266a"
 # simctl lists a runtime's device types newest first, so iPhone 11 comes after iPhone 18 Pro.
 RUNTIMES = {"runtimes": [
@@ -174,12 +175,21 @@ def delete_data(data):
             shutil.rmtree(moved)
 
 
+def record_test_run():
+    # Add the folder a test run is in, the variables that reach its tests, and its Swift files to FAKE_TESTED.
+    if "FAKE_TESTED" in os.environ:
+        files = {str(path): path.read_text() for path in sorted(Path("ios").rglob("*.swift"))}
+        variables = {name: value for name, value in os.environ.items() if name.startswith("TEST_RUNNER_")}
+        with open(os.environ["FAKE_TESTED"], "a") as stream:
+            stream.write(json.dumps({"checkout": os.getcwd(), "variables": variables, "files": files}) + "\n")
+
+
 def results(name, only):
-    # The summary, test tree, and build results of a test run, whose name its result bundle begins with, such as Tests:
-    # clean, unless FAKE_FAILURES gives the run failures, as testFailures lists them, the URLs of tests that failed as
-    # expected, didn't run, or whose failure text the test tree lacks, how many passed, errors or warnings of the build's
-    # own, or logs, the text of each file that a UI test runner exports. A bundle that didn't launch also leaves two
-    # build errors, its failure and the error under it.
+    # The summary, test tree, and build results of the test run of this name: clean, unless FAKE_FAILURES gives the run
+    # failures, as testFailures lists them, the URLs of tests that failed as expected, didn't run, or whose failure text
+    # the test tree lacks, how many passed, errors or warnings of the build's own, or logs, the text of each file that a
+    # UI test runner exports. A bundle that didn't launch also leaves two build errors, its failure and the error under
+    # it.
     run = json.loads(setting("FAILURES", "{}")).get(name, {})
     failures, passed, expected = run.get("failures", []), run.get("passed", 5), run.get("expected", [])
     failed = {failure.get("testIdentifierURL") or failure["targetName"] for failure in failures}
@@ -215,9 +225,15 @@ if tool == "xcodebuild":
         versions = [path for path in sorted(Path.cwd().rglob("Package.resolved")) if ".build" not in path.parts]
         built(Path(option("-derivedDataPath")) / "Build", action, [*versions, TELEMETRY])
         bundle = Path(option("-resultBundlePath"))
-        # A test run's bundle is named for the run and its destination, such as Last-rerun-iPhone.
+        # A test run's bundle is named for the run and its destination, such as Last-rerun-iPhone, with a further test
+        # plan's name between them.
         name = next((run for run in ("Tests", "Rerun", "Last-rerun") if bundle.stem.startswith(run)), None)
-        hold(name if action == "test-without-building" else action)
+        step = action
+        if name and bundle.stem.removeprefix(name + "-") not in ("iPhone", "iPad", "My-Mac"):
+            name, step = name + " of " + option("-testPlan"), step + "_" + option("-testPlan")
+        if action == "test":
+            record_test_run()
+        hold(name if action == "test-without-building" else step)
         only = [arg.partition(":")[2] for arg in args if arg.startswith("-only-testing:")]
         summary, tests, build = results(name, only)
         bundle.mkdir(parents=True)
@@ -231,7 +247,7 @@ if tool == "xcodebuild":
             logs = json.loads(setting("FAILURES", "{}")).get(name, {}).get("logs", {})
             (bundle / "logs.json").write_text(json.dumps(logs))
         failed = summary["failedTests"] > 0
-        finish(action, "Command line invocation:\n** " + action.upper() + (" FAILED **" if failed else " SUCCEEDED **"),
+        finish(step, "Command line invocation:\n** " + action.upper() + (" FAILED **" if failed else " SUCCEEDED **"),
                65 if failed else 0)
 elif tool == "xcrun" and args[0] == "swift-format":
     hold("LINT")

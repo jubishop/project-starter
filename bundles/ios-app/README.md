@@ -107,7 +107,8 @@ command's docstring gives its options. The
 gives the choices, such as what the bundle took from each app.
 `bundle.json` lists `.swift-format` and the scripts whose rules decide a
 pass, `bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`,
-`bin/_ios_app.py`, `bin/_ios_simulators.py`, and `bin/_ios_ui_tests.py`, as
+`bin/_ios_app.py`, `bin/_ios_simulators.py`, `bin/_ios_tests.py`, and
+`bin/_ios_ui_tests.py`, as
 [checked files](../../docs/releases.md#checked-files-in-bundles), so a sync
 that changes one runs the adopter's checks rather than taking the sync-only
 path. [A check test](tests/test_check_ios.py) changes each checked file and
@@ -133,8 +134,9 @@ pass and the gate's approval.
   [second Mac](#second-mac) has no default branch to compare with, the Mac that
   sends it there chooses, and passes the classes on.
 - `bin/check-ios` runs the format check, each package's tests, a Release
-  build for the Simulator, and the test plan on each destination: a
-  Simulator of the newest iPhone or iPad on the newest iOS runtime, which it
+  build for the Simulator, and the test plan, then each
+  [further one](#further-test-plans), on each destination: a Simulator of the
+  newest iPhone or iPad on the newest iOS runtime, which it
   [clones from a template](#simulator-templates) and deletes, or My Mac with
   the display awake. It fails on any
   warning, [every time](#warnings-in-incremental-builds), or skipped test,
@@ -400,6 +402,31 @@ The folder's mode has to stay 0555, even right before a deletion, which can fail
 leave a Simulator that later checks clone. The primary Mac's `build-slots` also takes a
 Simulator whose folder is writable for an unmuted one, and refuses unattended tests on
 it.
+
+### Further test plans
+
+PodHaven ran its timing suites, and its database suites on another kind of
+database, in scripts of its own after each check, and so only on the primary Mac,
+even when the check had run on the second
+([issue #337](https://github.com/jubishop/project-starter/issues/337)). The
+`moreTestPlans` setting has the check run such suites, wherever it runs:
+
+- **A plan is one test run.** Suites that must not share a test host each get a
+  plan, which an adopter writes with no code.
+- **A plan that runs `alone`** gets `-parallel-testing-enabled NO`, which also has
+  Swift Testing run one test at a time, on the check's own Simulator once that has
+  [settled](#simulators-that-have-just-booted).
+- **A landing check runs each whole,** since `uiTestMap` maps only the main plan's
+  UI tests.
+- **The pass covers them,** as one of the settings that a pass's key holds, so
+  adding a plan makes the check run again.
+- **No plan is kept on one Mac,** since timing budgets hold on both. On
+  2026-12-29, PodHaven's OPML and Siri suites, one test at a time, stayed within
+  half of each budget on the primary Mac, an M5 Pro, and on the second, an M2 Pro.
+  On the second, they ran on My Mac and on a Simulator, and on that also beside a
+  check in the other lane, at a load average of 30 to 40. The longest that the main
+  thread stayed busy, whose budget is 250 ms, was 123 ms on the primary Mac and
+  116 ms on the second.
 
 ### Simulators outside the check
 
@@ -877,6 +904,7 @@ failure there, two checks at once, the Simulator limit, the shared mirror, My
 Mac tests that wait for each other, each refusal, a busy host, a wait for
 whichever frees first, a lane or a validation or build slot, and a connection
 lost while the check runs or as its evidence comes back.
+`tests/test_more_plans.py` covers further test plans.
 
 ## TestFlight and App Store releases
 
