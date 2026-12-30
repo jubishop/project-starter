@@ -3,6 +3,54 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.65.0 — 2026-12-30
+
+### Synced
+
+In the `ios-app` bundle, **a first stop that comes just as a cleanup begins no longer skips it**
+([issue #341](https://github.com/jubishop/project-starter/issues/341)). Each cleanup held stops
+back as its own first step, so a Ctrl-C, SIGTERM, or closed terminal that came just before that
+left what it deletes: a Simulator of `bin/check-ios`, a template that `bin/new-simulator` or a check
+couldn't finish, the worktree of `bin/refresh-testflight` or of `bin/test-ios --at`, or a release's
+build secrets and derived data. An archive's `xcodebuild` could run on too.
+
+- **Stops are now held back from before each is made until its cleanup ends,** and raise only during
+  the work between, so every stop short of SIGKILL lets the cleanup run whole.
+- **`bin/_ios_stops.py` has `released()` for that work,** beside `held()`, and says how to use them.
+
+Here, `test-swift` cleans up the same way.
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[checked files](docs/releases.md#checked-files-in-bundles) in each of the seven, so none can take
+that path: run `bin/check --full` on the sync's commit before pushing it.
+
+Nothing that an adopter imports changed its name or behavior. Three have a script of their own with
+the same gap, which an issue in each has use `released()` once this release is there:
+[jubishop/groceries#200](https://github.com/jubishop/groceries/issues/200) for
+`ios/Screenshots/retake`,
+[jubishop/honeydo#138](https://github.com/jubishop/honeydo/issues/138) for `bin/screenshots`, and
+[jubishop/screenr#1148](https://github.com/jubishop/screenr/issues/1148) for
+`bin/app-store-prepare`.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3, Git 2.98.0, and Xcode
+  27.3, and the bundles' Swift tests, on a Simulator that `test-swift` made and deleted.
+  `bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **Against the old code:** tests that send the first stop as each of these cleanups begins failed
+  on 4.62.0's code, each with what that cleanup should have deleted left behind.
+- **Every moment:** with the tools they run faked, the functions that hold each of these cleanups
+  got their first stop before every bytecode instruction in turn. 4.62.0's left something behind at
+  63 to 186 moments each, and this release's at none of 5,646. Each stop still raised
+  `KeyboardInterrupt`.
+
 ## 4.64.0 — 2026-12-30
 
 ### Synced
