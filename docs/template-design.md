@@ -2046,6 +2046,15 @@ their settings; these choices shaped them:
   rather than getting App Store releases by default. What App Store Connect
   shows can't decide it, since an app about to make its first App Store release
   looks the same.
+- A failed `bin/appstore` files an issue as `bin/testflight` does, since the user
+  asked on 2026-12-29 whether App Store releases should too, and nothing tracked
+  one once its terminal closed
+  ([issue #338](https://github.com/jubishop/project-starter/issues/338)). The two
+  commands share one issue for the same failure, such as a test that fails the
+  release gate, so that it gets one fix, and each comment names its command. What
+  Apple holds up, such as a rejected build, files nothing from `bin/appstore`,
+  since only a person can answer it, while `bin/testflight` still files it, as the
+  user asked for any error there.
 - The commands refuse to release an app until production has the released
   commit's server changes, by the owner's decision of 2026-12-26: a build ahead
   of its server can lose what it sends, as when an older Groceries server rejects

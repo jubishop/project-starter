@@ -387,6 +387,10 @@ class Fixture(unittest.TestCase):
     def calls(self, tool, *prefix):
         return [event for event in self.events(tool) if event["args"][:len(prefix)] == list(prefix)]
 
+    def filed(self):
+        """The arguments and body of each issue and comment that a release wrote."""
+        return [(event["args"], event["body"]) for event in self.events("gh") if "body" in event]
+
     def archives(self):
         return [event for event in self.events("xcodebuild") if "archive" in event["args"]]
 

@@ -896,9 +896,7 @@ gives what the bundle took from PodHaven and Screenr.
   build its testers can install, `--add-tester` adds a person without an
   invitation, since Apple refuses to send one. Each release then invites the
   testers App Store Connect lists as `NOT_INVITED`, but not those it lists as
-  `REVOKED`, who left or were removed. One that fails
-  [files an issue](files/docs/ios-app/README.md#a-failed-testflight-release)
-  (`bin/_ios_release_issue.py`).
+  `REVOKED`, who left or were removed.
 - `bin/appstore` releases the next minor version, or `--release`'s, to the
   App Store for automatic release after approval, replacing an older version
   still pending, and with `--status` only reads App Store Connect. When
@@ -914,6 +912,12 @@ gives what the bundle took from PodHaven and Screenr.
 
 They share these rules:
 
+- A failed `bin/testflight` or `bin/appstore`
+  [files an issue](files/docs/ios-app/README.md#a-failed-testflight-release)
+  through `tracking` in `bin/_ios_release_issue.py`. Raise `Unready`, in
+  `bin/_app_store_connect.py`, for a failure that only the person releasing can
+  settle, which files nothing, and `Held` for one that Apple holds up until a
+  person acts, which only `bin/testflight` files.
 - TestFlight versions have two dots, such as `1.0.1`, and App Store
   versions zero or one, such as `1.1`. A version change is a commit of
   `versionFile` alone, with `versionTrailers`, that `releaseGate` passes

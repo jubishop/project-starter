@@ -146,6 +146,8 @@ class Release(Fixture):
         build.update(polls=0, usesNonExemptEncryption=None)
         result = self.run_command("bin/testflight", "--distribute-only", code=1)
         self.assertIn("1.0.1 (10) is missing export compliance. Answer it in TestFlight", result.stderr)
+        # Unlike bin/appstore, it files what Apple holds up too.
+        self.assertIn("1.0.1 (10) is missing export compliance.", self.filed()[-1][1])
         # Once processed, App Store Connect briefly can't find the build for its group, and the retry replaces the
         # notes an earlier run set.
         build.update(usesNonExemptEncryption=False, group404s=1, localizations={"en-US": "Earlier notes"})
@@ -318,10 +320,6 @@ class Release(Fixture):
         self.assertEqual(self.origin_git("rev-parse", "main^"), main)
         self.assertEqual(self.git("tag", "--points-at", "HEAD"), "v1.0.1b10")
 
-    def filed(self):
-        """The arguments and body of each issue and comment that a release wrote."""
-        return [(event["args"], event["body"]) for event in self.events("gh") if "body" in event]
-
     def test_a_failed_release_files_an_issue_and_then_comments_on_it(self):
         self.write_state("gh.json", {"labels": ["bug", "p1", "p2"]})
         now = datetime.now(timezone.utc)
@@ -342,8 +340,8 @@ class Release(Fixture):
             "issue", "create", "--title",
             "Fix the failed TestFlight release: The release gate, bin/release-gate --fast, failed", "--body-file",
             "-", "--label", "bug", "--label", "p1"])
-        self.assertIn(f"releasing version 1.0.1 from {self.git('rev-parse', '--short=12', 'HEAD')}. Its last step "
-                      "was: Running the release gate, bin/release-gate --fast\n", body)
+        self.assertIn(f", in the TestFlight release of version 1.0.1 from {self.git('rev-parse', '--short=12', 'HEAD')}. "
+                      "Its last step was: Running the release gate, bin/release-gate --fast\n", body)
         self.assertIn("failed. Fix it on main before releasing (status 3)", body)
         # What the check found, from this release's own run, in a fence that its text can't close.
         self.assertIn("\n````text\nListTests.testOpens(): no row for <email>\n```\nTests on iPhone failed; see "
@@ -386,7 +384,7 @@ class Release(Fixture):
         filed = self.filed()
         self.assertEqual([(arguments[1], "MARKETING_VERSION" in body, "releaseGate must be" in body)
                           for arguments, body in filed], [("create", True, False), ("create", False, True)])
-        self.assertIn(f"releasing a version it couldn't read from {head[:12]}.", filed[-1][1])
+        self.assertIn(f"release of a version it couldn't read from {head[:12]}.", filed[-1][1])
 
     def test_a_release_that_crashes_files_its_traceback(self):
         # An answer without the build that the release asked for, once it is uploaded and tagged.

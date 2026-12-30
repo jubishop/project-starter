@@ -71,6 +71,8 @@ class AppStoreConnect:
         self.cut_short = []
         self.lock = threading.Lock()
         self.counter = 0
+        # The state that App Review gives a version submitted to it.
+        self.review_state = "WAITING_FOR_REVIEW"
         # How many days ago the builds that the fake xcodebuild uploads arrived.
         self.upload_age = 0
 
@@ -574,7 +576,7 @@ def change_review(fake, params, body, review):
     if attributes.get("submitted"):
         found["state"] = "WAITING_FOR_REVIEW"
         for version in found["items"]:
-            fake.versions[version]["appVersionState"] = "WAITING_FOR_REVIEW"
+            fake.versions[version]["appVersionState"] = fake.review_state
     if attributes.get("canceled"):
         found["state"] = "COMPLETE"
         for version in found["items"]:

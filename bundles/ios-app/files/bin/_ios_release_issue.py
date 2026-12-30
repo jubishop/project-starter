@@ -1,18 +1,27 @@
-"""Track a failed bin/testflight in a GitHub issue of the app's repository, so an agent can fix what stopped it.
+"""Track a failed bin/testflight or bin/appstore in a GitHub issue of the app's repository, so an agent can fix what
+stopped it.
 
-file() opens an issue, or comments on the open one that tracks the same failure, which a marker in its body names. The
-repository may be public, so an issue leaves out email addresses and home folders and quotes no log beyond the errors
-that the release and bin/check-ios report.
+A release runs inside tracking(), which opens an issue, or comments on the open one that tracks the same failure, of
+either command, which a marker in its body names. The repository may be public, so an issue leaves out email addresses
+and home folders and quotes no log beyond the errors that the release and bin/check-ios report.
 """
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 import hashlib
 import json
 import re
+import subprocess
+import traceback
 
+import _app_store_connect as asc
 import _ios_app as app
+import _ios_release as rel
 import _sentry
 
+# What ends a release with a message that says why, as SystemExit does for settings that are missing or wrong. Any other
+# exception is a crash.
+EXPLAINED = (*rel.FAILURES, OSError, subprocess.CalledProcessError, SystemExit)
 CHECK_RUNS = app.XCODE_OUTPUT / "check"
 MARKER = "<!-- ios-app-release-failure: {} -->"
 LABELS = ("bug", "p1")
@@ -65,11 +74,11 @@ def failed_check(since):
     return report, folder
 
 
-def description(command, error, since, step, commit, version):
+def description(command, kind, error, since, step, commit, version):
     now = datetime.now().astimezone()
     released = f"version {version}" if version else "a version it couldn't read"
-    lines = [f"`{command}` failed on {now:%Y-%m-%d} at {now:%H:%M %Z}, releasing {released} from {commit}. Its "
-             f"last step was: {scrubbed(step)}", "", quoted(scrubbed(error))]
+    lines = [f"`{command}` failed on {now:%Y-%m-%d} at {now:%H:%M %Z}, in the {kind} release of {released} from "
+             f"{commit}. Its last step was: {scrubbed(step)}", "", quoted(scrubbed(error))]
     found = failed_check(since)
     if found:
         report, folder = found
@@ -80,11 +89,11 @@ def description(command, error, since, step, commit, version):
     return "\n".join(lines)
 
 
-def file(command, error, since, step, commit, version):
+def file(command, kind, error, since, step, commit, version):
     """File the failure, or add it to the open issue that tracks it, and return that issue's URL."""
     problem = first_sentence(error)
     marker = MARKER.format(hashlib.sha256(VARYING.sub("#", problem).encode()).hexdigest()[:12])
-    body = description(command, error, since, step, commit, version)
+    body = description(command, kind, error, since, step, commit, version)
     # Only this login's issues count, since anyone can write a marker into an issue of a public repository.
     issues = json.loads(_sentry.gh("issue", "list", "--state", "open", "--author", "@me", "--limit", "1000", "--json",
                                    "url,body"))
@@ -94,7 +103,40 @@ def file(command, error, since, step, commit, version):
         return tracking
     known = {label["name"] for label in json.loads(_sentry.gh("label", "list", "--limit", "1000", "--json", "name"))}
     body += (f"\n\n## Done when\n\n- What stopped the release is fixed at its cause, a flaky test included.\n"
-             f"- `{command}` releases the app again.\n\n{marker}\n")
-    return _sentry.gh("issue", "create", "--title", f"Fix the failed TestFlight release: {shortened(problem)}",
+             f"- `{command}` releases the app again, and so does any other command that a comment says failed this "
+             f"way.\n\n{marker}\n")
+    return _sentry.gh("issue", "create", "--title", f"Fix the failed {kind} release: {shortened(problem)}",
                       "--body-file", "-", *(word for name in LABELS if name in known for word in ("--label", name)),
                       body=body).strip()
+
+
+@contextmanager
+def tracking(command, kind, version, untracked=asc.Unready):
+    """File a failure of the release that runs inside, a crash with its traceback, unless only a person can settle it,
+    as the untracked exceptions say. The release still fails with its own error. version() gives the version it
+    releases."""
+    started = datetime.now().astimezone()
+    try:
+        yield
+    except untracked:
+        raise
+    except (Exception, SystemExit) as error:
+        # Not a crash's repr, which can hold the data it failed on, such as the bytes of a buildSecrets file.
+        why = error if isinstance(error, EXPLAINED) else \
+            f"{command} crashed with {type(error).__name__} ({error}).\n{''.join(traceback.format_exception(error))}"
+        try:
+            url = file(command, kind, why, started, rel.STEPS[-1], rel.git("rev-parse", "--short=12", "HEAD"),
+                       readable(version))
+        except Exception as problem:
+            rel.log(f"==> Couldn't file a GitHub issue about this failure: {problem}")
+        else:
+            rel.log(f"==> This failure is tracked in {url}")
+        raise
+
+
+def readable(version):
+    """The version, or None when what gives it, such as the settings, can't, which may be what stopped the release."""
+    try:
+        return version()
+    except (asc.Failure, SystemExit):
+        return None
