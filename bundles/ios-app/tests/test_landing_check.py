@@ -16,6 +16,7 @@ UI_TESTS = {"ios/AppUITests/LaunchTests.swift": "final class LaunchTests: XCTest
 COVERS = {"LaunchTests": [], "ListTests": ["ios/App/List*"], "RowTests": ["ios/App/List/Row.swift"],
           "FormTests": ["ios/App/Form*"]}
 OTHERS = ["AppKitTests", "AppTests"]
+URL = "git@example.invalid:app.git"
 
 
 class LandingFixture(Fixture):
@@ -39,6 +40,7 @@ class LandingFixture(Fixture):
 
     def setUp(self):
         super().setUp()
+        self.git("remote", "add", "origin", URL)
         self.set_default_branch()
 
     def set_default_branch(self):
@@ -55,9 +57,11 @@ class LandingFixture(Fixture):
         self.check("--landing", check=0)
         self.assertEqual(self.only_testing(), OTHERS + [f"AppUITests/{name}" for name in classes])
 
-    def push(self, commit, remote="0" * 40):
-        return self.run_command(str(self.repo / "bin/pre-push-ios"), "origin", "git@example.invalid:app.git",
-                                input=f"refs/heads/topic {commit} refs/heads/topic {remote}\n", check=False)
+    def push(self, commit, replaced="0" * 40, name="origin", url=URL):
+        """Run the gate as Git does for a push of the commit to a remote by this name, or by its URL, over the branch's
+        commit there."""
+        return self.run_command(str(self.repo / "bin/pre-push-ios"), name, url,
+                                input=f"refs/heads/topic {commit} refs/heads/topic {replaced}\n", check=False)
 
 
 class LandingCheckTests(LandingFixture):
@@ -134,6 +138,45 @@ class LandingCheckTests(LandingFixture):
         self.assertIn("iOS checks passed", self.check("--reuse", check=0).stdout)
         self.assertEqual(self.only_testing(), [])
         self.assertEqual(len(self.records()), 2)
+
+    def test_its_pass_counts_for_a_push_that_names_the_remote_by_its_url(self):
+        # A remote that sorts first, and one whose push URL differs from the one it fetches from.
+        self.git("remote", "add", "fork", "git@example.invalid:fork.git")
+        self.git("remote", "set-url", "--push", "origin", "https://example.invalid/app.git")
+        base = self.git("rev-parse", "HEAD")
+        self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
+        commit = self.commit("Name the form")
+        self.check("--landing", check=0)
+        for branch, replaced in (("a new branch", "0" * 40), ("an existing one", base)):
+            with self.subTest(branch):
+                # As Git does for a push by URL, which has no name.
+                url = "https://example.invalid/app.git"
+                accepted = self.push(commit, replaced, name=url, url=url)
+                self.assertEqual(accepted.returncode, 0, accepted.stderr)
+                self.assertIn("passed bin/check-ios", accepted.stderr)
+        self.write("docs/notes.md", "Notes\n")
+        # A new branch that changes no covered file needs no pass.
+        self.set_default_branch()
+        self.assertEqual(self.push(self.commit("Add notes"), name=url, url=url).stderr, "")
+
+    def test_a_push_its_pass_cannot_cover_says_what_would_work(self):
+        self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
+        commit = self.commit("Name the form")
+        self.check("--landing", check=0)
+        # No configured remote has this URL, which may hold a password.
+        url = "https://ann:secret@example.invalid/app.git"
+        refused = self.push(commit, name=url, url=url)
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("Push by a configured remote's name instead, such as git push origin.", refused.stderr)
+        self.assertNotIn("run bin/check-ios", refused.stderr)
+        self.assertNotIn("secret", refused.stderr)
+        # A landing check chooses its UI tests by origin's default branch, so another remote may need them all.
+        self.git("remote", "add", "fork", "git@example.invalid:fork.git")
+        refused = self.push(commit, name="fork", url="git@example.invalid:fork.git")
+        self.assertIn("Run bin/check-ios in this checkout", refused.stderr)
+        self.check(check=0)
+        for name in ("fork", url):
+            self.assertEqual(self.push(commit, name=name, url=url).returncode, 0)
 
     def test_a_full_pass_counts_for_a_landing(self):
         self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")

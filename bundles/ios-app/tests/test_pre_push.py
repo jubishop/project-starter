@@ -13,6 +13,7 @@ class PrePushTests(Fixture):
     def setUp(self):
         super().setUp()
         # The remote's default branch, from which a new branch's changes count.
+        self.git("remote", "add", "origin", "git@example.invalid:app.git")
         self.base_commit = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/main", self.base_commit)
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
