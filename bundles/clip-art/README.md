@@ -171,6 +171,11 @@ Each item has:
   medicine, sunscreen, batteries, baby formula, and pet food.
 - `synonyms`: lowercase search terms beyond the name, such as the other
   grammatical number, varieties, and other common names, without brand names.
+  No two drawings in a set list the same name or synonym, though they may list
+  one's plural and the other's singular, as mints and mint do. Drawings of
+  different sets may, as both dates and the calendar list `date`, since an app's
+  [order of sets](files/docs/clip-art/README.md#choosing-sets) decides between
+  them.
 
 An app's picker and the on-device model both read the catalog. The model
 matches items to drawings by these names and synonyms, so a synonym also

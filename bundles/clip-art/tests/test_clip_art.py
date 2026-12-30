@@ -134,6 +134,20 @@ class CheckTests(ClipArtFixture):
             "food: apples.svg uses the element image, which the style guide doesn't allow",
             "food: apples.svg's href 'apple.png' must refer to an ID in the drawing"])
 
+    def test_two_drawings_in_a_set_cannot_list_the_same_name(self):
+        def check(*synonyms, home=()):
+            self.write_sets(food=[item("crepes", synonyms=list(synonyms)), item("jalapenos", name="Jalapeños"),
+                                  item("mint"), self.BAG], home=[item("mops", "other", False, synonyms=list(home))])
+            return self.problems()
+
+        for synonym, other in (("mint", "mint"), ("jalapenos", "jalapenos"), ("ja la-peños", "jalapenos")):
+            with self.subTest(synonym):
+                self.assertEqual(check(synonym),
+                                 [f"food: items crepes and {other} both list {other}, so nothing tells them apart"])
+        # Matching tells a plural from its singular, an app's order of sets two sets' drawings, and one drawing may
+        # list a name twice.
+        self.assertEqual(check("mints", "jalapeno", "crêpes", home=["mint"]), [])
+
     def test_sets_an_app_takes_together_cannot_clash(self):
         self.write_sets(food=[item("apples"), self.BAG], home=[item("mops", "other", False)])
         self.assertEqual(self.problems(), [])

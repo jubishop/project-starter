@@ -86,6 +86,15 @@ struct ClipArtCatalogTests {
     #expect(try clipArt().named(text)?.key == key)
   }
 
+  // Without their plurals, roses and mints are another drawing's names, a wine and an herb.
+  @Test(arguments: [
+    ("Roses", "flowers"), ("Rose", "white-wine"), ("Mints", "mints"), ("Mint", "mint"),
+    ("ROSÉS", "flowers"), ("rosé", "white-wine"),
+  ])
+  func aNameListedWithItsPluralComesBeforeOneWithout(text: String, key: String) throws {
+    #expect(try clipArt().named(text)?.key == key)
+  }
+
   // Their last words alone name another drawing, such as orange juice, baby food, or dinner rolls.
   @Test(arguments: [
     ("Lemon juice", "lemons"), ("Pumpkin puree", "pumpkins"), ("Ginger beer", "soda"),
@@ -117,7 +126,8 @@ struct ClipArtCatalogTests {
     ("peanut butter dog treats", "dog-treats", "dog treats"),
     ("Lime Tortilla Chip", "tortilla-chips", "tortilla chip"),
     ("sour cream potato chips", "potato-chips", "potato chips"),
-    ("Tomato Basil Soup", "canned-soup", "soup"),
+    ("Tomato Basil Soup", "canned-soup", "soup"), ("Red roses", "flowers", "roses"),
+    ("Sparkling rose", "white-wine", "rose"),
   ])
   func endingFindsWhatANameEndsIn(text: String, key: String, term: String) throws {
     let ending = try #require(try clipArt().ending(text))
@@ -130,6 +140,7 @@ struct ClipArtCatalogTests {
     ("Popsicles cherry", "ice-pops", "popsicles"),
     ("Dog treats, bacon", "dog-treats", "dog treats"),
     ("Peanut butter powder jar", "peanut-butter-powder", "peanut butter powder"),
+    ("Mints, wintergreen", "mints", "mints"), ("Mint leaves", "mint", "mint"),
   ])
   func beginningFindsWhatANameBeginsWith(text: String, key: String, term: String) throws {
     let beginning = try #require(try clipArt().beginning(text))

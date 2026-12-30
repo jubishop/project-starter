@@ -2,7 +2,8 @@
 """Check the clip art sets in choices/sets/, each a catalog and its drawings, which bin/sync joins for an app.
 
 A set's Packages/ClipArt/catalog.json must list its categories and then its items, grouped in the categories' order and
-sorted by key within each, every key in lowercase kebab case, and say whether each expires. It may name a fallback among
+sorted by key within each, every key in lowercase kebab case, and say whether each expires. No two of its items may
+list the same name or synonym, plural included, whatever its case, accents, and spacing. It may name a fallback among
 its items, which doesn't expire, and that its apps' items are a shopping list's. A drawing belongs to one set, so its
 key is in no other, and a category that several sets have is the same in each. Apps store the keys, so every key in the
 latest release must stay, in its set, since an app may take only that one. They also tell newer drawings by the revision
@@ -20,6 +21,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import unicodedata
 import xml.etree.ElementTree as ElementTree
 
 BUNDLE = Path(__file__).resolve().parent
@@ -42,6 +44,12 @@ ATTRIBUTES = {"id", "d", "cx", "cy", "r", "rx", "ry", "fx", "fy", "x", "y", "wid
               "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "opacity", "offset",
               "stop-color", "stop-opacity", "clip-path", "clip-rule", "href"}
 REFERENCE = re.compile(r"url\(#([^)]*)\)")
+
+
+def as_written(name):
+    """Return a name or synonym as ClipArtCatalog first matches it: without its case, accents, and spacing, but with its
+    plurals."""
+    return "".join(character for character in unicodedata.normalize("NFD", name).lower() if character.isalnum())
 
 
 def check_catalog(catalog):
@@ -72,6 +80,7 @@ def check_catalog(catalog):
             problems.append(f"category {key}'s name must be nonempty, without surrounding spaces")
     keys = []
     used = set()
+    listed = {}
     previous = None
     for index, item in enumerate(items):
         if not isinstance(item, dict) or set(item) != FIELDS:
@@ -107,6 +116,11 @@ def check_catalog(catalog):
                             "spaces")
         elif len(set(synonyms)) != len(synonyms):
             problems.append(f"item {key} lists a synonym twice")
+        elif isinstance(name, str):
+            for term in sorted({as_written(term) for term in (name, *synonyms)}):
+                other = listed.setdefault(term, key)
+                if other != key:
+                    problems.append(f"items {other} and {key} both list {term}, so nothing tells them apart")
     problems += [f"category {key} has no items" for key in order if key not in used]
     if "fallback" in catalog and fallback not in keys:
         problems.append(f"the fallback {fallback!r} isn't an item")
