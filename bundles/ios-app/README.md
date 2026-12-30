@@ -100,7 +100,7 @@ describes.
 ## Swift checks and the second-Mac lane
 
 The bundle syncs `.swift-format`, the identical rules PodHaven and Screenr
-kept, and four commands into `bin/`, which the adopter page's
+kept, and five commands into `bin/`, which the adopter page's
 [settings](files/docs/ios-app/README.md#swift-checks) configure; each
 command's docstring gives its options. The
 [design record](../../docs/template-design.md#ios-app-swift-checks-and-second-mac-lane--2026-12-16)
@@ -159,6 +159,8 @@ pass and the gate's approval.
   stop on and gives `bin/check-application` 5, so it ends that first, which a
   SIGKILL would leave running. After Ctrl-C, which reaches the gate itself,
   the release waits as long before it sends the SIGTERM.
+- `bin/test-ios` runs [part of the tests](#focused-runs) and records no pass.
+  `bin/_ios_tests.py` runs its tests and the check's by the same rules.
 - `bin/pre-push-ios` refuses a push that changes the
   [covered files](#evidence) without a recorded pass for them, at once,
   without running the check.
@@ -402,6 +404,40 @@ The folder's mode has to stay 0555, even right before a deletion, which can fail
 leave a Simulator that later checks clone. The primary Mac's `build-slots` also takes a
 Simulator whose folder is writable for an unmuted one, and refuses unattended tests on
 it.
+
+### Focused runs
+
+A check ran in a lane of the second Mac, but a focused run of a few tests, or of
+a new test on the code from before its fix, only on the primary one, where it
+waited in line for a build slot. So workers each wrote a throwaway script to run
+one in a lane ([issue #336](https://github.com/jubishop/project-starter/issues/336)).
+`bin/test-ios` does it for them, with the check's own code for the
+[lanes](#second-mac), slots, Simulators, and results:
+
+- **What goes to the lane is a commit.** The lane checks out a commit, so the
+  command makes one of the working tree, through a copy of the index, which
+  leaves the checkout, its index, and its branches alone. No ref here holds it, so
+  Git deletes it in time. Its author and date are fixed, so the same files make the
+  same commit.
+- **An older revision gets this checkout's tools,** those in `TOOLS`, since it may
+  lack the command or hold an older form. `--with` adds other files, such as the
+  new test. The revision keeps its own settings, and one from before
+  `moreTestPlans` needs none.
+- **An older revision runs here in a checkout of its own,** under `.build/xcode/`,
+  so the working tree stays as it is. Its build output goes with it, since
+  a full copy for each such run could fill the disk. In a lane, which has a
+  checkout already, it builds on the lane's.
+- **It takes only `xcodebuild`'s options that choose or repeat tests.** Another
+  destination, worker count, or build folder would break the lane's limits.
+- **It runs only on a Simulator.** Tried on My Mac on 2026-12-29, a run held its lane
+  idle while another check's tests held the My Mac test lock, and
+  [jubishop/podhaven#1402](https://github.com/jubishop/podhaven/issues/1402) retires
+  the last app that tests there.
+- **It waits for a lane or for this checkout,** which a check or another focused run
+  may hold, since only a run here uses the checkout's build output.
+- **It records nothing,** neither a pass nor a failed test, since it may run code
+  that no commit on a branch holds.
+- **The tests' variables go along as arguments,** since ssh passes none on.
 
 ### Further test plans
 
@@ -826,6 +862,9 @@ handed over during a try stays unused until the try ends, usually in seconds.
 
 ### Second Mac
 
+[Focused runs](#focused-runs) go there as checks do, by the same rules, through
+`LaneRun` in `bin/_ios_lane.py`.
+
 When the Git config key that `testHostConfig` names holds an SSH
 destination, a check whose covered files and check scripts match `HEAD` runs
 there when one of its lanes is free, or here once it has both a
@@ -903,8 +942,9 @@ stop a check or a release's gate, the push gate, and the lanes: a pass and a
 failure there, two checks at once, the Simulator limit, the shared mirror, My
 Mac tests that wait for each other, each refusal, a busy host, a wait for
 whichever frees first, a lane or a validation or build slot, and a connection
-lost while the check runs or as its evidence comes back.
-`tests/test_more_plans.py` covers further test plans.
+lost while the check runs or as its evidence comes back. `tests/test_test_ios.py`
+covers focused runs on both Macs, and `tests/test_more_plans.py` further test
+plans.
 
 ## TestFlight and App Store releases
 

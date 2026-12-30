@@ -79,9 +79,11 @@ exception, with its reason; those win.
   and runs under a `.timeLimit`, so broken behavior fails its own test rather
   than hang the run. A bare continuation and `Task.value` ignore cancellation;
   wait on an `AsyncStream`.
-- **Simulators:** never use a shared booted Simulator. `bin/check-ios` makes
-  its own; for anything else, make one with `bin/new-simulator`, and delete it
-  after.
+- **Focused runs:** run part of the tests with `bin/test-ios`, which also runs
+  them on the second Mac, never with `xcodebuild` directly.
+- **Simulators:** never use a shared booted Simulator. `bin/check-ios` and
+  `bin/test-ios` make their own; for anything else, make one with
+  `bin/new-simulator`, and delete it after.
 <!-- project-starter:end -->
 
 ## This app

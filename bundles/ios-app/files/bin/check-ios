@@ -40,29 +40,30 @@ When tests fail a check whose pass would count, and not from outside, they are r
 failure text. The next check of those files, scripts, and toolchain, in any worktree, that passes with these tests, or
 whose --reuse finds a pass that ran them, reports them once as flaky, and passes all the same.
 With --landing, the check runs everything but the testPlan setting's UI tests that the change since the default branch
-can't affect, which bin/_ios_ui_tests.py chooses by the uiTestMap setting's map. Its pass is recorded apart, with the UI tests it ran, and
-counts only for landings: for --landing with --reuse or --verify, and for bin/pre-push-ios. A release needs a full
-check's pass, which counts for a landing too. Without a map, or a default branch to compare with, a landing check is a
-full one.
+can't affect, which bin/_ios_ui_tests.py chooses by the uiTestMap setting's map. Its pass is recorded apart, with the UI
+tests it ran, and counts only for landings: for --landing with --reuse or --verify, and for bin/pre-push-ios. A release
+needs a full check's pass, which counts for a landing too. Without a map, or a default branch to compare with, a landing
+check is a full one.
 
 With --reuse, the check skips itself when such a pass is under 7 days old, and --verify only reports whether one
 exists. bin/pre-push-ios refuses a push that changes the covered files without one. The CHECK_SCRIPTS aren't covered
 files, so a change to them alone needs no pass to push, though it makes --reuse run the check again.
 
-One check at a time runs in a checkout; another waits, as it does for a run of bin/test-ios here. Then, where the Git config key that testHostConfig names
-holds a second Mac's SSH destination, a check of a commit whose covered files and scripts match HEAD runs there
-whenever one of that Mac's lanes is free, and otherwise here once a validation slot and a build slot here are, waiting
-for whichever comes first; its output streams back, its evidence comes back into .build/xcode/check/, and a pass there
-is recorded here. It stays here, saying why, when the second Mac is unreachable, has no one logged in at its desktop,
-refuses commands there, runs another Xcode, or lacks home-infra's lane lock helper, and comes back here when the run
-ends without a result. When the connection fails during the run, the check fetches the result over a new one if the run
-had ended, or else starts over once, in the first lane or slots to free. A failure there fails the check. On this Mac,
-the check holds one of the Mac-wide validation slots that every ios-app adopter shares while it works. Where xcodebuild
-on PATH is a wrapper that limits builds Mac-wide, it then takes one build slot through the wrapper after the format
-check and holds it to the end, so no step waits for one within its time limit (bin/_ios_build_slot.py), and while it waits
-for that slot, it gives its validation slot back. It runs at most its lane's limit of Simulators at once, or here
-IOS_APP_SIMULATORS_ALONE, 3 by default, or while another check holds a validation slot,
-IOS_APP_SIMULATORS_BESIDE_ANOTHER, 2 by default; a test plan whose tests can run in parallel uses that many.
+One check at a time runs in a checkout; another waits, as it does for a run of bin/test-ios here. Then, where the Git
+config key that testHostConfig names holds a second Mac's SSH destination, a check of a commit whose covered files and
+scripts match HEAD runs there whenever one of that Mac's lanes is free, and otherwise here once a validation slot and a
+build slot here are, waiting for whichever comes first; its output streams back, its evidence comes back into
+.build/xcode/check/, and a pass there is recorded here. It stays here, saying why, when the second Mac is unreachable,
+has no one logged in at its desktop, refuses commands there, runs another Xcode, or lacks home-infra's lane lock helper,
+and comes back here when the run ends without a result. When the connection fails during the run, the check fetches the
+result over a new one if the run had ended, or else starts over once, in the first lane or slots to free. A failure
+there fails the check. On this Mac, the check holds one of the Mac-wide validation slots that every ios-app adopter
+shares while it works. Where xcodebuild on PATH is a wrapper that limits builds Mac-wide, it then takes one build slot
+through the wrapper after the format check and holds it to the end, so no step waits for one within its time limit
+(bin/_ios_build_slot.py), and while it waits for that slot, it gives its validation slot back. It runs at most its
+lane's limit of Simulators at once, or here IOS_APP_SIMULATORS_ALONE, 3 by default, or while another check holds a
+validation slot, IOS_APP_SIMULATORS_BESIDE_ANOTHER, 2 by default; a test plan whose tests can run in parallel uses that
+many.
 
 Each step starts with the same soft limit on open files, whichever Mac runs it. It runs under a supervisor that
 stops every process it started when the step outlasts its time limit, prints nothing for 15 minutes, or the check

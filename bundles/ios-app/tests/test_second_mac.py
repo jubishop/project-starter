@@ -3,11 +3,12 @@
 The fake runs each remote command with /bin/sh in a session of its own, in the host's home folder, with the host's
 fakes for home-infra's lane lock helper and for the commands only the host's desktop session takes ahead of the fake
 Xcode tools on PATH. It passes on the check's environment, but for the TEST_RUNNER_ variables, which ssh passes no more
-than the rest, with each variable spelled REMOTE_* replacing its unprefixed one there, and relays its input to the session, closing the session's input when its own ends. A SIGTERM ends
-it with 255, as it does ssh. While the file FAKE_SSH_DROPS names holds a number above 0, each connection that a check's
-evidence comes back on fails once that begins, taking 1 off. A connection that fetches a check's result waits until the
-file FAKE_SSH_HOLD_FETCH names exists, when it's set, after it writes .started beside it. When FAKE_SSH_LOST names a
-file, the connection that would run a check there makes it, and that one and each later one finds the host unreachable.
+than the rest, with each variable spelled REMOTE_* replacing its unprefixed one there, and relays its input to the
+session, closing the session's input when its own ends. A SIGTERM ends it with 255, as it does ssh. While the file
+FAKE_SSH_DROPS names holds a number above 0, each connection that a check's evidence comes back on fails once that
+begins, taking 1 off. A connection that fetches a check's result waits until the file FAKE_SSH_HOLD_FETCH names exists,
+when it's set, after it writes .started beside it. When FAKE_SSH_LOST names a file, the connection that would run a
+check there makes it, and that one and each later one finds the host unreachable.
 """
 
 import ast

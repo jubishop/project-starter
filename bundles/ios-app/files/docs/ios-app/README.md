@@ -8,6 +8,8 @@ not here. The bundle gives an iOS app built with Xcode and Swift packages:
 - Swift checks: `bin/format-swift` and the rules in `.swift-format`,
   `bin/check-ios`, which can run on a second Mac, `bin/check-swift-results`,
   and the push gate `bin/pre-push-ios`.
+- `bin/test-ios`, which runs [some of the tests](#focused-runs), on the second
+  Mac too.
 - `bin/new-simulator`, which makes a
   [Simulator for your own work](#simulators-of-your-own).
 - Release commands: `bin/testflight`, its alias `bin/shipit`,
@@ -103,6 +105,30 @@ the [release commands](#releases) share `project`, `scheme`, and
 | `uiTestMap` | The path of the [map](#landing-checks) by which a landing check chooses UI tests, such as `ios/ui-tests.json`; `""` to run them all |
 | `testHostConfig` | The Git config key that holds the second Mac's SSH destination, such as `app.testHost` |
 | `testLane` | The name the adopter's checks go by in the second Mac's lanes, such as `app`, which no other app there uses |
+
+#### Focused runs
+
+Run part of the tests with `bin/test-ios`, not with `xcodebuild` yourself. It
+takes a lane on the second Mac or a slot on this one, whichever is free first,
+makes and deletes its Simulator, and holds the run to the check's rules:
+
+```sh
+# The working tree as it is, uncommitted changes and new files included.
+bin/test-ios -only-testing:AppUITests/ListTests
+# A new test on the code from before its fix, where it should fail.
+bin/test-ios --at HEAD~1 --with ios/AppUITests/ListTests.swift \
+  -only-testing:AppUITests/ListTests/testAdd
+# A test that may be flaky, until it fails.
+bin/test-ios -only-testing:AppUITests/ListTests/testAdd \
+  -test-iterations 20 -run-tests-until-failure
+```
+
+It prints each test that failed, with why, and names a folder of
+`.build/xcode/tests/` that holds the logs and the result bundle, wherever it ran.
+Set a variable for the tests with the prefix `TEST_RUNNER_`, which they see
+without it. Files that a test writes elsewhere on the second Mac stay there, so
+attach what you need to the test's result. Stopping the command stops its run on
+either Mac. It records no pass: only `bin/check-ios` does.
 
 #### Further test plans
 
@@ -210,8 +236,8 @@ test can still read its speech. Each system sound ends at once, and an app's
 audio plays silently, at an output volume of 0, once the app activates its
 `AVAudioSession`. Audio that an app plays without that is still heard.
 
-Make a Simulator for anything else with
-[`bin/new-simulator`](#simulators-of-your-own), which is muted too.
+So are those of a [focused run](#focused-runs), and for anything else, make one
+with [`bin/new-simulator`](#simulators-of-your-own), which is muted too.
 
 When tests fail only because something stopped their runner, as quitting
 Xcode's Simulator app does, or because a Simulator didn't launch it, the check
@@ -290,15 +316,14 @@ way, instead of skipping it.
 
 #### Simulators of your own
 
-To try the app or run one test outside `bin/check-ios`, make a Simulator with
-`bin/new-simulator` and delete it once done. Its name says whose it is, and its
-UDID is all the command prints on standard output:
+To try the app, make a Simulator with `bin/new-simulator` and delete it once done.
+[Focused runs](#focused-runs) of tests make their own. Its name says whose it is,
+and its UDID is all the command prints on standard output:
 
 ```sh
 udid=$(bin/new-simulator app-dev)
 xcrun simctl boot "$udid"
-# Install and launch the app, or run a test with
-# -destination "platform=iOS Simulator,id=$udid".
+# Install and launch the app.
 xcrun simctl delete "$udid"
 ```
 
