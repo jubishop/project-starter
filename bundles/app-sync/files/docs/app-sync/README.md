@@ -203,7 +203,7 @@ func recordsToErase(
 - **A unit can come twice,** as after a lost response. The second time, `records`
   holds only what stayed the first time, so decide by what it holds, never by what
   is missing.
-- **A server from before 4.63.0** takes up no erasure, so it waits on the phone, with
+- **A server from before 4.64.0** takes up no erasure, so it waits on the phone, with
   the person's other edits going ahead, until the server is updated.
 
 **The server's own code,** such as a daily service, erases records in a write
