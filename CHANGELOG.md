@@ -16,7 +16,8 @@ and "Mints" the herb.
   without them, also in the words that begin or end a longer name, as in "red roses". "Rose" is
   still the wine, and "Mint" the herb. See
   [how matching works](bundles/clip-art/files/docs/clip-art/README.md#how-matching-works).
-- **A few names that run together match too,** such as "potpies" and "pullups".
+- **More names match without asking the model:** those that run together, such as "potpies" and
+  "pullups", and those with a stray apostrophe, such as "egg's". "Rose's" is flowers too.
 - **The catalog's `revision` is 3,** so an app that keeps it with each pick knows to pick again.
 
 Here, `check-clip-art` now refuses two drawings in a set that list the same name, plural included.
@@ -48,10 +49,14 @@ the app's path for production code, with `bin/check --full`. No app's code has t
   this release's, for each app's sets. Only "Mints" and "roses" get another drawing, and in Pantry
   Dates only "Mints". The 1,201 shopping items that 4.60.0 was tried on, and the products that the
   on-device model took them for then, all match as before.
+- **Every other way to split those names into words** was matched with both too: no other drawing
+  changes. The on-device model, asked with both about 28 names such as "Rose's lime juice", "Four
+  Roses", and "Frank's", gave none a worse one.
 - **The apps:** in disposable clones synced to this release, the package tests of Groceries and
-  Pantry Dates, and Groceries' tests of its `bin/check-application`, passed with no app change.
-  Groceries' test of stopping `ios/Screenshots/retake` failed once there on a busy Mac, and passed
-  three times without the sync, which changes nothing that it uses. Routines has no code yet.
+  Pantry Dates, and Groceries' tests of its `bin/check-application` and `ios/Screenshots/retake`,
+  passed with no app change. The last had failed once on a busy Mac, for a reason that this release
+  has no part in ([jubishop/groceries#199](https://github.com/jubishop/groceries/issues/199)).
+  Routines has no code yet.
 
 ## 4.62.0 — 2026-12-30
 
