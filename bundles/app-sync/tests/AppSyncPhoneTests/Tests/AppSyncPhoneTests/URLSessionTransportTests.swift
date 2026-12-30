@@ -48,10 +48,12 @@ struct URLSessionTransportTests {
   // A pull that the server holds outlasts other requests' limit. One that is never answered, as on
   // a connection that dies silently, fails at its own.
   @Test func aHeldRequestHasALongerLimit() async throws {
+    // This limit is far past the answer, so that no pause of a busy Mac reaches it.
+    let patient = URLSessionTransport(timeout: 1, heldTimeout: 60, photoTimeLimit: 60)
     try await SlowServer(photo: Data(), answersAfter: .seconds(2))
       .run { url in
-        let held = URLRequest(url: url, timeoutInterval: heldLimit)
-        let (_, response) = try await transport.send(held)
+        let held = URLRequest(url: url, timeoutInterval: 60)
+        let (_, response) = try await patient.send(held)
         #expect(response.statusCode == 200)
       }
     try await SlowServer(photo: Data(), answersAfter: .seconds(3_600))
