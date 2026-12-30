@@ -48,9 +48,13 @@ the same gap, which an issue in each has use `released()` once this release is t
 - **Against the old code:** tests that send the first stop as each of these cleanups begins failed
   on 4.62.0's code, each with what that cleanup should have deleted left behind.
 - **Every moment:** with the tools they run faked, the functions that hold each of these cleanups
-  got their first stop before every bytecode instruction in turn. 4.62.0's left something behind at
-  63 to 186 moments each, and this release's at none of 5,646. Each stop still raised
-  `KeyboardInterrupt`.
+  got their first stop before every bytecode instruction in turn. 4.62.0's each left something
+  behind at some of them, and this release's at none. Each stop still raised `KeyboardInterrupt`.
+- **While they work:** the only waits that newly hold stops back are for commands that have ended
+  and for `caffeinate`, which a check on My Mac has just told to end.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this release's code, their Python tests that touch the changed files passed. Pantry Dates and
+  Routines have none.
 
 ## 4.64.0 — 2026-12-30
 
