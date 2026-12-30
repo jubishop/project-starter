@@ -604,7 +604,7 @@ class SyncTests(unittest.TestCase):
                 self.assertIn("files not compared: .project-starter.json: bundles.art.parts must list",
                               self.status(self.base, source)["adopter"])
         choose(["food", "home"])
-        self.assertEqual({path for path, data in snapshot(repo).items() if before.get(path) != data}, set())
+        self.assertEqual(snapshot(repo), before)
 
         # Removing the bundle removes the chosen files.
         manifest = self.manifest(repo)
