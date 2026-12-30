@@ -42,8 +42,9 @@ the same gap, which an issue in each has use `released()` once this release is t
 
 - **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
   `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3, Git 2.98.0, and Xcode
-  27.3, and the bundles' Swift tests, on a Simulator that `test-swift` made and deleted.
-  `bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+  27.3, and the bundles' Swift tests, those for iOS on a Simulator that `test-swift` made and
+  deleted. `bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git
+  2.56.1.
 - **Against the old code:** tests that send the first stop as each of these cleanups begins failed
   on 4.62.0's code, each with what that cleanup should have deleted left behind.
 - **Every moment:** with the tools they run faked, the functions that hold each of these cleanups
