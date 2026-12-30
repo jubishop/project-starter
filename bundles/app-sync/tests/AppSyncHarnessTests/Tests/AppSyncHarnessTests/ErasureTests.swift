@@ -249,7 +249,12 @@ struct ErasureTests {
         #expect(try ann.records().isEmpty)
         #expect(!server.has(beach))
 
+        // It is back with its photo even before that goes up.
         ann.olderLink.use(olderServer: false)
+        #expect(await ann.engine.sync() == .synced)
+        #expect(try ann.record(.task, shed)?.photos == [PhotoAddress.of(beach)])
+        #expect(!server.has(beach))
+
         #expect(try await server.settle(ann, ben) == [])
         for phone in [ann, ben] {
           #expect(try phone.text(.title, of: .task, shed) == "Paint it blue")
