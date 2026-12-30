@@ -1001,6 +1001,8 @@ class SyncTests(unittest.TestCase):
                 synced = self.sync("--dry-run", "--ref", "WORKTREE", str(repo)).stdout
                 self.assertEqual(set(re.findall(r"\b(sentry\w+) \(", synced)), named)
                 self.assertIn(" scheme (The app's shared Xcode scheme", synced)
+                # An optional one, which this adopter lacks too.
+                self.assertNotIn("moreTestPlans", synced)
 
     def test_the_ios_app_bundle_syncs_its_telemetry_package_as_production_code(self):
         package = ROOT / "bundles/ios-app/files/Packages/AppTelemetry"

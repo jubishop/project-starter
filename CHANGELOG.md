@@ -3,7 +3,7 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
-## 4.62.0 — 2026-12-29
+## 4.62.0 — 2026-12-30
 
 ### Synced
 
@@ -49,6 +49,9 @@ that path.
    `docs/swift-validation.md`, `docs/carplay-validation.md`, and `README.md` in PodHaven, and
    `ios/README.md` in Screenr. For tests on a Simulator, give `bin/test-ios` instead. PodHaven's
    tests on My Mac, where the command doesn't run, keep theirs.
+3. **Screenr:** in the sync's commit, have `minutes()` in `tests/test_ios_test_waits.py` read
+   `bin/_ios_tests.py` instead of `bin/check-ios`, or its check fails: `QUIET_MINUTES` and
+   `BUILD_MINUTES`, which that test reads, moved there.
 
 PodHaven's own timing and database suites keep running as they do now, until
 [jubishop/podhaven#1402](https://github.com/jubishop/podhaven/issues/1402) moves them into plans.
@@ -79,8 +82,10 @@ PodHaven's own timing and database suites keep running as they do now, until
 - **Timing on both Macs:** PodHaven's OPML and Siri suites stayed within half of each budget on
   both. The longest that the main thread stayed busy, whose budget is 250 ms, was 123 ms on the
   primary Mac and 116 ms on the second, where they also ran beside a check in the other lane.
-- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced
-  to this code without the setting, the tests that cover their use of the changed files passed.
+- **Adopters:** disposable clones of all seven, synced to this code without the setting, passed
+  `bin/check --documents-only` and their Python tests that touch the changed files. Pantry Dates and
+  Routines have none. Screenr's `tests/test_ios_test_waits.py` first failed, and passed after the
+  step above.
 
 ## 4.61.0 — 2026-12-29
 
