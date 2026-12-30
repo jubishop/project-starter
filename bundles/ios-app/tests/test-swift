@@ -12,7 +12,7 @@ crashes a small program for real, on the Mac, and checks what that sends (crash_
 results stay in .cache/swift in this checkout, and the packages Xcode resolved are removed after each run. Needs Xcode
 with an iOS Simulator runtime, on Apple silicon.
 """
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 import os
 from pathlib import Path
 import re
@@ -69,10 +69,19 @@ def runs_on_mac(package):
     return ".macOS(" in manifest and ".iOS(" not in manifest
 
 
+def give_progress():
+    """Tell a suite runner that a package's tests ended. One such as merge preparation's stops a check that seems hung,
+    and a change to the file it names in RUN_SUITES_PROGRESS tells it that a slow one still gets somewhere."""
+    if progress := os.environ.get("RUN_SUITES_PROGRESS"):
+        with suppress(OSError):
+            Path(progress).touch()
+
+
 def test_on_mac(package):
     print("Testing " + package.name + " on the Mac.", flush=True)
     subprocess.run(["swift", "test", "--quiet", "--scratch-path", str(CACHE / "macOS" / package.name)], cwd=package,
                    check=True)
+    give_progress()
 
 
 def main():
@@ -118,6 +127,7 @@ def test_in_simulator(packages, crashes):
                                     "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
                                     "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
                                     "-resultBundlePath", str(results)], cwd=package, check=True)
+                    give_progress()
                 if crashes:
                     crash_text.run(HERE / "CrashText", CACHE)
         finally:

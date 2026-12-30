@@ -105,7 +105,11 @@ slow, as on a busy Mac, goes on, while one with a hung test stops. Without that
 variable, as in CI or by hand, nothing is touched. On 2026-12-28, before the
 sign, a busy Mac's check was stopped with its tests still passing
 ([jubishop/zshrc#1183](https://github.com/jubishop/zshrc/issues/1183)).
-The Swift package tests, which run after the suites, give no sign.
+The Swift package tests, which run after the suites, give the sign as each
+package's tests end. On the maintainer's Mac, a build that waits in line for its
+[build slot](../bundles/ios-app/README.md#validation-and-build-slots-together) gives it
+too, so a long line doesn't stop the check
+([jubishop/zshrc#1189](https://github.com/jubishop/zshrc/issues/1189)).
 
 Since 2.0.0, the behavior suite runs only here, against copies of the starter
 itself, so adopter documents never become test fixtures. It covers:

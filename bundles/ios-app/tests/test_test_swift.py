@@ -38,7 +38,21 @@ FOREIGN = {"name": "iPhone 18 Pro", "udid": "FOREIGN-UDID", "state": "Shutdown"}
 # The Simulator every run shared before each had its own, which a run deletes unless a run of that version is using it.
 SHARED = {"name": "Project Starter Swift tests", "udid": "SHARED-UDID", "state": "Shutdown"}
 
-XCODEBUILD = f"XCODE = {XCODE!r}" + r'''
+# Reports whether test-swift gave a suite runner its sign of progress since a package's tests last began.
+SIGNED = r'''
+import os
+
+
+def signed():
+    try:
+        os.remove(os.environ.get("RUN_SUITES_PROGRESS", ""))
+    except FileNotFoundError:
+        return False
+    return True
+
+
+'''
+XCODEBUILD = SIGNED + f"XCODE = {XCODE!r}" + r'''
 import json, os, signal, subprocess, sys, time
 args = sys.argv[1:]
 if args == ["-version"]:
@@ -71,7 +85,7 @@ if simulator()["state"] == "Booted":
     sys.exit("Another test run is using Simulator " + udid)
 simctl("bootstatus", udid, "-b")
 with open(os.environ["FAKE_TESTED"], "a") as stream:
-    stream.write(json.dumps({**simulator(), "package": os.path.basename(os.getcwd())}) + "\n")
+    stream.write(json.dumps({**simulator(), "package": os.path.basename(os.getcwd()), "signed": signed()}) + "\n")
 time.sleep(float(os.environ.get("FAKE_TEST_SECONDS", "0")))
 simctl("shutdown", udid)
 sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
@@ -79,11 +93,11 @@ sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
 
 
 # Notes the package tested on the Mac beside those tested on a Simulator.
-SWIFT = r'''
+SWIFT = SIGNED + r'''
 import json, os, sys
 assert sys.argv[1] == "test", sys.argv
 with open(os.environ["FAKE_TESTED"], "a") as stream:
-    stream.write(json.dumps({"name": "Mac", "package": os.path.basename(os.getcwd())}) + "\n")
+    stream.write(json.dumps({"name": "Mac", "package": os.path.basename(os.getcwd()), "signed": signed()}) + "\n")
 sys.exit(int(os.environ.get("FAKE_TEST_STATUS", "0")))
 '''
 
@@ -228,6 +242,19 @@ class TestSwiftTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertNotIn("Cloned", output)
         self.assertNotIn("passed", output)
+
+    def test_a_suite_runner_gets_a_sign_as_each_packages_tests_end(self):
+        # One such as merge preparation's stops a check that gives none for 45 minutes, as a slow series of packages
+        # could (jubishop/zshrc#1189).
+        for name, platform in (("OneTests", ".macOS(.v26)"), ("TwoTests", ".macOS(.v26)"),
+                               ("ThreeTests", ".iOS(.v26)"), ("TwelveTests", ".iOS(.v26)")):
+            self.add_package("checkout", "app-sync", name, platform)
+        progress = self.work / "suite.progress"
+        status, output = self.finish(self.start("checkout", TEST_SWIFT, "app-sync", RUN_SUITES_PROGRESS=str(progress)))
+        self.assertEqual(status, 0, output)
+        self.assertEqual([(run["package"], run["signed"]) for run in self.packages_tested()],
+                         [("OneTests", False), ("TwoTests", True), ("ThreeTests", True), ("TwelveTests", True)])
+        self.assertTrue(progress.exists())
 
     def test_each_package_starts_without_the_packages_resolved_for_another(self):
         # A killed run leaves its packages, and this run's first package leaves its own for the second.
