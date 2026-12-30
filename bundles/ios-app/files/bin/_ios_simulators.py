@@ -315,7 +315,8 @@ def renew_tasks(udid):
         age = timedelta(seconds=time.time() - record.stat().st_mtime)
         stored[TASK_DATES] = {task: ran + age for task, ran in stored[TASK_DATES].items()}
         record.write_bytes(plistlib.dumps(stored, fmt=plistlib.FMT_BINARY))
-    except (SimulatorFailure, OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
+    except Exception as error:
+        # A damaged record can fail to parse in ways that plistlib doesn't document. A stop isn't an Exception.
         print("The Simulator may take longer to set itself up, since its background tasks could not be renewed: "
               f"{error!r}", flush=True)
 

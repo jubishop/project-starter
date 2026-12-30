@@ -315,9 +315,12 @@ Clones of a template over a day old take somewhat longer to set themselves up
 ([issue #296](https://github.com/jubishop/project-starter/issues/296)). A
 Simulator records when each background task last ran, in
 `data/Library/Preferences/com.apple.xpc.activity2.plist`, and a clone keeps the
-template's dates. By the intervals that iOS 27.3 declares, about 35 of its
-repeating tasks are due after 16 hours and 96 after 24, since 64 are daily. So
-`renew_tasks()` moves the dates in each new clone forward by the template's age.
+template's dates. By the interval or delay that iOS 27.3 declares for each, 19 of
+its 119 repeating tasks are due within 16 hours and 95 within 24, since 76 are
+daily. So `renew_tasks()` moves the dates in each new clone forward by the
+template's age. One such clone, booted until it settled, still held 161 of its 210
+dates, so iOS reads them. A record that is missing, damaged, or in another form
+only costs a line of output.
 
 On 2026-12-30, 18 pairs of clones booted side by side on the M5 Pro, at peak load
 averages of 180 to 551. In each pair, one clone's dates were over a day old:
@@ -335,7 +338,11 @@ averages of 180 to 551. In each pair, one clone's dates were over a day old:
   turned on, the old dates were later in 11, by a median of 24 seconds, but one pair
   whose app launched late hides that in the average. The first count was chosen after
   three pairs, and pairs were added as the results came in, so chance is somewhat
-  likelier than that.
+  likelier than that. In the 11 of the 13 booted after that choice, the old dates were
+  later in 9, again by a median of 20 seconds.
+- **Moving the dates saves time, not work.** In the 13 pairs, clones with old dates used a
+  median of 299 core-seconds and the others 303, but VoiceOver
+  [waits behind](#simulators-that-have-just-booted) fewer tasks.
 - **Double taps** don't tell them apart. In the 18 pairs, clones with old dates lost 72
   of 720 and the others 64, nearly all of them in four clones.
 - **Why not make the template again each day:** that takes a build slot, two minutes,

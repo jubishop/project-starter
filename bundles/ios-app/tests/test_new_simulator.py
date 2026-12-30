@@ -79,7 +79,8 @@ class NewSimulatorTests(NewSimulators):
     def test_makes_a_simulator_whose_background_tasks_it_cannot_read_and_says_so(self):
         record = self.record(TEMPLATE["udid"])
         record.parent.mkdir(parents=True)
-        for text in (b"not a property list", plistlib.dumps({}), plistlib.dumps({"ActivityBaseDates": ["daily"]}),
+        for text in (b"not a property list", plistlib.dumps({})[:-9], plistlib.dumps({}),
+                     plistlib.dumps({"ActivityBaseDates": ["daily"]}),
                      plistlib.dumps({"ActivityBaseDates": {"daily": "yesterday"}})):
             with self.subTest(text):
                 record.write_bytes(text)

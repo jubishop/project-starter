@@ -13,8 +13,8 @@ overdue**
 template's record of when each task last ran, and most repeat daily, so clones of a template over a
 day old had them all to run as they booted. `bin/check-ios`, `bin/test-ios`, and
 `bin/new-simulator` now move those dates forward in each clone. On a busy M5 Pro, VoiceOver then
-first moved about 20 seconds sooner, though the Mac's load matters far more. If an iOS update
-changes the record, they print a line and go on. Templates stay as they are, and none is made
+first moved about 20 seconds sooner, though the Mac's load matters far more. If the record is
+missing or damaged, or an iOS update changes it, they print a line and go on. Templates stay as they are, and none is made
 again. An adopter that doesn't enable the bundle receives only the new version.
 
 ### Manual follow-up
