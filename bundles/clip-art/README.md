@@ -89,10 +89,13 @@ decided:
 - **A job is pictured by its tool or place,** such as a rake or a hot tub, which
   reads at list-row size and also suits a shopping list.
 - **`household`'s synonyms stay narrow,** as [the catalog](#catalog) describes,
-  since Groceries matches food against them too. Of 102 made-up shopping items,
-  most of them chosen to collide, 10 got another drawing than before: 8 a better
-  or equal one, while a grill brush lost its scrub brush and bath salts got the
-  bathtub.
+  since Groceries matches food against them too. Of 1,064 made-up shopping items,
+  most of them chosen to collide, 75 got another drawing than before, and no food
+  got a job's. At first a grill brush lost its scrub brush, garden burgers got the
+  garden hose, and cooking sherry got the cooking pot, so each is now a synonym of
+  the right drawing. Bath salts and bathroom spray get the bathtub. Bath salts had
+  the fallback, which no synonym can give back, and wherever `bathroom spray` went
+  among the all-purpose cleaner's synonyms, other cleaners got worse drawings.
 - **The model's wording stays.** With the real drawings, 102 of the 111 names of
   routines tried on the stand-in, which got 88, got a fitting one. The synonyms
   were chosen with those names in view. Of 68 names written before any result,

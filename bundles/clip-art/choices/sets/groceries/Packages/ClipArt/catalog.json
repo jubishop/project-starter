@@ -2336,7 +2336,7 @@
       "name": "Veggie burgers",
       "category": "frozen",
       "expires": true,
-      "synonyms": ["veggie burger", "plant based burgers", "meatless burgers", "black bean burgers"]
+      "synonyms": ["veggie burger", "plant based burgers", "meatless burgers", "black bean burgers", "garden burgers"]
     },
     {
       "key": "apple-juice",
@@ -2511,7 +2511,7 @@
       "name": "White wine",
       "category": "drinks",
       "expires": true,
-      "synonyms": ["chardonnay", "sauvignon blanc", "pinot grigio", "riesling", "rose"]
+      "synonyms": ["chardonnay", "sauvignon blanc", "pinot grigio", "riesling", "rose", "cooking sherry"]
     },
     {
       "key": "grocery-bag",

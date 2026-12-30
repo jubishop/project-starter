@@ -19,8 +19,10 @@ In the `clip-art` bundle, **the `universal` set has its first 45 drawings, and `
   toolbox, and the like.
 - **The catalog's `revision` is 2,** so an app that keeps it with each pick knows to pick again.
 
-Every earlier drawing and item stays as it was. An adopter that doesn't enable the bundle
-receives only the new version.
+Every earlier drawing stays as it was, and so does every earlier item but for one more synonym
+on three: `grill brush` on the scrub brush, `garden burgers` on veggie burgers, and
+`cooking sherry` on white wine. Each would otherwise lose its drawing or get a household job's.
+An adopter that doesn't enable the bundle receives only the new version.
 
 ### Manual follow-up
 
@@ -45,16 +47,19 @@ the app's path for production code, with `bin/check --full`. No app's code has t
 - **The drawings:** each was looked at large and at list-row size, on light and dark, and then
   beside the older household ones. Xcode's `actool` compiled them all without a warning.
 - **The three apps:** in disposable clones synced to this release with their sets recorded, every
-  earlier drawing and item stayed the same. Groceries and Pantry Dates gained the 23 household
-  jobs and kept the grocery bag as the fallback, and Routines got the checklist.
+  earlier drawing and item stayed the same but for those synonyms. Groceries and Pantry Dates
+  gained the 23 household jobs and kept the grocery bag as the fallback, and Routines got the
+  checklist.
 - **Names of routines:** with `universal` and `household` and the on-device model of macOS 27.0.1,
   102 of 111 made-up names got a fitting drawing, such as the suitcase for packing for a trip,
   the hot tub for cleaning one, the car for washing it, and the snowflake for winterizing the
   yard. The synonyms were chosen with those names in view. Of 68 names written before any result,
   60 did.
-- **Shopping items:** of 102 made-up ones, matched as Groceries does, 92 got the same drawing as
-  with 4.59.0, and 8 a better or equal one, such as the broom for a broom. A grill brush lost its
-  scrub brush, and bath salts got the bathtub.
+- **Shopping items:** of 1,064 made-up ones, matched as Groceries does and most of them chosen to
+  collide with a household job, 989 got the same drawing as with 4.59.0, and no food got a job's.
+  Of the other 75, 60 had only the grocery bag before, such as a broom. A few are worse: five lost
+  their drawing, such as water biscuits, bath salts and bathroom spray get the bathtub, and garden
+  gloves get the salad mix.
 
 ## 4.59.0 — 2026-12-29
 
