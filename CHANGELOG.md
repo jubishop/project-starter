@@ -3,6 +3,33 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.63.0 — 2026-12-29
+
+### Synced
+
+In the `ios-app` bundle, **an App Store release that fails files a GitHub issue** in the app's
+repository, as a TestFlight one has since 4.55.0, or comments on the open one about the same
+failure, whichever command filed it
+([issue #338](https://github.com/jubishop/project-starter/issues/338)). Its title and text name the
+command and the kind of release, and the version is the one being released, even while the checkout
+still sets the older one. `bin/appstore` files nothing for what only the person releasing can
+settle, such as app changes that testers lack, or a build that Apple rejected, and nothing for
+`--status`. See
+[a failed TestFlight release](bundles/ios-app/files/docs/ios-app/README.md#a-failed-testflight-release),
+which describes both commands. What `bin/testflight` files is unchanged but for its wording. An
+adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+None. Every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+`bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and `vps-service` suites on
+macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and `bin/check-linux` passed them on
+Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. The releases ran only against the suites' fakes
+of App Store Connect, Xcode, Sentry, and GitHub, so nothing was uploaded, submitted, or filed.
+
 ## 4.60.0 — 2026-12-29
 
 ### Synced
