@@ -3,6 +3,56 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.63.0 — 2026-12-30
+
+### Synced
+
+In the `clip-art` bundle, **roses get the flowers and mints the candy**
+([issue #339](https://github.com/jubishop/project-starter/issues/339)). Matching dropped every
+plural before it compared names, so an item named "Roses" got the white wine, which lists `rose`,
+and "Mints" the herb.
+
+- **A name that matches with its plurals as written comes first,** and only then one that matches
+  without them, also in the words that begin or end a longer name, as in "red roses". "Rose" is
+  still the wine, and "Mint" the herb. See
+  [how matching works](bundles/clip-art/files/docs/clip-art/README.md#how-matching-works).
+- **A few names that run together match too,** such as "potpies" and "pullups".
+- **The catalog's `revision` is 3,** so an app that keeps it with each pick knows to pick again.
+
+Here, `check-clip-art` now refuses two drawings in a set that list the same name, plural included.
+
+No drawing, item, or synonym changed. An adopter that doesn't enable the bundle receives only the
+new version.
+
+### Manual follow-up
+
+Only for Groceries, Pantry Dates, and Routines; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[production files](docs/releases.md#production-files-in-bundles) in each of the three, so it takes
+the app's path for production code, with `bin/check --full`. No app's code has to change.
+
+- **Groceries** picks drawings again for the items whose drawing nobody chose.
+- **Pantry Dates** looks for each food's drawing once more. It offers only what expires, which
+  flowers don't, so "Roses" still gets the white wine there.
+- **Routines** has no wine, herb, or candy among its drawings, so its roses already got the flowers.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3, Git 2.98.0, and Xcode
+  27.3, and ClipArt's Swift tests in the iOS Simulator. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **Against the old code:** the new tests of roses and mints, alone and in a longer name, failed on
+  4.61.0's code, as did that of two drawings that list one name.
+- **Every name and synonym of the three sets,** 2,251 in all, was matched with 4.61.0's code and
+  this release's, for each app's sets. Only "Mints" and "roses" get another drawing, and in Pantry
+  Dates only "Mints". The 1,201 shopping items that 4.60.0 was tried on, and the products that the
+  on-device model took them for then, all match as before.
+- **The apps:** in disposable clones synced to this release, the package tests of Groceries and
+  Pantry Dates, and Groceries' tests of its `bin/check-application`, passed with no app change.
+  Groceries' test of stopping `ios/Screenshots/retake` failed once there on a busy Mac, and passed
+  three times without the sync, which changes nothing that it uses. Routines has no code yet.
+
 ## 4.62.0 — 2026-12-30
 
 ### Synced
