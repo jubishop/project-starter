@@ -1105,7 +1105,7 @@ decision.
 ### Memory audit retired — 2026-11-15
 
 On 2026-11-15 the user retired the `memory-audit` feature in favor of home's
-guidance review, `~/bin/guidance-review`, which audits each adopter's memory
+nightly audits, `~/bin/nightly-audit`, which audit each adopter's memory
 notes, `AGENTS.md`, and first-party skills in that adopter's own repository,
 by its rules
 ([issue #72](https://github.com/jubishop/project-starter/issues/72),
@@ -1127,11 +1127,11 @@ skills by construction.
   the audit called; and each adopter's `memoryAudit` settings. Each adopter's
   LaunchAgent goes before its sync disables the feature, which removes the
   runner the job starts.
-- **The key passes to the guidance review:** it bills memory-note audits to
+- **The key passes to the nightly audits:** they bill memory-note audits to
   `ANTHROPIC_MEMORY_AUDIT_API_KEY`, read from the adopter's `.env` before
   `~/.env`, so a project's own line still overrides the shared key, and an
   empty one still keeps it on the subscription. Screenr's deploy-skip
-  trailers moved into the review's own adopter settings, and the engineering
+  trailers moved into the audits' own adopter settings, and the engineering
   policy's [deployment decisions](../starter/docs/foundation/engineering-policy.md#deployment-decisions)
   now point there.
 - **Open audit pull requests stay ordinary work,** as issue #65 decided for
@@ -1208,7 +1208,7 @@ each adopter's deployment rules. This was decided from that evidence on
 
 Since [memory audit retired](#memory-audit-retired--2026-11-15), only
 `bin/sync` validates commit trailers, and the policy's trigger names the
-home guidance review's settings in place of `memoryAudit.commitTrailers`.
+home nightly audits' settings in place of `memoryAudit.commitTrailers`.
 [Issue #63](https://github.com/jubishop/project-starter/issues/63), which would have shared one validator between `bin/sync`
 and the audit, closed as not planned on 2026-11-16 in favor of that
 retirement.
