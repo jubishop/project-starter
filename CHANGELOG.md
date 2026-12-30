@@ -3,6 +3,25 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.66.1 — 2026-12-30
+
+### Synced
+
+The [engineering policy](starter/docs/foundation/engineering-policy.md#deployment-decisions)
+**names home's audit engine by its new name**, `~/bin/nightly-audit`, and its page,
+`~/docs/nightly-audit.md`, where it says to record a project's deploy-skip trailers for audit
+commits ([issue #331](https://github.com/jubishop/project-starter/issues/331)). The names it gave
+until now no longer exist.
+
+### Manual follow-up
+
+None. Every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+Both paths exist in home, whose `bin/nightly-audit` holds the `ADOPTER_SETTINGS` that the policy
+names. The release changes only a synced Markdown page, so no suite ran.
+
 ## 4.66.0 — 2026-12-30
 
 ### Synced
