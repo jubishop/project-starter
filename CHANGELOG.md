@@ -20,7 +20,8 @@ Mac, or used a throwaway script. The adopter page has a section on
   passes on the tests' `TEST_RUNNER_` variables.
 - **It follows `bin/check-ios`'s rules,** brings the log and result bundle back, prints why each
   test failed, and records no pass. Stopping or killing it stops its run on either Mac.
-- **The shared iOS rules name it** as the way to run part of the tests on a Simulator.
+- **The shared iOS rules name it** as the way to run part of the tests on a Simulator, for which the
+  help of `bin/new-simulator` no longer offers that command.
 
 **`bin/check-ios` runs further test plans after its main one**
 ([issue #337](https://github.com/jubishop/project-starter/issues/337)). The new setting
