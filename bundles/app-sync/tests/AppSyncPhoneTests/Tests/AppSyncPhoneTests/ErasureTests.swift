@@ -69,12 +69,65 @@ struct ErasureTests {
       try store.add(Self.mow, "Mow", photo: alone)
       try store.erase(Self.rake)
       try store.erase(Self.mow)
-      #expect(try store.held() == [shared.address])
       #expect(await engine.syncWithPhotos() == .synced)
       #expect(transport.calls.filter { $0.hasPrefix("PUT") }.count == 1)
       let named = try transport.pushed(in: chores).filter { !$0.photos.isEmpty }
       #expect(named.map(\.id) == [Self.sweep.id])
       #expect(try store.held() == [shared.address])
+      #expect(try store.outbox().isEmpty)
+    }
+  }
+
+  // The person taps twice, and the server takes up one unit after the other. The task was deleted, so
+  // the phone wouldn't fetch its photo again.
+  @Test(arguments: [false, true])
+  func anErasedTasksPhotoStaysUntilTheServerAnswers(isKept: Bool) async throws {
+    let photo = Photo(1)
+    let transport = ScriptedTransport()
+    try await withEngine(chores, transport: transport) { store, engine, _ throws in
+      try store.add(Self.rake, "Rake", photo: photo)
+      try store.edit { edit in edit.write(.task, Self.rake.id, [.deleted: .bool(true)]) }
+      #expect(await engine.syncWithPhotos() == .synced)
+      let rake = try #require(try store.record(.task, Self.rake.id))
+      let kept = ErasureAnswer(kept: [WireRecord(rake)])
+      for _ in 0..<2 { try store.erase(Self.rake) }
+
+      let answers: [[ErasureAnswer?]?] = [nil, [kept, nil], [isKept ? kept : ErasureAnswer()]]
+      for (answer, waiting) in zip(answers, [2, 1, 0]) {
+        #expect(try store.record(.task, Self.rake.id) == nil)
+        #expect(try store.held() == [photo.address])
+        transport.answer { request in
+          guard request.httpMethod == "POST" else { return try ScriptedTransport.accepting(request) }
+          return (200, try SyncJSON.encode(PushResponse(rejections: [], erasures: answer)))
+        }
+        #expect(await engine.sync() == .synced)
+        #expect(try store.outbox().pendingEdits == waiting)
+      }
+      #expect(try store.record(.task, Self.rake.id) == (isKept ? rake : nil))
+      #expect(try store.held() == (isKept ? [photo.address] : []))
+    }
+  }
+
+  // Two units of one push name the task. The server keeps it for the first and erases it for the
+  // second, and the phone has no copy of it even before it pulls.
+  @Test func theLastAnswerAboutATaskHolds() async throws {
+    let rake = record(
+      .task,
+      Self.rake.id,
+      SyncClock(time: 5, counter: 0, phone: UUID()),
+      [.title: .string("Rake")]
+    )
+    let transport = Self.answering(
+      PushResponse(
+        rejections: [],
+        erasures: [ErasureAnswer(kept: [WireRecord(rake)]), ErasureAnswer()]
+      )
+    )
+    try await withEngine(chores, transport: transport) { store, engine, _ throws in
+      try store.erase(Self.sweep, Self.rake)
+      try store.erase(Self.rake)
+      #expect(await engine.sync() == .synced)
+      #expect(try store.record(.task, Self.rake.id) == nil)
       #expect(try store.outbox().isEmpty)
     }
   }

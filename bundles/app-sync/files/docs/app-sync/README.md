@@ -173,12 +173,13 @@ try store.edit { edit in
 }
 ```
 
-They leave the phone at once, each with its photo unless another live record names
-it, and nothing the person does or the phone pulls brings them back while the
-erasure waits to sync, as an edit does. The server then takes up the whole unit in
-the transaction of the push that brings it, after everything the phone wrote
-before. The app supplies what decides, since until it does, a phone can erase
-nothing:
+They leave the phone at once, and nothing the person does or the phone pulls brings
+them back while the erasure waits to sync, as an edit does. Only their photos stay in
+its database until the server answers, and then go unless another record names them.
+
+The server takes up the whole unit in the transaction of the push that brings it,
+after everything the phone wrote before. The app supplies what decides, since until
+it does, a phone can erase nothing:
 
 ```swift
 func recordsToErase(
@@ -198,7 +199,7 @@ func recordsToErase(
   isn't erased, though it leaves their phone. `request.asked` names every record
   that the phone did.
 - **What it returns goes.** The rest of `records` stays, and the phone gets it back
-  whole, with its photo. A photo that never got to the server is lost either way.
+  whole, with its photo, even one that the phone had yet to upload.
 - **A unit can come twice,** as after a lost response. The second time, `records`
   holds only what stayed the first time, so decide by what it holds, never by what
   is missing.

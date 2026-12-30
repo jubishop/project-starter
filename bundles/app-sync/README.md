@@ -114,13 +114,11 @@ Honeydo's checklists. The agent decided how on 2026-12-26, in
   the one that deleted the record. So the server merges a push's records before it
   erases, and leaves a unit for later when it refused a write to one of its records.
   The phone sends what is left of that write, and then the unit again.
-- **A write that waits for its photo to upload goes with the record,** and so does the
-  photo. Uploading one only to erase it would hold up the erasure, and the server's
-  copy never had it.
-- **What the app keeps comes back with its photo,** even a deleted record, whose photo a
-  phone otherwise fetches only once the record is no longer deleted. The engine
-  remembers those photos only until the app quits, so one that it hasn't fetched by then
-  waits for its record too.
+- **The phone holds an erased record's photos until the server answers,** named in the
+  unit's row, with the writes that wait to upload them. So a refusal costs nothing: a
+  photo that only this phone had goes up after all, and a deleted record, whose photo a
+  phone wouldn't fetch again, still has it. Meanwhile it uploads none of them, which
+  would only leave the server a photo that nothing names.
 - **A record added and erased in one push leaves a removal in the pusher's feed alone,**
   which stops a late copy of the push from bringing it back. Nobody else can have
   pulled it, so their feeds say nothing of it.

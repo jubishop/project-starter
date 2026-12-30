@@ -129,10 +129,6 @@ public actor SyncEngine {
   private var unavailablePhotos: [String: Int] = [:]
   // Photos the server refused, which wait for the next launch.
   private var refusedPhotos: Set<String> = []
-  // Photos of the records that the server kept when the phone erased them, which left with those. The
-  // phone fetches them again even for a deleted record, whose photo it otherwise leaves until the
-  // record is no longer deleted, as it does for these from the next launch on.
-  private var keptPhotos: Set<String> = []
   // How many times this launch has tried each photo. The least tried goes first, so one that can't
   // get through holds up no other going the same way.
   private var photoTries: [String: Int] = [:]
@@ -330,45 +326,64 @@ public actor SyncEngine {
     )
     let answer = try decode(PushResponse.self, data, path: SyncAPI.Path.records)
     traffic.pushed += batch.count
-    let (kept, lost, retry) = try await store.writer.write { [store] db in
+    let (lost, retry) = try await store.writer.write { [store] db in
       try Self.check(member, still: store, in: db)
       try Outbox.remove(rows, in: db)
       if batch.cursor == nil, var progress = try SyncProgress.fetch(db) {
         progress.reconciling = true
         try progress.save(db)
       }
-      let kept = try Self.settle(answer.erasures ?? [], of: erasures, db, in: store.definition)
+      try Self.settle(answer.erasures ?? [], of: erasures, db, in: store.definition)
       let (lost, retried) = try Self.settle(
         answer.rejections,
         of: batch,
         db,
         in: store.definition
       )
-      return (kept, lost, retried ? try Outbox.newest(db) : nil)
+      return (lost, retried ? try Outbox.newest(db) : nil)
     }
-    keptPhotos.formUnion(kept.flatMap(\.photos))
     for rejection in lost {
       report(.rejected(type: rejection.type, reason: rejection.reason.rawValue))
     }
     return retry
   }
 
-  // Forgets each unit that the server took up, by the unit's row, and takes back and returns what it
-  // kept. One without an answer, as from a server that knows nothing of erasures, goes on waiting.
+  // Forgets each unit that the server took up, by the unit's row. What it kept comes back, with any
+  // photo that the phone had yet to upload for it, and the writes that would upload one for the rest
+  // go. The photos that nothing needs then go as the cycle ends. A unit without an answer, as from a
+  // server that knows nothing of erasures, goes on waiting.
   private static func settle(
     _ answers: [ErasureAnswer?],
     of rows: [Int64],
     _ db: Database,
     in definition: SyncDefinition
-  ) throws -> [SyncRecord] {
-    var kept: [SyncRecord] = []
+  ) throws {
+    // The server's copy of each record, or nil for one that is gone, as the last unit to name it left
+    // it.
+    var left: [RecordKey: SyncRecord?] = [:]
     for (row, answer) in zip(rows, answers) {
       guard let answer else { continue }
-      try Outbox.remove([row], in: db)
-      kept += try answer.kept.compactMap { try SyncRecord(pulled: $0, in: definition) }
+      for key in try Outbox.takeErasure(row, db, in: definition) {
+        left.updateValue(nil, forKey: key)
+      }
+      for wire in answer.kept {
+        guard let record = try SyncRecord(pulled: wire, in: definition) else { continue }
+        left.updateValue(record, forKey: record.key)
+      }
     }
-    if !kept.isEmpty { try PhoneStore.receive(kept, in: db, of: definition) }
-    return kept
+    guard !left.isEmpty else { return }
+    try PhoneStore.receive(left.values.compactMap(\.self), in: db, of: definition)
+    // One that another unit names waits for the answer to that.
+    let erased = try Outbox.erased(db, in: definition)
+    for (key, record) in left where !erased.contains(key) {
+      if record == nil {
+        try Outbox.removePhotos(of: key, in: db)
+      } else {
+        for write in try Outbox.photoWrites(of: key, db, in: definition) {
+          try RecordColumns.merge(write, in: db)
+        }
+      }
+    }
   }
 
   // Settles rejected records, and returns the rejections that cost an edit, to report, and whether
@@ -405,7 +420,7 @@ public actor SyncEngine {
         var isLost = false
         for field in key.type.photoFields {
           guard case .string(let address)? = record.fields[field]?.value,
-            try isErased || !HeldPhotos.uploadAgain(address, in: db)
+            try !HeldPhotos.uploadAgain(address, in: db)
           else { continue }
           record.fields[field] = Outbox.placeholder(for: field, in: record, definition)
           isLost = true
@@ -624,7 +639,7 @@ public actor SyncEngine {
   }
 
   // Moves one photo, whatever cycle is running: uploads the first one waiting, or fetches one that
-  // the phone's records need. A call made while a photo is on its way in that direction waits for that
+  // a live record names. A call made while a photo is on its way in that direction waits for that
   // one. It returns what that came to, unless it failed: that try began earlier, perhaps on a
   // connection the phone has since lost, so the call then makes one of its own.
   public func movePhoto(_ direction: PhotoDirection) async -> PhotoOutcome {
@@ -645,13 +660,15 @@ public actor SyncEngine {
       guard let member = try await person() else { return .idle }
       switch direction {
       case .upload:
-        let waiting = try await store.writer.read(HeldPhotos.waiting)
+        let waiting = try await store.writer.read { [store] db in
+          try HeldPhotos.waiting(db, in: store.definition)
+        }
         for address in leastTried(waiting) where !refusedPhotos.contains(address) {
           if try await upload(address, member: member) { return .moved }
         }
       case .download:
-        let missing = try await store.writer.read { [store, keptPhotos] db in
-          try HeldPhotos.missing(db, in: store.definition, wanted: keptPhotos)
+        let missing = try await store.writer.read { [store] db in
+          try HeldPhotos.missing(db, in: store.definition)
         }
         for address in leastTried(missing) where unavailablePhotos[address] != changes {
           if try await fetch(address, member: member) { return .moved }
@@ -723,14 +740,8 @@ public actor SyncEngine {
       return false
     }
     record(transfer, bytes: jpeg.count)
-    try await store.writer.write { [store, keptPhotos] db in
-      try HeldPhotos.save(
-        downloaded: jpeg,
-        address: address,
-        wanted: keptPhotos,
-        db,
-        in: store.definition
-      )
+    try await store.writer.write { [store] db in
+      try HeldPhotos.save(downloaded: jpeg, address: address, db, in: store.definition)
     }
     return true
   }

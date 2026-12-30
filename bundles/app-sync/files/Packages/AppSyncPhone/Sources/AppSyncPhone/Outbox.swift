@@ -10,7 +10,8 @@ import GRDB
 // then.
 //
 // What an edit erased waits here too, each unit in a row of its own after the writes made before it,
-// until a server answers it. Until then the phone keeps those records out, whatever it pulls.
+// until a server answers it. Until then the phone keeps those records out, whatever it pulls, but
+// holds their photos and the writes that set them, since the server's app can keep a record.
 public enum Outbox {
   enum Failure: Error, Equatable {
     case unreadableRow(seq: Int64)
@@ -57,7 +58,13 @@ public enum Outbox {
       if !rest.fields.isEmpty { try insert(rest, edit: edit, photo: nil, in: db) }
       for (address, write) in waiting { try insert(write, edit: edit, photo: address, in: db) }
     }
-    for unit in units { try insert(ErasureRow(unit), edit: edit, photo: nil, in: db) }
+    for unit in units {
+      let row = ErasureRow(
+        erased: unit.map { WireKey($0) },
+        photos: try photos(of: unit, db, in: definition)
+      )
+      try insert(row, edit: edit, photo: nil, in: db)
+    }
   }
 
   // What the server gets in place of a photo it lacks, until that uploads, or nil for nothing. With
@@ -127,13 +134,17 @@ public enum Outbox {
     try Int64.fetchOne(db, sql: "SELECT MAX(seq) FROM outbox") ?? 0
   }
 
-  // What a row of the units that edits erased holds in place of a write.
+  // What a row of the units that edits erased holds in place of a write: the unit's records, and the
+  // photos that they named.
   private struct ErasureRow: Codable {
     var erased: [WireKey]
+    var photos: [String]
+  }
 
-    init(_ unit: [RecordKey]) {
-      erased = unit.map { WireKey($0) }
-    }
+  private struct Erasure {
+    let row: Int64
+    let unit: [RecordKey]
+    let photos: [String]
   }
 
   // Which rows hold a unit rather than a write.
@@ -144,28 +155,63 @@ public enum Outbox {
     Set(try erasures(db, in: definition).flatMap(\.unit))
   }
 
-  // The units that wait to be erased, each with its row and its edit, oldest first.
+  // The photos that the records waiting to be erased named, which the phone keeps meanwhile.
+  static func erasedPhotos(_ db: Database, in definition: SyncDefinition) throws -> Set<String> {
+    Set(try erasures(db, in: definition).flatMap(\.photos))
+  }
+
+  // The photos that a unit's records name as an edit erases them, with those of a unit that already
+  // waits and took any of the same records off the phone.
+  private static func photos(
+    of unit: [RecordKey],
+    _ db: Database,
+    in definition: SyncDefinition
+  ) throws -> [String] {
+    let keys = Set(unit)
+    var photos: Set<String> = []
+    for key in keys {
+      photos.formUnion(try RecordColumns.fetch(key.type, id: key.id, in: db)?.photos ?? [])
+    }
+    for other in try erasures(db, in: definition) where !keys.isDisjoint(with: other.unit) {
+      photos.formUnion(other.photos)
+    }
+    return photos.sorted()
+  }
+
+  // The units that wait to be erased, oldest first.
   private static func erasures(
     _ db: Database,
     in definition: SyncDefinition
-  ) throws -> [(row: Int64, edit: Int, unit: [RecordKey])] {
+  ) throws -> [Erasure] {
     guard definition.feeds.haveRule else { return [] }
     return try Row.fetchAll(
       db,
-      sql: "SELECT seq, edit, record FROM outbox WHERE \(holdsErasure) ORDER BY seq"
+      sql: "SELECT seq, record FROM outbox WHERE \(holdsErasure) ORDER BY seq"
     )
-    .map { ($0["seq"], $0["edit"], try unit($0, in: definition)) }
+    .map { try erasure($0, in: definition) }
   }
 
-  private static func unit(_ row: Row, in definition: SyncDefinition) throws -> [RecordKey] {
+  private static func erasure(_ row: Row, in definition: SyncDefinition) throws -> Erasure {
     let text: String = row["record"]
-    return try SyncJSON.decode(ErasureRow.self, from: Data(text.utf8)).erased
-      .map { wire in
-        guard let key = RecordKey(type: wire.type, id: wire.id, in: definition) else {
-          throw Failure.unreadableRow(seq: row["seq"])
-        }
-        return key
+    let held = try SyncJSON.decode(ErasureRow.self, from: Data(text.utf8))
+    let unit = try held.erased.map { wire in
+      guard let key = RecordKey(type: wire.type, id: wire.id, in: definition) else {
+        throw Failure.unreadableRow(seq: row["seq"])
       }
+      return key
+    }
+    return Erasure(row: row["seq"], unit: unit, photos: held.photos)
+  }
+
+  // Removes the unit in a row, and returns its records.
+  static func takeErasure(
+    _ row: Int64,
+    _ db: Database,
+    in definition: SyncDefinition
+  ) throws -> [RecordKey] {
+    let taken = try erasures(db, in: definition).first { $0.row == row }
+    try remove([row], in: db)
+    return taken?.unit ?? []
   }
 
   // Puts the units that name any of these records after every row there is, such as a write that the
@@ -175,24 +221,16 @@ public enum Outbox {
     in db: Database,
     of definition: SyncDefinition
   ) throws {
-    for (row, edit, unit) in try erasures(db, in: definition) where !keys.isDisjoint(with: unit) {
-      try remove([row], in: db)
-      try insert(ErasureRow(unit), edit: edit, photo: nil, in: db)
+    for erasure in try erasures(db, in: definition) where !keys.isDisjoint(with: erasure.unit) {
+      try db.execute(
+        sql: """
+          INSERT INTO outbox (edit, record, photo)
+          SELECT edit, record, photo FROM outbox WHERE seq = ?
+          """,
+        arguments: [erasure.row]
+      )
+      try remove([erasure.row], in: db)
     }
-  }
-
-  // Removes a record's writes that wait for a photo to upload, and returns the photos.
-  static func removeWaiting(of key: RecordKey, in db: Database) throws -> [String] {
-    let rows = try Row.fetchAll(
-      db,
-      sql: """
-        SELECT seq, photo FROM outbox WHERE photo IN \(waitingPhotos)
-          AND json_extract(record, '$.type') = ? AND json_extract(record, '$.id') = ?
-        """,
-      arguments: [key.type.rawValue, key.id.uuidString]
-    )
-    try remove(rows.map { $0["seq"] }, in: db)
-    return rows.map { $0["photo"] }
   }
 
   // The oldest writes that wait for no photo and fit in one push, and what was erased after them.
@@ -230,7 +268,7 @@ public enum Outbox {
       let seq: Int64 = row["seq"]
       if passed.contains(seq) { continue }
       if row["isErasure"] {
-        guard try batch.push.add(erasing: try unit(row, in: definition)) else { break }
+        guard try batch.push.add(erasing: try erasure(row, in: definition).unit) else { break }
         batch.erasures.append(seq)
         continue
       }
@@ -292,6 +330,23 @@ public enum Outbox {
     for row in rows { taken.merge(try write(row, in: definition).fields) }
     try remove(rows.map { $0["seq"] }, in: db)
     return taken
+  }
+
+  // The writes that set a record's photos.
+  static func photoWrites(
+    of key: RecordKey,
+    _ db: Database,
+    in definition: SyncDefinition
+  ) throws -> [SyncRecord] {
+    try Row.fetchAll(
+      db,
+      sql: """
+        SELECT seq, record FROM outbox WHERE photo IS NOT NULL
+          AND json_extract(record, '$.type') = ? AND json_extract(record, '$.id') = ?
+        """,
+      arguments: [key.type.rawValue, key.id.uuidString]
+    )
+    .map { try write($0, in: definition) }
   }
 
   // Removes the writes that set a record's photos.

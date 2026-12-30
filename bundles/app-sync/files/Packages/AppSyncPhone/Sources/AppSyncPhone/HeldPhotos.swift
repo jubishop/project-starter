@@ -22,16 +22,14 @@ public enum HeldPhotos {
   }
 
   // Keeps a photo the server sent, unless every record that named it went while it was on its way,
-  // as when the person's feed stopped carrying one. A deleted record's counts only among `wanted`.
+  // as when the person's feed stopped carrying one.
   static func save(
     downloaded jpeg: Data,
     address: String,
-    wanted: Set<String> = [],
     _ db: Database,
     in definition: SyncDefinition
   ) throws {
-    let liveOnly = !wanted.contains(address)
-    guard try isNamed(address, liveOnly: liveOnly, db, in: definition) else { return }
+    guard try isNamed(address, liveOnly: true, db, in: definition) else { return }
     try insert(address, jpeg, uploaded: true, in: db)
   }
 
@@ -44,9 +42,19 @@ public enum HeldPhotos {
     ) ?? false
   }
 
-  // The photos waiting to upload, the first kept first.
-  static func waiting(_ db: Database) throws -> [String] {
-    try String.fetchAll(db, sql: "SELECT address FROM photo WHERE NOT uploaded ORDER BY rowid")
+  // The photos waiting to upload, the first kept first, but for any that waits only for records that
+  // the phone erased. Those upload once the server has kept one.
+  static func waiting(_ db: Database, in definition: SyncDefinition) throws -> [String] {
+    let waiting = try String.fetchAll(
+      db,
+      sql: "SELECT address FROM photo WHERE NOT uploaded ORDER BY rowid"
+    )
+    let erased = try Outbox.erased(db, in: definition)
+    guard !erased.isEmpty else { return waiting }
+    return try waiting.filter { address in
+      let writes = try Outbox.writes(naming: address, db, in: definition)
+      return writes.isEmpty || writes.contains { !erased.contains($0.write.key) }
+    }
   }
 
   static func markUploaded(_ address: String, in db: Database) throws {
@@ -59,25 +67,16 @@ public enum HeldPhotos {
     return db.changesCount > 0
   }
 
-  // The photos that the phone doesn't hold and that live records name, or for those in `wanted`,
-  // any record.
-  static func missing(
-    _ db: Database,
-    in definition: SyncDefinition,
-    wanted: Set<String> = []
-  ) throws -> [String] {
+  // The photos that live records name and the phone doesn't hold.
+  static func missing(_ db: Database, in definition: SyncDefinition) throws -> [String] {
     guard let named = named(liveOnly: true, in: definition) else { return [] }
-    let live = try String.fetchAll(
+    return try String.fetchAll(
       db,
       sql: """
         SELECT address FROM (\(named)) WHERE address NOT IN (SELECT address FROM photo)
         ORDER BY address
         """
     )
-    guard !wanted.isEmpty else { return live }
-    return try live
-      + wanted.subtracting(live).subtracting(addresses(db)).sorted()
-      .filter { try isNamed($0, liveOnly: false, db, in: definition) }
   }
 
   static func hasUnused(_ db: Database, in definition: SyncDefinition) throws -> Bool {
@@ -88,9 +87,9 @@ public enum HeldPhotos {
       }
   }
 
-  // Deletes the photos that no record names, live or deleted, with the writes that wait for them to
-  // upload and that a later write has replaced. A photo stays until it uploads while any other
-  // write waits for it, as after the person's feed stopped carrying the record.
+  // Deletes the photos that no record names, live, deleted, or waiting to be erased, with the writes
+  // that wait for them to upload and that a later write has replaced. A photo stays until it uploads
+  // while any other write waits for it, as after the person's feed stopped carrying the record.
   static func deleteUnused(_ db: Database, in definition: SyncDefinition) throws {
     for address in try unnamed(db, in: definition) {
       let writes = try waitingWrites(naming: address, db, in: definition)
@@ -99,14 +98,18 @@ public enum HeldPhotos {
     }
   }
 
-  // Deletes a photo of a record the phone no longer holds, unless another live record names it or a
-  // write waits for it to upload.
+  // Deletes a photo of a record the phone no longer holds, unless another live record names it, one
+  // that waits to be erased did, or a write waits for it to upload.
   static func release(
     _ address: String,
     _ db: Database,
     in definition: SyncDefinition
   ) throws {
-    if try isNamed(address, liveOnly: true, db, in: definition) { return }
+    if try isNamed(address, liveOnly: true, db, in: definition)
+      || Outbox.erasedPhotos(db, in: definition).contains(address)
+    {
+      return
+    }
     if try isWaiting(address, in: db),
       try !waitingWrites(naming: address, db, in: definition).needed.isEmpty
     {
@@ -143,10 +146,12 @@ public enum HeldPhotos {
 
   private static func unnamed(_ db: Database, in definition: SyncDefinition) throws -> [String] {
     guard let named = named(liveOnly: false, in: definition) else { return [] }
+    let erased = try Outbox.erasedPhotos(db, in: definition)
     return try String.fetchAll(
       db,
       sql: "SELECT address FROM photo WHERE address NOT IN (\(named))"
     )
+    .filter { !erased.contains($0) }
   }
 
   private static func isNamed(

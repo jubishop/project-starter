@@ -14,11 +14,11 @@ script beside the server could. The adopter page says how to
 [erase a record](bundles/app-sync/files/docs/app-sync/README.md#erasing-a-record) each way.
 
 - **On a phone,** an edit's `erase` takes up to 500 records as one unit. They leave the phone
-  at once, each with its photo unless another live record names it, and the server and the
-  other phones once it syncs, even when some were added or deleted offline.
+  at once, and the server and the other phones once it syncs, even when some were added or
+  deleted offline. Their photos go then too, unless another record names them.
 - **The app's server decides what goes,** in the new `recordsToErase`, from its copies at that
   moment. Until an app supplies it, a phone can erase nothing. What the app keeps comes back
-  to the phone whole, photos included.
+  to the phone whole, with its photos, even those that had yet to upload.
 - **The server's own code,** such as a daily service, erases with `transaction.erase`. Either
   way, the app hears of each record in the same transaction, in the new `recordErased`, and can
   drop its own rows about it.
@@ -48,8 +48,8 @@ Neither app's tables or code need a change.
   `bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. In
   the `swift:latest` container, the shared and server packages' tests passed, and both sample
   apps' static servers passed `bin/smoke-server`.
-- **What must not happen:** with each of thirteen rules broken on purpose, such as a phone that
-  takes silence for success or erases what its feed doesn't carry, the new tests failed.
+- **What must not happen:** with each of seventeen rules broken on purpose, such as a phone that
+  takes silence for success, or that drops a photo before the server answers, the new tests failed.
 - **An older server:** 4.59.0's read past a push's erasure, kept the record, and answered as it
   does any push, which the phone takes for an erasure still to send.
 - **Groceries and Honeydo:** in disposable clones synced to this release's code, each app's

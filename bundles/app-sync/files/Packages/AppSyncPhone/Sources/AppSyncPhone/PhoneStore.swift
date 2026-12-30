@@ -185,29 +185,11 @@ public struct PhoneStore: Sendable {
         in: db,
         of: definition
       )
-      try Self.delete(edit.erasures.flatMap(\.self), in: db, of: definition)
+      // The writes to them that wait still go, since what the server lets the phone erase can hang on
+      // them, such as on the one that deleted a record.
+      for key in edit.erasures.joined() { try RecordColumns.delete(key, in: db) }
       return result
     }
-  }
-
-  // Deletes the phone's copies of records that an edit erased, with the writes that would upload
-  // their photos, and the photos that nothing else here needs. Other writes to them that wait still
-  // go, since what the server lets the phone erase can hang on them, such as on the one that deleted
-  // a record.
-  private static func delete(
-    _ keys: [RecordKey],
-    in db: Database,
-    of definition: SyncDefinition
-  ) throws {
-    var photos: Set<String> = []
-    for key in keys {
-      if let record = try RecordColumns.fetch(key.type, id: key.id, in: db) {
-        photos.formUnion(record.photos)
-      }
-      try RecordColumns.delete(key, in: db)
-      photos.formUnion(try Outbox.removeWaiting(of: key, in: db))
-    }
-    for photo in photos { try HeldPhotos.release(photo, db, in: definition) }
   }
 }
 

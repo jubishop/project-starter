@@ -68,7 +68,6 @@ struct ErasureTests {
 
         try erase(shed, on: ann)
         #expect(try ann.records().isEmpty)
-        #expect(try ann.photos().isEmpty)
         #expect(try ann.outbox().pendingEdits == 1)
         #expect(try await server.settle(ann, ben) == [])
         #expect(try await server.storedIDs() == [])
@@ -156,7 +155,6 @@ struct ErasureTests {
         try erase(shed, on: ann)
       }
       #expect(try ann.records().isEmpty)
-      #expect(try ann.photos().isEmpty)
       try await server.session([ann, ben]) {
         #expect(await ann.sync() == .offline)
         ann.link.reconnect()
@@ -203,7 +201,6 @@ struct ErasureTests {
         try delete(shed, boat, fence, on: ann)
         try erase(shed, boat, fence, on: ann)
         #expect(try ann.records().isEmpty)
-        #expect(try ann.photos().isEmpty)
 
         let taken = keepsAll ? shed : boat
         try ben.store.edit { edit in edit.write(.task, taken, [.title: .string("Sand it first")]) }
@@ -230,6 +227,38 @@ struct ErasureTests {
         try ann.write(.task, boat, [.title: .string("Oil the boat twice")])
         #expect(try await server.settle(ann, ben) == [])
         #expect(try ben.text(.title, of: .task, boat) == "Oil the boat twice")
+      }
+    }
+  }
+
+  // The app keeps the shed, which isn't deleted. Ann's phone had yet to upload its photo, its first or
+  // one that replaces it, and uploads none while the erasure waits.
+  @Test(arguments: [false, true])
+  func whatTheAppKeepsHasThePhotoThatNeverWentUp(replaces: Bool) async throws {
+    try await withPhones(chores) { server, ann, ben in
+      try await server.session([ann, ben]) {
+        if replaces {
+          try add(shed, "Paint the shed", photo: sunset, on: ann)
+          #expect(try await server.settle(ann, ben) == [])
+        }
+        ann.olderLink.use(olderServer: true)
+        ann.time.set(10)
+        try add(shed, "Paint it blue", photo: beach, on: ann)
+        try erase(shed, on: ann)
+        #expect(await ann.sync() == .synced)
+        #expect(try ann.records().isEmpty)
+        #expect(!server.has(beach))
+
+        ann.olderLink.use(olderServer: false)
+        #expect(try await server.settle(ann, ben) == [])
+        for phone in [ann, ben] {
+          #expect(try phone.text(.title, of: .task, shed) == "Paint it blue")
+          #expect(try phone.record(.task, shed)?.photos == [PhotoAddress.of(beach)])
+          #expect(try phone.photos() == [PhotoAddress.of(beach)])
+          #expect(try phone.outbox().isEmpty)
+          #expect(phone.reporter.reported.isEmpty)
+        }
+        #expect(try await server.erased() == [:])
       }
     }
   }
@@ -328,7 +357,6 @@ struct ErasureTests {
         for title in ["Paint it blue", "Paint it red"] {
           #expect(await ann.sync() == .synced)
           #expect(try ann.records().map(\.id) == [fence])
-          #expect(try ann.photos().isEmpty)
           #expect(try ann.outbox().pendingEdits == 1)
           #expect(try await server.storedIDs() == [shed, fence].map(\.uuidString))
           ben.time.set(title == "Paint it blue" ? 10 : 20)
@@ -367,9 +395,8 @@ struct ErasureTests {
         try delete(shed, fence, on: ann)
         #expect(try await server.settle(ann, ben) == [])
         try erase(shed, fence, on: ann)
-        #expect(try ann.photos() == [PhotoAddress.of(sunset)])
         #expect(try await server.settle(ann, ben) == [])
-        #expect(try ben.photos() == [PhotoAddress.of(sunset)])
+        for phone in [ann, ben] { #expect(try phone.photos() == [PhotoAddress.of(sunset)]) }
 
         // Both went up more than a week before the next sweep.
         for photo in [sunset, beach] {
@@ -435,20 +462,30 @@ struct ErasureTests {
     }
   }
 
-  // The photo went up, and the server lost it before the write that names it got there.
-  @Test func aLostPhotoDoesNotKeepItsTask() async throws {
+  // The photo went up, and the server lost it before the write that names it got there. A task that
+  // the app keeps, since it isn't deleted, has its photo upload again.
+  @Test(arguments: [false, true])
+  func aLostPhotoDoesNotHoldUpItsTasksErasure(isKept: Bool) async throws {
     try await withPhones(chores) { server, ann, ben in
       try await server.session([ann, ben]) {
         try add(shed, "Paint the shed", photo: sunset, on: ann)
         #expect(await ann.engine.sync() == .synced)
         #expect(await ann.engine.movePhoto(.upload) == .moved)
         try FileManager.default.removeItem(at: server.file(of: sunset))
-        try delete(shed, on: ann)
+        if !isKept { try delete(shed, on: ann) }
         try erase(shed, on: ann)
         #expect(try await server.settle(ann, ben) == [])
-        #expect(try await server.storedIDs() == [])
-        try expectNothing(on: ann)
-        try expectNothing(on: ben)
+        #expect(try await server.storedIDs() == (isKept ? [shed.uuidString] : []))
+        guard isKept else {
+          try expectNothing(on: ann)
+          try expectNothing(on: ben)
+          return
+        }
+        for phone in [ann, ben] {
+          #expect(try phone.record(.task, shed)?.photos == [PhotoAddress.of(sunset)])
+          #expect(try phone.photos() == [PhotoAddress.of(sunset)])
+          #expect(phone.reporter.reported.isEmpty)
+        }
       }
     }
   }
