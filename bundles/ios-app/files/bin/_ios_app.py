@@ -116,9 +116,20 @@ CHECKED_SETTINGS = ("project", "scheme", "testPlan", "moreTestPlans", "destinati
                     "checkedPaths")
 
 
+# What each setting that an adopter may leave unset holds then, those that bundle.json marks as optional.
+DEFAULTS = {"moreTestPlans": []}
+
+
+def _value(named, name):
+    """Return a setting's value among these settings, or its default when it is missing or null."""
+    return DEFAULTS.get(name) if named.get(name) is None else named[name]
+
+
 def settings(*names):
-    """Return the bundle's settings, exiting with a message unless each named one is present and well formed."""
-    found = bundle_settings(BUNDLE, *names)
+    """Return the bundle's settings, exiting with a message unless each named one is well formed, and present if it has
+    no default."""
+    found = bundle_settings(BUNDLE, *(name for name in names if name not in DEFAULTS))
+    found = {**found, **{name: _value(found, name) for name in DEFAULTS}}
     wrong = [f"{name} must be {CHECKS[name][1]}" for name in names if not CHECKS[name][0](found[name])]
     if wrong:
         raise SystemExit(f".project-starter.json's bundles.{BUNDLE} settings are wrong: " + "; ".join(wrong))
@@ -242,7 +253,7 @@ def checked_settings(commit=None):
     try:
         text = git("show", f"{commit}:{MANIFEST}") if commit else (ROOT / MANIFEST).read_text()
         named = json.loads(text)["bundles"][BUNDLE]
-        return {name: named.get(name) for name in CHECKED_SETTINGS}
+        return {name: _value(named, name) for name in CHECKED_SETTINGS}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError):
         return None
 

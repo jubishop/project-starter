@@ -3,8 +3,8 @@
 run() runs a step under its supervisor and limits, with its output in a log. test_destination() runs a test plan, or a
 part of it, on one destination, has bin/check-swift-results read its result bundle, and runs what failed only from
 outside the tests again, as bin/check-ios's docstring says. A command that uses these starts through command(). Its run
-leaves its logs, result bundles, and run.json report in a folder of its own, of which new_run() keeps the newest
-RETAINED_RUNS.
+leaves its logs, result bundles, and run.json report in a folder of its own, of which prune_runs() keeps the newest
+RETAINED_RUNS, and any whose run still goes on, since runs of bin/test-ios in one checkout can overlap.
 """
 
 from contextlib import ExitStack, contextmanager, suppress
@@ -37,7 +37,8 @@ DERIVED_DATA = app.XCODE_OUTPUT / "DerivedData"
 WARNINGS_AS_ERRORS = ("SWIFT_TREAT_WARNINGS_AS_ERRORS=$(IOS_APP_ERRORS_WHEN_SILENCED_"
                       "$(SWIFT_SUPPRESS_WARNINGS:default=NO))",
                       "IOS_APP_ERRORS_WHEN_SILENCED_NO=YES", "IOS_APP_ERRORS_WHEN_SILENCED_YES=NO")
-RUN_NAME = re.compile(r"\d{8}-\d{6}-\w+")
+# A run's folder, named for when its command made it and that command's process ID, which earlier versions left out.
+RUN_NAME = re.compile(r"\d{8}-\d{6}-(?:p(?P<pid>\d+)-)?\w+")
 RETAINED_RUNS = 3
 # A step that outlasts its limit, or prints nothing for QUIET_MINUTES, is stuck. Tests shorten these times.
 BUILD_MINUTES = float(os.environ.get("IOS_APP_CHECK_BUILD_MINUTES", 60))
@@ -377,15 +378,17 @@ def reran(reruns):
 def new_run(runs):
     """Make the folder of a new run beside earlier ones in the folder runs."""
     runs.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=runs))
+    return Path(tempfile.mkdtemp(prefix=f"{datetime.now():%Y%m%d-%H%M%S}-p{os.getpid()}-", dir=runs))
 
 
 def prune_runs(current):
-    """Keep the newest RETAINED_RUNS of the run folders beside current, counting it."""
+    """Keep the newest RETAINED_RUNS of the run folders beside current, counting it, and those of runs that go on."""
     earlier = sorted((path for path in current.parent.iterdir() if path != current and RUN_NAME.fullmatch(path.name)
                       and path.is_dir() and not path.is_symlink()), key=lambda path: path.name, reverse=True)
     for path in earlier[RETAINED_RUNS - 1:]:
-        shutil.rmtree(path, ignore_errors=True)
+        pid = RUN_NAME.fullmatch(path.name)["pid"]
+        if not pid or simulators.ended(int(pid)):
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def new_report(**facts):

@@ -97,7 +97,7 @@ the [release commands](#releases) share `project`, `scheme`, and
 | `project` | The Xcode project's path, such as `ios/App.xcodeproj` |
 | `scheme` | The app's shared scheme |
 | `testPlan` | The scheme's test plan that `bin/check-ios` runs |
-| `moreTestPlans` | The [further test plans](#further-test-plans) that it runs after that one; may be `[]` |
+| `moreTestPlans` | The [further test plans](#further-test-plans) that it runs after that one; optional |
 | `destinations` | Where the test plan runs: `iPhone`, `iPad`, or `My Mac`, each at most once |
 | `packageTests` | Swift package folders whose tests run with `swift test` on the Mac; may be `[]` |
 | `lintRoots` | Folders whose Swift files `bin/format-swift` formats and checks |
@@ -108,9 +108,10 @@ the [release commands](#releases) share `project`, `scheme`, and
 
 #### Focused runs
 
-Run part of the tests with `bin/test-ios`, not with `xcodebuild` yourself. It
-takes a lane on the second Mac or a slot on this one, whichever is free first,
-makes and deletes its Simulator, and holds the run to the check's rules:
+Run part of the tests on a Simulator with `bin/test-ios`, not with `xcodebuild`
+yourself. It takes a lane on the second Mac or a slot on this one, whichever is
+free first, makes and deletes its Simulator, and holds the run to the check's
+rules:
 
 ```sh
 # The working tree as it is, uncommitted changes and new files included.
@@ -133,7 +134,7 @@ either Mac. It records no pass: only `bin/check-ios` does.
 #### Further test plans
 
 `moreTestPlans` lists test plans of the scheme that each check runs after
-`testPlan`'s, on the same `destinations`:
+`testPlan`'s, on the same `destinations`. Leave it unset for none:
 
 ```json
 "moreTestPlans": [
@@ -150,8 +151,8 @@ either Mac. It records no pass: only `bin/check-ios` does.
 Each plan gets a test host, a log, and a result bundle of its own, so give suites
 that must not share a host a plan each. A plan's environment variables can run
 the same suites in another mode, such as on another kind of database. The check's
-rules hold for each plan, a pass covers them all, and a landing check runs each
-whole.
+rules hold for each plan, so one that the scheme lacks, or that runs no test, fails
+the check. A pass covers them all, and a landing check runs each whole.
 
 #### Landing checks
 

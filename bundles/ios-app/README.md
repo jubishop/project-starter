@@ -421,12 +421,13 @@ one in a lane ([issue #336](https://github.com/jubishop/project-starter/issues/3
   same commit.
 - **An older revision gets this checkout's tools,** those in `TOOLS`, since it may
   lack the command or hold an older form. `--with` adds other files, such as the
-  new test. The revision keeps its own settings, and one from before
-  `moreTestPlans` needs none.
+  new test. The revision keeps its own settings.
 - **An older revision runs here in a checkout of its own,** under `.build/xcode/`,
   so the working tree stays as it is. Its build output goes with it, since
   a full copy for each such run could fill the disk. In a lane, which has a
-  checkout already, it builds on the lane's.
+  checkout already, it builds on the lane's. Another copy of the command runs
+  there, which stops once a pipe from the first one closes, so a SIGKILL, which the
+  first can't handle, leaves nothing running with this Mac's slots either.
 - **It takes only `xcodebuild`'s options that choose or repeat tests.** Another
   destination, worker count, or build folder would break the lane's limits.
 - **It runs only on a Simulator.** Tried on My Mac on 2026-12-29, a run held its lane
@@ -434,7 +435,11 @@ one in a lane ([issue #336](https://github.com/jubishop/project-starter/issues/3
   [jubishop/podhaven#1402](https://github.com/jubishop/podhaven/issues/1402) retires
   the last app that tests there.
 - **It waits for a lane or for this checkout,** which a check or another focused run
-  may hold, since only a run here uses the checkout's build output.
+  may hold, since only a run here uses the checkout's build output. So it gives
+  the checkout back once a lane takes it. A run that a lane then loses waits for the
+  checkout again, without the slots, which the run that has the checkout may need.
+- **Several can run in one checkout at once,** so a run's folder is named for its
+  process too, and none deletes the evidence of one that still goes on.
 - **It records nothing,** neither a pass nor a failed test, since it may run code
   that no commit on a branch holds.
 - **The tests' variables go along as arguments,** since ssh passes none on.
@@ -456,6 +461,10 @@ even when the check had run on the second
   UI tests.
 - **The pass covers them,** as one of the settings that a pass's key holds, so
   adding a plan makes the check run again.
+- **Unset means none,** unlike the other settings that a check needs, since most
+  apps have no further plan, and a check without one is what it was before the
+  setting. A misspelled plan fails the check, but nothing catches a misspelled
+  setting. The check's log names each plan it runs.
 - **No plan is kept on one Mac,** since timing budgets hold on both. On
   2026-12-29, PodHaven's OPML and Siri suites, one test at a time, stayed within
   half of each budget on the primary Mac, an M5 Pro, and on the second, an M2 Pro.

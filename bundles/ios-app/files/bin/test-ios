@@ -22,7 +22,8 @@ It runs where the first place frees: a lane of the second Mac that the testHostC
 has a validation slot and then a build slot. In a lane it keeps to the lane's rules as a check does, on the same build
 output. For that, it makes a commit of the files it tests, which no branch holds, and leaves the index alone. Here, the
 working tree is tested in place, once no other run uses this checkout, and a revision in a checkout of its own under
-.build/xcode/, which is deleted afterward with what it built. Stopping the command stops its run on either Mac.
+.build/xcode/, which is deleted afterward with what it built. Stopping the command stops its run on either Mac, and so
+does killing it.
 """
 
 import argparse
@@ -32,10 +33,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -89,8 +92,10 @@ def arguments():
     parser.add_argument("--test-timeout", type=float, metavar="MINUTES",
                         help=f"stop the tests and fail after this many minutes (default {tests.TEST_MINUTES}, or the "
                              "plan's own in the moreTestPlans setting)")
-    # Where the run that another copy of this command started leaves its evidence, and the variables it passes on.
+    # Where the run that another copy of this command started leaves its evidence, the pipe that ends once that copy
+    # has, and the variables it passes on.
     parser.add_argument("--evidence", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--starter", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--variable", action="append", default=[], help=argparse.SUPPRESS)
     args, rest = parser.parse_known_args()
     if args.paths and not args.at:
@@ -168,13 +173,27 @@ def checked_out(commit):
         remove()
 
 
+def stop_after(starter):
+    """Stop this run, as a SIGTERM does, once the copy of this command that started it has ended, however it did: only
+    that copy holds the other end of the pipe starter, so a SIGKILL closes it too."""
+    def watch():
+        os.read(starter, 1)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    stops.start(threading.Thread(target=watch, daemon=True))
+
+
 def run_revision(args, commit, label, output, lock):
     """Run the commit's tests here in a checkout of its own, by that checkout's copy of this command."""
-    with checked_out(commit) as checkout:
-        # It reuses the slots that this run holds. If this run is killed, it goes on, so it holds the lock on this
-        # checkout too, or the next run would delete the one it works in.
-        with subprocess.Popen([str(checkout / NAME), "--here", f"--evidence={output}", *forwarded(args)], cwd=checkout,
-                              env=app.environment(), pass_fds=(*tests.held_descriptors, lock)) as process:
+    with checked_out(commit) as checkout, ExitStack() as pipe:
+        starter, ours = os.pipe()
+        pipe.callback(os.close, ours)
+        # It reuses the slots that this run holds. If this run is killed, it stops, but first deletes its Simulator, so
+        # it holds the lock on this checkout too, or the next run could delete the one it works in.
+        with subprocess.Popen([str(checkout / NAME), "--here", f"--evidence={output}", f"--starter={starter}",
+                               *forwarded(args)], cwd=checkout, env=app.environment(),
+                              pass_fds=(*tests.held_descriptors, lock, starter)) as process:
+            os.close(starter)
             try:
                 status = process.wait()
             except BaseException:
@@ -188,11 +207,10 @@ def run_revision(args, commit, label, output, lock):
 
 def run_plan(args, xcode, output, place):
     """Run the tests in this checkout as it is."""
-    found = app.settings("project", "scheme", "testPlan", "destinations", "packageTests")
-    # A revision from before the setting has none.
-    listed = tests.further_plans(app.settings("moreTestPlans"), tests.TEST_MINUTES) if "moreTestPlans" in found else []
+    found = app.settings("project", "scheme", "testPlan", "moreTestPlans", "destinations", "packageTests")
     name = args.test_plan or found["testPlan"]
-    plan = next((plan for plan in listed if plan.name == name), tests.Plan(name, tests.TEST_MINUTES))
+    plan = next((plan for plan in tests.further_plans(found, tests.TEST_MINUTES) if plan.name == name),
+                tests.Plan(name, tests.TEST_MINUTES))
     plan = plan._replace(minutes=args.test_timeout or plan.minutes, alone=args.alone or plan.alone, further=False)
     destination = args.destination or next((name for name in found["destinations"] if name != app.MY_MAC), "iPhone")
     report = tests.new_report(toolchain=xcode, testPlan=plan.name, only=args.only, options=args.options)
@@ -216,7 +234,8 @@ def second_mac(args, xcode):
     return host and lanes.second_mac(host, found["testLane"], ROOT, app.environment(), NAME, xcode)
 
 
-def run_there(args, lane, commit, xcode):
+def run_there(args, lane, commit, xcode, release):
+    """Return the run of the commit's tests on the second Mac, which calls release once it starts there."""
     def judge(report, status, evidence):
         if status or report.get("result") != "passed":
             raise CheckFailure(f"{NAME} failed on the second Mac, {lane.host}: {report.get('error')}; its evidence is "
@@ -224,7 +243,8 @@ def run_there(args, lane, commit, xcode):
 
     holder = f"{lane.app} {NAME} from {socket.gethostname()} for {commit[:12]}" if lane else None
     variables = [f"--variable={name}={value}" for name, value in os.environ.items() if name.startswith(VARIABLE)]
-    return lanes.LaneRun(lane, commit, xcode, holder, [*variables, *forwarded(args)], RUNS, judge, "run")
+    return lanes.LaneRun(lane, commit, xcode, holder, [*variables, *forwarded(args)], RUNS, judge, "run",
+                         release)
 
 
 def main():
@@ -237,6 +257,8 @@ def main():
         raise CheckFailure(f"{NAME} could not read the selected Xcode's version.")
     tests.require_first_launch()
     commit, label = commit_of(args.at, args.paths)
+    if args.starter is not None:
+        stop_after(args.starter)
     # Whether another copy of this command started this one, and says what it tests and how that went.
     inner = args.evidence or lanes.host_side.LANE_NUMBER in os.environ
     if not inner:
@@ -245,25 +267,40 @@ def main():
     holder, checkout = f"{NAME} in {ROOT}", None
 
     def free():
+        """Hold this checkout, unless another run does, and return whether this one holds it."""
         nonlocal checkout
-        checkout = checkout or slots.try_checkout(git_directory)
+        if checkout is None:
+            checkout = slots.try_checkout(git_directory)
         return checkout is not None
 
-    with ExitStack() as held:
-        place = slots.Place(holder)
-        held.callback(place.leave)
-        there = run_there(args, second_mac(args, xcode), commit, xcode)
-        lanes.wait_for_lane_or_slot(there, place, free)
-        if not there.output:
-            # Before the slots, since the run that has this checkout may wait for them.
-            if not free():
-                checkout, _ = slots.wait_for_checkout(git_directory, str(app.XCODE_OUTPUT.relative_to(ROOT)))
-            for descriptor in (held.enter_context(slots.validation_slot(holder, place)),
-                               held.enter_context(build_slot.held(app.environment(), ROOT, place, there.elsewhere()))):
-                if descriptor is not None:
-                    tests.held_descriptors.append(descriptor)
-        output = there.output
-        if not output:
+    def release():
+        # Only a run here uses this checkout's build output, so one in a lane holds up no other run in it.
+        nonlocal checkout
+        if checkout is not None:
+            os.close(checkout)
+            checkout = None
+
+    there, output = run_there(args, second_mac(args, xcode), commit, xcode, release), None
+    while not output:
+        tests.held_descriptors.clear()
+        with ExitStack() as held:
+            place = slots.Place(holder)
+            held.callback(place.leave)
+            lanes.wait_for_lane_or_slot(there, place, free)
+            if not there.output:
+                # Before the slots, since the run that has this checkout may wait for them.
+                if not free():
+                    checkout, _ = slots.wait_for_checkout(git_directory, str(app.XCODE_OUTPUT.relative_to(ROOT)))
+                for descriptor in (
+                        held.enter_context(slots.validation_slot(holder, place)),
+                        held.enter_context(build_slot.held(app.environment(), ROOT, place, there.elsewhere()))):
+                    if descriptor is not None:
+                        tests.held_descriptors.append(descriptor)
+            output = there.output
+            # A lane that began this run and lost it gave this checkout back, which another run may have by now. That
+            # one may wait for these slots, so give them back too, and wait again.
+            if output or not free():
+                continue
             output = args.evidence or tests.new_run(RUNS)
             if not args.evidence:
                 print(f"Test evidence: {output}", flush=True)

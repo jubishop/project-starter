@@ -258,11 +258,12 @@ class LaneRun:
 
     lane is None once the command can run only here. output is the folder with the evidence of a run there that ended
     with a result, passed or failed, by default a new one in runs. Given the run's report, its exit status, and that
-    folder, judge raises the command's failure unless the run passed. kind is what the messages call the run."""
+    folder, judge raises the command's failure unless the run passed. kind is what the messages call the run. release
+    gives back what the command holds here that a run there doesn't need, once one starts."""
 
-    def __init__(self, lane, revision, xcode, holder, arguments, runs, judge, kind="check"):
+    def __init__(self, lane, revision, xcode, holder, arguments, runs, judge, kind="check", release=lambda: None):
         self.lane, self.revision, self.xcode, self.holder, self.arguments = lane, revision, xcode, holder, arguments
-        self.runs, self.judge, self.kind = runs, judge, kind
+        self.runs, self.judge, self.kind, self.release = runs, judge, kind, release
         self.tried = self.output = None
         # Whether a run there was lost with its connection, so that the command started over.
         self.restarted = False
@@ -282,7 +283,12 @@ class LaneRun:
             self.give_up(f"the second Mac, {self.lane.host}, can't run it: {failure}")
             return False
         evidence = output or tests.new_run(self.runs)
-        status = self.lane.attempt(self.revision, self.xcode, self.holder, self.arguments, evidence, started)
+
+        def begin():
+            started()
+            self.release()
+
+        status = self.lane.attempt(self.revision, self.xcode, self.holder, self.arguments, evidence, begin)
         if status is None:
             if not output:
                 evidence.rmdir()

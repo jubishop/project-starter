@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[3]
 HANG_GUARD = 300
 SETTINGS = {"project": "ios/App.xcodeproj", "scheme": "App", "testPlan": "App", "destinations": ["iPhone"],
             "packageTests": ["ios/AppKit"], "lintRoots": ["ios"], "checkedPaths": ["ios", ":(exclude,glob)ios/*.md"],
-            "uiTestMap": "", "moreTestPlans": [], "testHostConfig": "app.testHost", "testLane": "app"}
+            "uiTestMap": "", "testHostConfig": "app.testHost", "testLane": "app"}
 XCODE = "Xcode 27.0\nBuild version 27A266a"
 # simctl lists a runtime's device types newest first, so iPhone 11 comes after iPhone 18 Pro.
 RUNTIMES = {"runtimes": [

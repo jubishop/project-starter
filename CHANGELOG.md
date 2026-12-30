@@ -19,15 +19,19 @@ Mac, or used a throwaway script. The adopter page has a section on
 - **It takes `xcodebuild`'s `-only-testing`, `-skip-testing`, and options that repeat tests,** and
   passes on the tests' `TEST_RUNNER_` variables.
 - **It follows `bin/check-ios`'s rules,** brings the log and result bundle back, prints why each
-  test failed, and records no pass. Stopping it stops its run on either Mac.
-- **The shared iOS rules name it** as the way to run part of the tests.
+  test failed, and records no pass. Stopping or killing it stops its run on either Mac.
+- **The shared iOS rules name it** as the way to run part of the tests on a Simulator.
 
 **`bin/check-ios` runs further test plans after its main one**
 ([issue #337](https://github.com/jubishop/project-starter/issues/337)). The new setting
 `moreTestPlans` lists them, each with its own log, result bundle, and, if it needs one, time limit.
 One marked `alone` runs one test at a time on a Simulator that has settled, for timing budgets. A
-check passes only when every plan does, wherever it runs. See
+check passes only when every plan does, wherever it runs. The setting is optional, and a check
+without it is what it was. See
 [further test plans](bundles/ios-app/files/docs/ios-app/README.md#further-test-plans).
+
+`bin/sync` takes a bundle setting marked `optional`, which it doesn't ask an adopter to record. See
+[bundles](docs/releases.md#bundles).
 
 An adopter that doesn't enable the bundle receives only the new version.
 
@@ -39,14 +43,12 @@ Routines, and Screenr; every other adopter takes the
 [checked files](docs/releases.md#checked-files-in-bundles) in each of the seven, so none can take
 that path.
 
-1. Record `"moreTestPlans": []` under `bundles.ios-app` in `.project-starter.json`, in the sync's
-   commit. `bin/check-ios` refuses to run without it.
-2. Run `bin/check --full` on that commit before pushing it. The new setting is one that a pass
-   covers, so the push gate needs a new pass too.
-3. **Groceries, Honeydo, Pantry Dates, PodHaven, and Screenr:** each has a page that gives an
+1. Run `bin/check --full` on the sync's commit before pushing it.
+2. **Groceries, Honeydo, Pantry Dates, PodHaven, and Screenr:** each has a page that gives an
    `xcodebuild` command with `-only-testing`: `docs/ios-app.md` in the first three,
    `docs/swift-validation.md`, `docs/carplay-validation.md`, and `README.md` in PodHaven, and
-   `ios/README.md` in Screenr. For tests on a Simulator, give `bin/test-ios` instead.
+   `ios/README.md` in Screenr. For tests on a Simulator, give `bin/test-ios` instead. PodHaven's
+   tests on My Mac, where the command doesn't run, keep theirs.
 
 PodHaven's own timing and database suites keep running as they do now, until
 [jubishop/podhaven#1402](https://github.com/jubishop/podhaven/issues/1402) moves them into plans.

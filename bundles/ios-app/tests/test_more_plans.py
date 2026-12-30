@@ -54,6 +54,7 @@ class FurtherPlanRules(MorePlans):
     def assert_fails(self, reason, **env):
         result = self.check(check=1, **env)
         self.assertIn(reason, result.stderr)
+        self.assertEqual(self.plans(), ["App", "Slow"])
         self.assertEqual(self.report()["phases"]["tests on iPhone"]["result"], "passed")
         self.assertEqual(self.report()["phases"]["tests of Slow on iPhone"]["result"], "failed")
         self.assertEqual(self.records(), [])
@@ -65,6 +66,10 @@ class FurtherPlanRules(MorePlans):
             {"test": ADD, "destination": "iPhone", "plan": "Slow", "text": "XCTAssertTrue failed"}])
         report = self.check(check=0).stdout.partition("These tests are flaky")[2]
         self.assertIn(f"  {ADD} on iPhone in the Slow plan: XCTAssertTrue failed\n", report)
+
+    def test_a_further_plan_that_runs_no_test_fails_the_check(self):
+        # As xcodebuild leaves a plan that skips every test: it succeeds.
+        self.assert_fails("no test passed", FAKE_FAILURES=json.dumps({"Tests of Slow": {"passed": 0}}))
 
     def test_a_warning_in_a_further_plan_fails_the_check(self):
         self.assert_fails(f"build log: {WARNING}", FAKE_OUTPUT_test_Slow=WARNING)
@@ -86,6 +91,17 @@ class PlanTimeTests(MorePlans):
 
 
 class PlanSettingTests(Fixture):
+    def test_an_unset_setting_means_no_further_plan(self):
+        self.assertNotIn("moreTestPlans", self.settings)
+        self.assertNotIn("moreTestPlans", self.sync("--dry-run").stdout)
+        self.check(check=0)
+        self.assertEqual(self.steps().count("xcodebuild test"), 1)
+        # Setting it to none changes nothing that a pass covers.
+        for plans in ([], None):
+            self.set_plans(plans)
+            self.commit(f"Set the plans to {plans}")
+            self.check("--verify", check=0)
+
     def set_plans(self, plans):
         path = self.repo / ".project-starter.json"
         manifest = json.loads(path.read_text())

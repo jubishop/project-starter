@@ -51,10 +51,11 @@ commands write output.
 
 - `description`: one line, which `bin/sync --list-bundles` prints.
 - `settings`: each [setting](#bundle-settings) the bundle needs, mapped to a
-  one-line description, or to an object of its `description` and either
+  one-line description, or to an object of its `description` and one of
   `unsetWhile`, the values of other settings that together leave it unneeded,
-  such as `{"sentryProjects": []}`, or its
-  [`choices`](#choices-in-bundle-settings).
+  such as `{"sentryProjects": []}`; `optional`, which is `true` for one that an
+  adopter may leave unset, for which the bundle's scripts have a default; or
+  its [`choices`](#choices-in-bundle-settings).
 - `rules`: the setting, one without choices, that says where the bundle's
   [rules](#rules-in-bundles) go.
 - `production`: patterns, such as `Packages/Telemetry/*`, where `*` also
@@ -104,10 +105,11 @@ bundle's settings, such as an app's names:
 Settings are tracked, so they never hold secrets; a setting may name an
 untracked file that does. Sync keeps them, and each sync and dry run,
 `--init` included, names each setting the bundle's `bundle.json` lists that
-the adopter lacks, except one whose `unsetWhile` the adopter's other settings
-match. A bundle's scripts read them through the managed `bin/_checks.py`:
-`bundle_settings("ios-app", "scheme")` returns the bundle's settings, or
-exits with a message naming each listed setting that is missing or null.
+the adopter lacks, except an optional one, or one whose `unsetWhile` the
+adopter's other settings match. A bundle's scripts read them through the
+managed `bin/_checks.py`: `bundle_settings("ios-app", "scheme")` returns the
+bundle's settings, or exits with a message naming each listed setting that is
+missing or null.
 
 #### Choices in bundle settings
 

@@ -140,9 +140,9 @@ def checked_settings(settings, problem):
     """Return a bundle's settings as {name: (description, unset while, choices)}, raising problem(text) for a malformed
     one.
 
-    A setting's "unset while" maps other settings to the values that together leave it unneeded, and is empty for one
-    the bundle always needs. Its choices map each value it may list to a description, and are empty for one that takes
-    any value.
+    A setting's "unset while" maps other settings to the values that together leave it unneeded. It is empty for one the
+    bundle always needs, and None for an optional one, which it never does. Its choices map each value it may list to a
+    description, and are empty for one that takes any value.
     """
     if not isinstance(settings, dict):
         raise problem("settings must map each setting to its description")
@@ -155,6 +155,8 @@ def checked_settings(settings, problem):
                     or not set(unset_while) <= set(settings) - {name}):
                 raise problem(name + "'s unsetWhile must map other settings the bundle lists to the values that leave "
                               + name + " unset")
+        elif isinstance(value, dict) and set(value) == {"description", "optional"} and value["optional"] is True:
+            description, unset_while = value["description"], None
         elif isinstance(value, dict) and set(value) == {"description", CHOICES}:
             description, choices = value["description"], value[CHOICES]
             if (not isinstance(choices, dict) or not choices or not all(map(BUNDLE_NAME.fullmatch, choices))
@@ -162,7 +164,7 @@ def checked_settings(settings, problem):
                 raise problem(name + "'s choices must map lowercase words joined by hyphens to their descriptions")
         if not isinstance(description, str) or not description.strip():
             raise problem("settings must map each setting to its description, or to an object of its description and"
-                          " unsetWhile or choices")
+                          " unsetWhile, choices, or optional, which is true")
         result[name] = (description, unset_while, choices)
     return result
 
@@ -415,7 +417,7 @@ def plan(target, label, files, manifest, init, enabled=None, available=None):
                                     + ", ".join(choice + " (" + about + ")" for choice, about in choices.items())
                                     + ", and sync again")
         missing = [key + " (" + text + ")" for key, (text, unset_while, choices) in bundle["settings"].items()
-                   if not choices and settings.get(key) is None
+                   if not choices and settings.get(key) is None and unset_while is not None
                    and not (unset_while and all(settings.get(other) == value for other, value in unset_while.items()))]
         if missing:
             result.notes.append("the " + name + " bundle needs settings that " + MANIFEST + " lacks under "

@@ -6,9 +6,12 @@ import os
 from pathlib import Path
 import signal
 import socket
+import subprocess
+import sys
 import unittest
 
 from ios_fixture import HANG_GUARD, SETTINGS
+from test_build_slot import BuildSlots
 from test_second_mac import HOST, SIMULATOR, SecondMac
 
 LIST = "AppUITests/ListTests/testList"
@@ -169,6 +172,46 @@ class LaneTests(TestIOS):
         self.assertEqual(check.wait(timeout=HANG_GUARD), 0, output.read_text())
 
 
+class BuildSlotTests(BuildSlots, TestIOS):
+    """A run that held this checkout and waited for a build slot here when a lane took it."""
+
+    def start_in_a_lane(self, release):
+        """Return that run, its output, and the build slot's lock, once its tests run there."""
+        slot, (lane, _) = self.take(), self.hold_lanes("nightly test runs", "third bin/check-ios")
+        process, output = self.start_focused(ONLY, FAKE_RUN="focused", REMOTE_FAKE_HOLD_test=str(release))
+        self.wait_for_text(output, "waiting for one of 1 build slots", process)
+        lane.close()
+        self.wait_for(f"{release}.started", "the second Mac's tests", process)
+        return process, output, slot
+
+    def test_a_run_in_a_lane_leaves_this_checkout_to_others(self):
+        release = self.base / "release"
+        process, output, slot = self.start_in_a_lane(release)
+        self.wait_until_free(self.repo / ".git/ios-app-check.lock")
+        slot.close()
+        self.check("--here", check=0)
+        release.touch()
+        self.finish(process, output)
+        self.assertIn(f"The tests passed on the second Mac, {HOST}", output.read_text())
+
+    def test_a_run_that_its_lane_lost_waits_for_this_checkout_without_the_slots(self):
+        release, turn = self.base / "release", Path(f"{self.slot}.turn")
+        process, output, slot = self.start_in_a_lane(release)
+        self.wait_until_free(self.repo / ".git/ios-app-check.lock")
+        check, checked = self.start("--here", FAKE_RUN="check")
+        self.wait_for_text(checked, "waiting for one of 1 build slots", check)
+        turn.write_text("focused")
+        slot.close()
+        self.signal_commands(f"{self.lanes}/lane-1/bin/test-ios --here", signal.SIGKILL)
+        # It gets the build slot, which the check that holds this checkout waits for.
+        self.wait_for_text(output, "Waiting for the other run in this checkout to finish", process)
+        turn.write_text("check")
+        self.finish(check, checked)
+        turn.unlink()
+        self.finish(process, output)
+        self.assertIn("The tests passed with no warnings", output.read_text())
+
+
 class HereTests(TestIOS):
     def test_runs_the_working_tree_in_place_while_every_lane_is_taken(self):
         self.hold_lanes("other bin/check-ios", "third bin/check-ios")
@@ -208,6 +251,17 @@ class HereTests(TestIOS):
         self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
         self.assertIn("The working tree changed while this waited", output.read_text())
 
+    def test_keeps_the_evidence_of_the_newest_runs_and_of_each_that_goes_on(self):
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        folder = self.repo / ".build/xcode/tests"
+        names = [f"p{os.getpid()}-running", "unnamed", *[f"p{ended.pid}-ended{number}" for number in range(3)]]
+        older = [folder / f"20200101-00000{number}-{name}" for number, name in enumerate(names)]
+        for run in older:
+            run.mkdir(parents=True)
+        self.focused("--here", ONLY)
+        self.assertEqual(self.evidence()[:-1], [older[0], *older[3:]])
+
     def test_a_stop_deletes_its_simulator(self):
         release = self.base / "release"
         process, output = self.start_focused("--here", ONLY, FAKE_HOLD_test=str(release))
@@ -232,20 +286,14 @@ class HereTests(TestIOS):
 
 
 class RevisionTests(TestIOS):
-    """A revision from before the bundle had this command, or the moreTestPlans setting, then new code and tests."""
+    """A revision from before the bundle had this command, then new code and tests."""
 
     def setUp(self):
         super().setUp()
-        manifest = self.repo / ".project-starter.json"
-        current = manifest.read_text()
-        old = json.loads(current)
-        del old["bundles"]["ios-app"]["moreTestPlans"]
         tools = {path: path.read_text() for path in (self.repo / "bin/test-ios", self.repo / "bin/_ios_tests.py")}
-        manifest.write_text(json.dumps(old, indent=2) + "\n")
         for path in tools:
             path.unlink()
         self.old = self.commit("As before the bundle's update")
-        manifest.write_text(current)
         for path, text in tools.items():
             path.write_text(text)
         (self.repo / "bin/test-ios").chmod(0o755)
@@ -303,17 +351,22 @@ class RevisionTests(TestIOS):
         self.assertEqual(self.left(), [])
         self.assertFalse((self.repo / ".build/xcode/revision").exists())
 
-    def test_a_killed_runs_child_keeps_the_checkout_to_its_own_end(self):
-        release = self.base / "release"
-        process, output = self.start_focused("--here", "--at", self.old, ONLY, FAKE_HOLD_test=str(release))
+    def test_a_kill_ends_a_revisions_run_here_which_keeps_the_checkout_until_it_has_cleaned_up(self):
+        release, shutdown = self.base / "release", self.base / "shutdown"
+        process, output = self.start_focused("--here", "--at", self.old, ONLY, FAKE_HOLD_test=str(release),
+                                             FAKE_HOLD_shutdown=str(shutdown))
         self.wait_for(f"{release}.started", "its tests", process)
         process.kill()
         process.wait(timeout=HANG_GUARD)
+        self.wait_for(f"{shutdown}.started", "its cleanup")
+        self.assert_ended(f"{release}.started")
         after, waiting = self.start_focused("--here", ONLY)
         self.wait_for_text(waiting, "Waiting for the other run in this checkout to finish", after)
         self.assertTrue((self.repo / ".build/xcode/revision/bin/test-ios").is_file())
-        release.touch()
+        shutdown.touch()
         self.assertEqual(after.wait(timeout=HANG_GUARD), 0, waiting.read_text())
+        self.assertTrue(json.loads((self.evidence()[0] / "run.json").read_text())["stopped"])
+        self.assertEqual(self.left(), [])
 
     def test_names_a_revision_or_path_it_cannot_find(self):
         self.assertIn("nowhere", self.focused("--at", "nowhere", check=1).stderr)
