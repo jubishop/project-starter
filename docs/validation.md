@@ -108,7 +108,8 @@ sign, a busy Mac's check was stopped with its tests still passing
 The Swift package tests, which run after the suites, give the sign as each
 package's tests end. On the maintainer's Mac, a build that waits in line for its
 [build slot](../bundles/ios-app/README.md#validation-and-build-slots-together) gives it
-too, so a long line doesn't stop the check
+too, so a check in a long line doesn't seem hung, though the wait counts toward
+three times the limit
 ([jubishop/zshrc#1189](https://github.com/jubishop/zshrc/issues/1189)).
 
 Since 2.0.0, the behavior suite runs only here, against copies of the starter
