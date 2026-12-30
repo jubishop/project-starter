@@ -51,7 +51,7 @@ commands run in the target.
    project deploys on push and decides from every commit since its last
    deployment, record its deploy-skip trailers in `.project-starter.json` as
    its [sync commit trailers](docs/releases.md#sync-commit-trailers) and for
-   the home guidance review, as the
+   the home nightly audits, as the
    [engineering policy](starter/docs/foundation/engineering-policy.md#deployment-decisions)
    says.
 4. **Tailor `AGENTS.md`**, and any other that holds a bundle's rules, below the
