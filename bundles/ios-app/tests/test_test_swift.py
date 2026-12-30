@@ -17,7 +17,7 @@ import tempfile
 import time
 import unittest
 
-from ios_fixture import FAKE, HANG_GUARD, MAC_CHMOD, RUNTIMES, TEMPLATE, XCODE, write_tool
+from ios_fixture import FAKE, HANG_GUARD, MAC_CHMOD, RUNTIMES, TEMPLATE, XCODE, stop_once, write_tool
 from test_build_slot import WRAPPER
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -313,6 +313,16 @@ class TestSwiftTests(unittest.TestCase):
                 status, output = self.finish(run)
                 self.assertEqual(status, 130, output)
                 self.assertEqual(self.left(), [FOREIGN], output)
+
+    def test_a_stop_just_as_either_cleanup_begins_leaves_it_alone(self):
+        for number, functions in enumerate((["delete_unfinished"], ["delete_unfinished", "test_in_simulator"])):
+            with self.subTest(functions):
+                self.set_simulators(TEMPLATE, FOREIGN)
+                checkout = f"checkout-{number}"
+                status, output = self.finish(self.start(checkout, **stop_once(self.work, *functions)))
+                self.assertEqual(status, 130, output)
+                self.assertEqual((len(self.packages_tested()), self.left()), (1, [FOREIGN]), output)
+                self.assertFalse((self.work / checkout / ".cache/swift/SourcePackages").exists(), output)
 
     def test_a_stop_while_simctl_clones_the_simulator_deletes_it(self):
         clone = self.work / "clone"

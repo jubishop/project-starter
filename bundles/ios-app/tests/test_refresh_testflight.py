@@ -16,6 +16,7 @@ import unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ios_fixture import stop_once  # noqa: E402
 from release_fixture import Fixture, HANG_GUARD, VERSION_FILE  # noqa: E402
 
 COMMAND = "bin/refresh-testflight"
@@ -177,6 +178,12 @@ class Refresh(Fixture):
         self.assertEqual(process.wait(HANG_GUARD), 130)
         self.assertTrue(any(event.get("interrupted") for event in self.archives()))
         self.assertEqual(self.uploads(), [])
+        self.assert_no_worktree()
+
+    def test_a_stop_just_after_its_release_removes_its_worktree(self):
+        self.asc.age("build-9", 80)
+        self.run_command(COMMAND, code=130, env=stop_once(self.base, "run_there", "newest_main"))
+        self.assertEqual(len(self.uploads()), 1)
         self.assert_no_worktree()
 
     def test_a_killed_refreshs_release_keeps_the_lock_and_its_worktree(self):

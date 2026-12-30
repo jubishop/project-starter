@@ -102,25 +102,25 @@ def main():
 
 def test_in_simulator(packages, crashes):
     """Test the packages on one new Simulator, and then, when told to, what a real crash sends."""
-    try:
-        with ExitStack() as held:
-            destination = "platform=iOS Simulator,id=" + clone_simulator(held)
-            for package in packages:
-                results = CACHE / "results" / (package.name + ".xcresult")
-                # Each run's logs and results replace the last run's, so the cache holds one build.
-                shutil.rmtree(CACHE / "DerivedData/Logs", ignore_errors=True)
-                shutil.rmtree(results, ignore_errors=True)
-                # SwiftPM can refuse to drop what another package, or a killed run, had it check out.
-                shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
-                print("Testing " + package.name + " for iOS in the Simulator.", flush=True)
-                subprocess.run(["xcodebuild", "test", "-quiet", "-scheme", package.name + "-Package",
-                                "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
-                                "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
-                                "-resultBundlePath", str(results)], cwd=package, check=True)
-            if crashes:
-                crash_text.run(HERE / "CrashText", CACHE)
-    finally:
-        with stops.held():
+    with stops.held():
+        try:
+            with ExitStack() as held, stops.released():
+                destination = "platform=iOS Simulator,id=" + clone_simulator(held)
+                for package in packages:
+                    results = CACHE / "results" / (package.name + ".xcresult")
+                    # Each run's logs and results replace the last run's, so the cache holds one build.
+                    shutil.rmtree(CACHE / "DerivedData/Logs", ignore_errors=True)
+                    shutil.rmtree(results, ignore_errors=True)
+                    # SwiftPM can refuse to drop what another package, or a killed run, had it check out.
+                    shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
+                    print("Testing " + package.name + " for iOS in the Simulator.", flush=True)
+                    subprocess.run(["xcodebuild", "test", "-quiet", "-scheme", package.name + "-Package",
+                                    "-destination", destination, "-derivedDataPath", str(CACHE / "DerivedData"),
+                                    "-clonedSourcePackagesDirPath", str(CACHE / "SourcePackages"),
+                                    "-resultBundlePath", str(results)], cwd=package, check=True)
+                if crashes:
+                    crash_text.run(HERE / "CrashText", CACHE)
+        finally:
             # sentry-cocoa's binary artifacts take over 3 GB once resolved; SwiftPM's own cache restores them next run.
             shutil.rmtree(CACHE / "SourcePackages", ignore_errors=True)
 

@@ -391,6 +391,39 @@ def first(_frame, _event, _argument):
 
 threading.setprofile(first)
 """
+# Python loads this as it starts. Once its main thread has reached a line of each function that STOP_ONCE names, in that
+# order, it gets a SIGTERM before that last line runs.
+STOP_HOOK = """
+import os, signal, sys
+
+awaited = os.environ.get("STOP_ONCE", "").split()
+
+
+def enter(frame, _event, _argument):
+    return follow if frame.f_code.co_name in awaited else None
+
+
+def follow(frame, event, _argument):
+    if event == "line" and awaited and frame.f_code.co_name == awaited[0]:
+        awaited.pop(0)
+        if not awaited:
+            sys.settrace(None)
+            signal.raise_signal(signal.SIGTERM)
+    return follow
+
+
+if awaited:
+    sys.settrace(enter)
+"""
+
+
+def stop_once(folder, *functions):
+    """Return the variables that stop a command as it reaches the last of these functions, having reached the others in
+    turn, for a moment too short for a test to send the signal itself. This keeps the hook in the folder."""
+    hooks = folder / "stop-hook"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "sitecustomize.py").write_text(STOP_HOOK)
+    return {"PYTHONPATH": str(hooks), "STOP_ONCE": " ".join(functions)}
 
 
 def write_tool(folder, name, body):

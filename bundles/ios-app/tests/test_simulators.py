@@ -6,7 +6,7 @@ import signal
 import subprocess
 import unittest
 
-from ios_fixture import HANG_GUARD, TEMPLATE, TOOLS_NAMED, Fixture, test_plan as plan
+from ios_fixture import HANG_GUARD, TEMPLATE, TOOLS_NAMED, Fixture, stop_once, test_plan as plan
 from test_stops import Stops
 
 
@@ -207,6 +207,12 @@ class TemplateStopTests(Stops, Simulators):
         process.terminate()
         self.assertEqual(process.wait(timeout=HANG_GUARD), 130, output.read_text())
         self.assertEqual((self.templates(), self.left()), ({}, []))
+
+    def test_a_stop_just_as_it_deletes_a_template_it_could_not_finish_leaves_none(self):
+        self.set_simulators()
+        result = self.check(check=130, FAKE_STATUS_bootstatus="1", **stop_once(self.base, "delete_unfinished"))
+        self.assertIn("simctl create", self.steps())
+        self.assertEqual((self.templates(), self.left()), ({}, []), result.stdout + result.stderr)
 
     def test_a_stop_while_it_clones_a_template_keeps_the_template(self):
         process, output, release = self.start_held("clone")

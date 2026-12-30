@@ -4,7 +4,8 @@ bin/version stands in for the release commands, which all run their gate and sto
 Connect or Sentry, only an origin to push its version change to.
 """
 
-from contextlib import suppress
+from contextlib import ExitStack, contextmanager, suppress
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ import textwrap
 import time
 import unittest
 
-from ios_fixture import Fixture, HANG_GUARD, SETTINGS, write_tool
+from ios_fixture import Fixture, HANG_GUARD, ROOT, SETTINGS, stop_once, write_tool
 
 VERSION_FILE = "ios/Config/Version.xcconfig"
 
@@ -44,6 +45,110 @@ class Stops(Fixture):
     def assert_no_simulators(self, output):
         self.assertIn("simctl clone", self.steps())
         self.assertEqual(self.left(), [], output)
+
+
+def in_a_finally(stops, make, work, delete):
+    with stops.held():
+        made = make()
+        try:
+            with stops.released():
+                work()
+        finally:
+            delete(made)
+
+
+def on_a_stack(stops, make, work, delete):
+    with stops.held(), ExitStack() as cleanup, stops.released():
+        with stops.held():
+            cleanup.callback(delete, make())
+        work()
+
+
+def in_a_context_manager(stops, make, work, delete):
+    @contextmanager
+    def thing():
+        with stops.held():
+            made = make()
+            try:
+                yield
+            finally:
+                delete(made)
+
+    with thing(), stops.released():
+        work()
+
+
+class MomentTests(unittest.TestCase):
+    """Send the first stop at each moment of the ways to clean up that bin/_ios_stops.py gives, one run for each."""
+
+    def setUp(self):
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+
+    def stopped_at(self, moment, form):
+        """Run the form, sending a SIGTERM before the bytecode instruction that this moment numbers. Return whether it
+        got that far, whether it was interrupted, and what it made, worked on, and deleted."""
+        spec = importlib.util.spec_from_file_location("stops", ROOT / "bundles/ios-app/files/bin/_ios_stops.py")
+        stops = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stops)
+        stops.catch()
+        left, done, sent, interrupted = moment, [], False, False
+
+        def make():
+            done.append("made")
+            return "thing"
+
+        def delete(made):
+            done.append("deleting " + made)
+            done.append("deleted " + made)
+
+        def run():
+            # A stop halfway into or out of an except clause, where Python itself takes none, leaves the exception
+            # current, but only until the generator that caught it ends.
+            form(stops, make, lambda: done.append("worked"), delete)
+            monitoring.set_events(monitoring.DEBUGGER_ID, 0)
+            yield from ()
+
+        def count(_code, _offset):
+            nonlocal left, sent
+            left -= 1
+            if left < 0 and not sent:
+                sent = True
+                signal.raise_signal(signal.SIGTERM)
+
+        monitoring, instruction = sys.monitoring, sys.monitoring.events.INSTRUCTION
+        monitoring.use_tool_id(monitoring.DEBUGGER_ID, "test_stops")
+        monitoring.register_callback(monitoring.DEBUGGER_ID, instruction, count)
+        try:
+            monitoring.set_events(monitoring.DEBUGGER_ID, instruction)
+            next(run(), None)
+        except KeyboardInterrupt:
+            interrupted = True
+        finally:
+            monitoring.set_events(monitoring.DEBUGGER_ID, 0)
+            monitoring.free_tool_id(monitoring.DEBUGGER_ID)
+        return sent, interrupted, done
+
+    def test_a_first_stop_at_any_moment_raises_once_and_leaves_the_cleanup_whole(self):
+        for form in (in_a_finally, on_a_stack, in_a_context_manager):
+            with self.subTest(form.__name__):
+                moment, found = 0, []
+                while (run := self.stopped_at(moment, form))[0]:
+                    found.append(run[1:])
+                    moment += 1
+                self.assertEqual(run, (False, False, ["made", "worked", "deleting thing", "deleted thing"]))
+                self.assertEqual([moment for moment, (interrupted, _) in enumerate(found) if not interrupted], [])
+                self.assertEqual([moment for moment, (_, done) in enumerate(found)
+                                  if done and done[-2:] != ["deleting thing", "deleted thing"]], [])
+                # Some stops came before the work, and some after it, the last once nothing was left to clean up.
+                self.assertEqual({tuple(done) for _, done in found},
+                                 {(), ("made", "deleting thing", "deleted thing"), tuple(run[2])})
+
+    def test_released_raises_a_stop_that_waits_before_the_work_begins(self):
+        def form(stops, make, work, delete):
+            in_a_finally(stops, lambda: [make(), signal.raise_signal(signal.SIGTERM)][0], work, delete)
+
+        self.assertEqual(self.stopped_at(sys.maxsize, form), (False, True, ["made", "deleting thing", "deleted thing"]))
 
 
 class CheckStops(Stops):
@@ -87,6 +192,11 @@ class CheckStops(Stops):
         time.sleep(0.2)
         release.touch()
         self.assert_stopped(process, output)
+
+    def test_a_stop_just_as_the_cleanup_begins_leaves_it_alone(self):
+        result = self.check(check=130, **stop_once(self.base, "delete_own"))
+        self.assertIn("xcodebuild test", self.steps())
+        self.assert_no_simulators(result.stdout + result.stderr)
 
     def test_a_stop_while_simctl_clones_the_simulator_deletes_it(self):
         process, output, release = self.start_held("clone")

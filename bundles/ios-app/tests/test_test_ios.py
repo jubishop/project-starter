@@ -10,7 +10,7 @@ import subprocess
 import sys
 import unittest
 
-from ios_fixture import HANG_GUARD, SETTINGS
+from ios_fixture import HANG_GUARD, SETTINGS, stop_once
 from test_build_slot import BuildSlots
 from test_second_mac import HOST, SIMULATOR, SecondMac
 
@@ -350,6 +350,13 @@ class RevisionTests(TestIOS):
         self.assert_ended(f"{release}.started")
         self.assertEqual(self.left(), [])
         self.assertFalse((self.repo / ".build/xcode/revision").exists())
+
+    def test_a_stop_just_after_a_revisions_run_here_deletes_its_checkout(self):
+        self.focused("--here", "--at", self.old, ONLY, check=130,
+                     **stop_once(self.base, "checked_out", "run_revision", "remove"))
+        self.assertIn("xcodebuild test", self.steps())
+        self.assertFalse((self.repo / ".build/xcode/revision").exists())
+        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
 
     def test_a_kill_ends_a_revisions_run_here_which_keeps_the_checkout_until_it_has_cleaned_up(self):
         release, shutdown = self.base / "release", self.base / "shutdown"

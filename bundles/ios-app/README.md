@@ -148,7 +148,12 @@ pass and the gate's approval.
   ([issue #274](https://github.com/jubishop/project-starter/issues/274)).
   However it is stopped, short of SIGKILL, it deletes its
   Simulators first: Ctrl-C, a SIGTERM, and a closed terminal all stop it, and
-  only the first counts (`bin/_ios_stops.py`). No other thread it starts can
+  only the first counts (`bin/_ios_stops.py`). It raises only during the work:
+  a cleanup that itself began by holding stops back was skipped by one that
+  came just before
+  ([issue #341](https://github.com/jubishop/project-starter/issues/341)). So
+  hold them back from the making of what needs a cleanup until the cleanup's
+  end, and release them for the work. No other thread it starts can
   take one, since on Linux that left the check running
   ([issue #187](https://github.com/jubishop/project-starter/issues/187)). So the
   [second Mac](#second-mac) sends its check a SIGTERM when the connection

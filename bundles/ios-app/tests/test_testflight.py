@@ -19,6 +19,7 @@ import unittest
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import asc_fake  # noqa: E402
+from ios_fixture import stop_once  # noqa: E402
 from release_fixture import Fixture, HANG_GUARD, VERSION_FILE  # noqa: E402
 
 HITS = set()
@@ -504,6 +505,12 @@ class Release(Fixture):
                 self.assertTrue(self.archives()[-1]["interrupted"])
                 self.assertEqual([path.name for path in folder.iterdir()], ["archive.log"])
                 self.assertEqual(self.filed(), [])
+
+    def test_a_stop_just_after_the_archive_removes_the_build_secrets(self):
+        folder = self.use_build_secrets("APP_KEY=server-key\n")
+        self.run_command("bin/testflight", code=130, env=stop_once(self.base, "xcodebuild", "archive_and_upload"))
+        self.assertEqual((len(self.archives()), self.uploads()), (1, []))
+        self.assertEqual({path.name for path in folder.iterdir()}, {"archive.log", "App.xcarchive"})
 
 
 class Testers(Fixture):
