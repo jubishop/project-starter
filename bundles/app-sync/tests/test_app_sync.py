@@ -61,7 +61,7 @@ class AppSyncTests(unittest.TestCase):
                       for path in sources(package)}
         self.assertEqual(set(manifest["production"]), production)
         self.assertEqual(set(manifest["checked"]), {"Packages/" + path for path in sources("AppSyncHarness")}
-                         | {"bin/build-server", "bin/smoke-server"})
+                         | {"bin/build-server", "bin/check-server", "bin/smoke-server"})
         # What building the packages in place makes stays out of the adopter's commits.
         for made in ("Packages/AppSync/Package.resolved", "Packages/AppSyncServer/.build/debug.yaml"):
             run("git", "check-ignore", "--quiet", made)

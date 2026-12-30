@@ -1964,7 +1964,10 @@ too, so both build on one copy
 - It also syncs the commands that build that server as a static Linux binary and
   smoke test it, so that no app copies them from Groceries
   ([issue #252](https://github.com/jubishop/project-starter/issues/252)). An
-  app's settings give its names and one sample record.
+  app's settings give its names and one sample record. Another command
+  checks the server on a Mac before a push. It alone needs a second bundle,
+  `ios-app`, whose modules it runs on
+  ([issue #344](https://github.com/jubishop/project-starter/issues/344)).
 - The bundle's [README](../bundles/app-sync/README.md) records the rest for its
   maintainers.
 

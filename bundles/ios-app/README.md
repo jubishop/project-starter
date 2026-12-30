@@ -251,12 +251,12 @@ sync brought another sentry-cocoa. The hash covers all of them for every
 folder: a package's update rebuilds the others too, which is rare and costs
 minutes. A second Mac's lane keeps the hashes with its build output.
 
-`prepare_builds()` in `bin/_ios_app.py` does this. An adopter's own script that
-builds in one of these folders must call it first too, or the next check removes
-what the script built, since no record covers it. For example:
+`prepare_builds()` in `bin/_ios_app.py` does this. Any other script that builds
+in one of these folders must call it first too, or the next check removes what
+the script built, since no record covers it. For example:
 
-- **Groceries'** `bin/check-application` builds its server in `packages/server`
-  just before `bin/check-ios` tests it there.
+- **The `app-sync` bundle's** `bin/check-server` builds an app's server in
+  `packages/server` just before `bin/check-ios` tests it there.
 - **PodHaven's** `bin/_swift_phases.py` builds its own phases in `DerivedData`,
   often with no build of the check's there yet, since the check ran on the
   second Mac.

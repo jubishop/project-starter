@@ -48,7 +48,7 @@ def turn():
 
 
 with open(path, "a+") as slot:
-    quick = args[0] in ("-version", "-checkFirstLaunchStatus", "--version")
+    quick = args[0] in ("-version", "-checkFirstLaunchStatus", "--version") or "--show-bin-path" in args
     if not quick and not inherited() and not os.environ.get("FAKE_BUILD_SLOT_BROKEN"):
         waiting, end = False, time.monotonic() + HANG_GUARD
         while True:

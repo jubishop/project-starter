@@ -1,5 +1,6 @@
 """Run bin/build-server with stand-ins for Swift and the network, and bin/smoke-server on a stand-in for an app's server.
-The app-sync workflow runs both on real ones, as smoke-samples says."""
+The app-sync workflow runs both on real ones, as smoke-samples says. test_check_server.py runs bin/check-server, which
+needs the ios-app bundle that these adopters lack."""
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -216,6 +217,12 @@ class ServerCommandTests(unittest.TestCase):
         refused = self.run_command("smoke-server", repo=partial)
         self.assertEqual(refused.returncode, 1)
         self.assertIn("needs a member and a record with its type, id, and fields", refused.stderr)
+
+    def test_the_mac_check_names_the_bundle_it_needs(self):
+        refused = self.run_command("check-server")
+        self.assertEqual(refused.returncode, 1)
+        self.assertEqual(refused.stderr, "bin/check-server needs Project Starter's ios-app bundle, which has "
+                                         "_ios_app.py; enable it with bin/sync --bundle ios-app.\n")
 
     def test_a_server_whose_feeds_differ_passes(self):
         unbuilt = self.run_command("smoke-server")

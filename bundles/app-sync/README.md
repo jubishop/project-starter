@@ -144,7 +144,25 @@ Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
   file, it ignores `--checksum` without a word, so the build compares the
   checksum.
 - **Both are checked files,** since an adopter's CI and `bin/check --full` pass or
-  fail by them, and neither runs in production.
+  fail by them, and neither runs in production. So is `bin/check-server`.
+
+`bin/check-server` came from Groceries' `bin/check-application`, so that Honeydo
+has the same check. The agent decided how on 2026-12-30, in
+[issue #344](https://github.com/jubishop/project-starter/issues/344):
+
+- **It needs the `ios-app` bundle,** whose modules it imports from the adopter's
+  `bin/`, and names that bundle where they are missing. It shares the build
+  folder and pass records of `bin/check-ios`, so it has no use without it, and
+  both adopters enable it. Moving those modules to the foundation was rejected,
+  since adopters without an iOS app would get them, and so was a copy of them
+  here.
+- **It runs its steps as `bin/check-ios` does,** and holds a build slot around the
+  build alone, so a wait for one uses up no time limit and the smoke test keeps
+  no other build waiting.
+- **A pass covers the `app-sync` settings,** not all of `.project-starter.json`,
+  which every sync changes.
+- **It becomes the command it is given,** since a shell script that ran it first
+  and `bin/check-ios` next would leave it running when stopped.
 
 **Never change what the packages make or send,** since phones, servers, and
 shipped migrations hold it: the wire format, field and header names, the
@@ -188,7 +206,7 @@ decided how on 2026-12-26, in
 | `files/Packages/AppSyncServer` | The server, on Hummingbird and SQLiteNIO. |
 | `files/Packages/AppSyncPhone` | The phone's store, engine, and model, on GRDB. |
 | `files/Packages/AppSyncHarness` | Phones and server in one process, for an app's tests. |
-| `files/bin` | The commands that build the server's static binary and smoke test it. |
+| `files/bin` | The commands that build the server's static binary, smoke test it, and check it on a Mac. |
 | `files/docs/app-sync/README.md` | The adopter page. |
 | `tests/` | The bundle's [tests](#tests). |
 
@@ -209,6 +227,8 @@ their tables.
 - **`test_server_commands.py`** runs the two commands on stand-ins for Swift and
   for a server whose people read different feeds, `fake_server.py`, and has the
   smoke test catch each thing that server can get wrong.
+- **`test_check_server.py`** runs `bin/check-server` in the `ios-app` tests' fixture
+  adopter, with their fake Swift and Xcode.
 - **`smoke-samples`** builds both apps' real servers, the programs in
   `AppSyncServerTests`, as static binaries and smoke tests them. It needs Linux,
   and off x86-64, Ubuntu's `qemu-user`, which it runs the servers under. The
