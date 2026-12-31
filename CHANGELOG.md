@@ -3,6 +3,57 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.68.0 — 2026-12-30
+
+### Synced
+
+In the `ios-app` bundle, **`destinations` no longer takes `My Mac`**
+([issue #320](https://github.com/jubishop/project-starter/issues/320)). PodHaven was the last app
+that tested there, and every adopter's tests now run on a Simulator. A command that reads the
+setting names any value but `iPhone` and `iPad` as wrong.
+
+- **The Mac-wide lock for those tests is gone,** with `my_mac_lock()` and the rest of its functions
+  in `bin/_ios_slots.py`, and so is the hold on the display. The validation, build, and checkout
+  locks stay as they were.
+- **A check no longer compares the second Mac's macOS with this one's,** which only those tests
+  needed. It still compares their Xcodes.
+- **`toolchain()` in `bin/_ios_app.py` takes no settings,** since a check's pass no longer depends
+  on the macOS version. In the `app-sync` bundle, `bin/check-server` adds that version to its own
+  pass, which still counts only under the macOS it ran on.
+- **A build slot now lasts only as long as the process that took it with `held()`**
+  ([issue #345](https://github.com/jubishop/project-starter/issues/345)), not until the end of a
+  command that the process becomes, as by `os.execvp`. Only PodHaven's `bin/with-my-mac-lock` did
+  that, and it is gone.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes
+[checked files](docs/releases.md#checked-files-in-bundles) in each of the seven, so run
+`bin/check --full` on the sync's commit before pushing it. Two call `toolchain()` with their
+settings, which now fails, so make each call `app.toolchain()` in that commit:
+
+- **PodHaven:** in `bin/_swift_phases.py` and `bin/tests/test_swift_phases.py`.
+- **Screenr:** in `bin/app-store-prepare`, `tests/test_app_store_prepare.py`, which has two, and
+  `tests/test_pre_push.py`.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **With real tools,** Xcode 27.3 on macOS 27.0.1, in disposable clones: `bin/test-ios` passed one of
+  Pantry Dates' UI tests in a lane of the second Mac, and Groceries' `bin/check-server` reused a
+  pass recorded under this macOS and not one recorded under another. That check's own build, whose
+  code didn't change, ran only with fake tools.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, with the follow-up above in the last two, their own Python tests that touch the
+  changed files passed. No adopter's whole check has run with it.
+
 ## 4.67.1 — 2026-12-30
 
 ### Synced
