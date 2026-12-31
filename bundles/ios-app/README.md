@@ -755,13 +755,13 @@ for the process the failure names:
 A test that fails so twice needs all three for each. Otherwise the check fails,
 and says that no log shows it.
 
-On 2026-12-31, Screenr's failed run in the issue settled these rules: the grant
-came 13 seconds after the request, and the second Mac's load average was over
-200 minutes later.
-The same day, a small app on Xcode 27.3 left the same text and log when the
-Simulator's `testmanagerd`, which grants them, was paused for 13 seconds just
-after the launch. An app killed during such a pause failed its test with
-"com.example.App crashed" instead, and the Simulator's answer was "acquired: NO".
+On 2026-12-31, Screenr's failed run in the issue settled these rules. The grant
+came 13 seconds after the request, and three minutes after the run, the second
+Mac's load averages were 238, 343, and 370. The same day, a small app on Xcode
+27.3 left the same text and log when the Simulator's `testmanagerd`, which grants
+them, was paused for 13 seconds just after the launch. An app killed during such a
+pause failed its test with "com.example.App crashed" instead, and the Simulator's
+answer was "acquired: NO".
 
 ### Evidence
 
