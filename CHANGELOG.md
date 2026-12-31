@@ -3,6 +3,43 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.68.1 — 2026-12-31
+
+### Synced
+
+In the `ios-app` bundle, `bin/check-ios` and `bin/test-ios` now run a UI test once more when **the
+Simulator granted its app a background assertion too late**, which XCTest reports as "Failed to get
+background assertion for target app with pid …"
+([issue #346](https://github.com/jubishop/project-starter/issues/346)). XCTest waits 10 seconds for
+one after each launch, and a busy Mac can take longer, though the app is fine. The test runs again
+only when its log shows [the late grant](bundles/ios-app/README.md#late-background-assertions).
+Otherwise the check fails, and says so.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes `bin/check-ios` and
+`bin/check-swift-results`, [checked files](docs/releases.md#checked-files-in-bundles), so run
+`bin/check --full` on the sync's commit before pushing it. None needs a change of its own.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the new test failed.
+- **A real failure,** of a small app on Xcode 27.3 whose Simulator's `testmanagerd` was paused for
+  13 seconds after the launch, had the issue's text and log. Given its result bundle,
+  `bin/check-swift-results` now names the test to run again, and 4.68.0's fails. An app killed
+  during such a pause left another failure, which doesn't run again. No whole check has met the
+  failure yet.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. No adopter's whole check
+  has run with it.
+
 ## 4.68.0 — 2026-12-30
 
 ### Synced
