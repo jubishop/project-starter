@@ -51,6 +51,9 @@ UNREADY = {**STOPPED, "failureText": 'failed: caught error: "Error Domain=AXVoic
 LOST_TAPS = {**STOPPED, "failureText": "failed - VoiceOver failed to double tap: nothing changed in 6 minutes."}
 # How a UI test fails when the Simulator hasn't said within 60 seconds that the app it launched runs.
 UNREPORTED = {**STOPPED, "failureText": "Application 'com.example.App' does not have a process ID"}
+# How a UI test fails when the Simulator hasn't granted its app a background assertion within 10 seconds.
+UNGRANTED = {**STOPPED, "failureText": "Failed to get background assertion for target app with pid 97401: Timed out "
+                                       "while acquiring background assertion."}
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
 SESSION_LOG = "Session-AppUITests-2026-12-27_160535-HZ7txM.log"
 SERIAL = ["-parallel-testing-enabled", "NO"]
@@ -98,9 +101,10 @@ def audit_failure(check, first=None, reason="Audit failed to complete in time"):
 
 
 def session_log(*events, test="testList"):
-    """Return a UI test runner's session log, cut down from Honeydo's of December 27 and 28, 2026, of a test that failed
-    after these events of its audits and launches, and of the next test's start, or of what an event after "ended" says
-    came later. An event that isn't among those below is the rest of a line."""
+    """Return a UI test runner's session log, cut down from Honeydo's of December 27 and 28, 2026, and Screenr's of
+    December 31, of a test that failed after these events of its audits, launches, and background assertions, and of the
+    next test's start, or of what an event after "ended" says came later. An event that isn't among those below is the
+    rest of a line."""
     audit = "running accessibility audit with config: <XCAXAuditConfiguration: 0x1060e6b20>"
     response = "Got accessibility audit response <XCAXAuditResultCollection: 0x10630f300>, error: "
     said = {"asked": f"Creating future for '{audit}' with timeout 65.00",
@@ -112,7 +116,10 @@ def session_log(*events, test="testList"):
             "launched": "D5339896-608A: Launched app with identifier: com.example.App (pid = 97401)",
             "unreported": "<XCTWaiter: 0x105c3ebe0> reporting timed out failure with Expect value of "
                           "'isProcessIDValid' of com.example.App (pid:0) to be '1'",
-            "reported": "com.example.App (pid:97401) application state Not Running (1) -> Running Foreground (4)"}
+            "reported": "com.example.App (pid:97401) application state Not Running (1) -> Running Foreground (4)",
+            "requested": "Acquiring background assertion for com.example.App (pid:97401)",
+            "ungranted": "<XCTWaiter: 0x1066f95f0> reporting timed out failure with acquiring background assertion",
+            "granted": "Got reply for background assertion for 97401, acquired: YES."}
     case = f"Test Case '-[AppUITests.ListTests {test}]'"
     lines = [f"{case} started."]
     for event in events:
@@ -482,6 +489,41 @@ class RerunTests(Reruns):
                 result = self.check_with(1, Tests={"failures": [UNREPORTED], **run})
                 self.assertIn("No log shows that its app ran before the Simulator said so.\n", result.stderr)
                 self.assertEqual(len(self.ran_tests()), 1)
+
+    def test_reruns_a_ui_test_whose_simulator_granted_its_app_a_background_assertion_late(self):
+        text, late = UNGRANTED["failureText"], session_log("requested", "ungranted", "granted")
+        first = {"failures": [UNGRANTED], "logs": {SESSION_LOG: late}}
+        result = self.check_with(0, Tests=first)
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
+        self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {text}\n==>", result.stdout)
+        self.assertIn(f"after a rerun of what failed only from outside the tests: {STOPPED_NAME}. Evidence:",
+                      result.stdout)
+        with self.subTest("granted once the test had ended"):
+            ended = session_log("requested", "ungranted", "ended", "granted", "requested", "granted")
+            self.check_with(0, Tests={**first, "logs": {SESSION_LOG: ended}})
+            self.assertEqual(len(self.ran_tests()), 2)
+        cases = {
+            "no grant": session_log("requested", "ungranted"),
+            "a grant in time": session_log("requested", "granted", "ungranted"),
+            "a grant for another process": session_log("requested", "ungranted", "Got reply for background assertion "
+                                                       "for 97402, acquired: YES."),
+            "a refusal": session_log("requested", "ungranted", "Got reply for background assertion for 97401, "
+                                     "acquired: NO.", "granted"),
+            # The later request's own grant, by all the log tells.
+            "another request before the grant": session_log("requested", "ungranted", "requested", "granted"),
+            "another test's grant": session_log("requested", "ungranted", "granted", test="testAdd"),
+            "no log": None}
+        unshown = "No log shows that the Simulator granted it late.\n"
+        for case, log in cases.items():
+            with self.subTest(case):
+                result = self.check_with(1, Tests={"failures": [UNGRANTED], "logs": {SESSION_LOG: log} if log else {}})
+                self.assertIn(f"{STOPPED_NAME} failed: {text} {unshown}", result.stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
+        with self.subTest("a failure that only the summary gives"):
+            result = self.check_with(1, Tests={"failures": [UNGRANTED, UNLAUNCHED],
+                                               "silent": [STOPPED["testIdentifierURL"]]})
+            self.assertIn(unshown, result.stderr)
+            self.assertEqual(len(self.ran_tests()), 1)
 
     def test_excuses_the_launch_that_failed_as_xcodebuild_restarted_a_stopped_test_s_runner(self):
         # The clone that was shut down first failed to launch the app again, and then ran its other tests.

@@ -572,6 +572,14 @@ names them and runs only what failed so once more, on the build it has
   that never ran may leave the same text, so the test runs again, as a stopped
   one does, only when the UI test runner's session log
   [shows that it ran](#late-word-of-a-launch).
+- **A late background assertion** fails a UI test with "Failed to get background
+  assertion for target app with pid …: Timed out while acquiring background
+  assertion.", when the Simulator takes over XCTest's 10 seconds to grant one for
+  an app that has launched, as one on a starved Mac did
+  ([issue #346](https://github.com/jubishop/project-starter/issues/346)). One
+  that it never grants leaves the same text, so the test runs again, as a stopped
+  one does, only when the UI test runner's session log
+  [shows the grant](#late-background-assertions).
 - **An unready VoiceOver** fails a UI test with "Failed to send … command" and
   the code 3 of `AXVoiceOverAutomationErrorDomain`, as one did on a Simulator
   that was [still setting itself up](#simulators-that-have-just-booted). The
@@ -730,6 +738,30 @@ had booted 32 seconds before the test, and the Mac's 15-minute load average was
 175 some minutes later. Xcode launched the app within 30 milliseconds, and the
 Simulator said so 87 seconds later, while the screen recording showed the app's
 first screen from the third second on.
+
+#### Late background assertions
+
+`bin/check-swift-results` runs such a test again only when the session log has,
+for the process the failure names:
+
+1. **XCTest's request,** in that test: "Acquiring background assertion for …
+   (pid:5650)".
+2. **XCTest giving up** on "acquiring background assertion", which names no
+   process, so it counts for the last one requested.
+3. **The Simulator's grant,** after that and before XCTest asks again for the
+   process: "Got reply for background assertion for 5650, acquired: YES." The test
+   may have ended by then.
+
+A test that fails so twice needs all three for each. Otherwise the check fails,
+and says that no log shows it.
+
+On 2026-12-31, Screenr's failed run in the issue settled these rules: the grant
+came 13 seconds after the request, and the second Mac's load average was over
+200 minutes later.
+The same day, a small app on Xcode 27.3 left the same text and log when the
+Simulator's `testmanagerd`, which grants them, was paused for 13 seconds just
+after the launch. An app killed during such a pause failed its test with
+"com.example.App crashed" instead, and the Simulator's answer was "acquired: NO".
 
 ### Evidence
 
