@@ -1051,6 +1051,8 @@ They share these rules:
   `versionFile` alone, with `versionTrailers`, that `releaseGate` passes
   before it is pushed straight to `main`. Releases start from a clean
   `origin/main`.
+- A release runs whole, gate included, in
+  [a temporary worktree](#the-release-worktree).
 - A release of an app with a server first requires production to have the
   released commit's server changes, as the adopter page
   [describes](files/docs/ios-app/README.md#an-app-with-a-server). With
@@ -1089,6 +1091,36 @@ They share these rules:
   or when Ctrl-C, a SIGTERM, or a closed terminal stops the release. The
   archived app still holds each value its own settings use.
 
+### The release worktree
+
+`bin/testflight` and `bin/appstore` check that the checkout is clean, then run
+themselves again from a temporary worktree of its commit, through `restart` in
+`bin/_ios_release_worktree.py`. Until then, they archived in the checkout and
+refused to upload once its `HEAD` had moved, so on 2026-12-30 another session's
+documentation commit stopped a release whose archive had succeeded
+([jubishop/screenr#1156](https://github.com/jubishop/screenr/issues/1156)).
+
+- **The whole release moves, not only its archive,** since a change to the
+  checkout during the gate could fail it, or have it pass other code than the
+  release ships. The cost is a gate without an earlier build to start from, when no
+  recorded pass covers the commit, as after a version change.
+- **What the release leaves goes to the checkout it started from:** its archives and
+  logs directly, and `bin/check-ios`'s evidence through a link in the worktree.
+  A `buildSecrets` file with a relative path is read there too. The worktree gets
+  nothing else that Git ignores: a release that needs such a file depends on
+  something no commit records.
+- **The checkout then moves on to a version change** that the release committed, as
+  if the release had run there, unless its commit or branch changed meanwhile.
+- **The upload still requires the archive's files to be the commit's,** which only
+  the build itself can now break.
+- **The lock and worktree are in `~/.cache/ios-app/release/`,** named for the bundle
+  ID, so one release of an app runs at a time on a Mac and the next one removes
+  what a killed one left. The command in the worktree holds the lock too, so nothing
+  removes the worktree while a killed release's command goes on. It also takes the
+  clone's release lock, which `bin/version` shares.
+- **`bin/testflight --distribute-only`, `bin/appstore --status`, and the tester
+  options** run in the checkout, since they build nothing.
+
 ### Refreshing TestFlight builds
 
 `bin/refresh-testflight` is the app-neutral part of the job that Health Bridge
@@ -1103,10 +1135,10 @@ process a newer build.
   nobody has installed is status 3, so it can tell them apart.
 - **An app without any build is left alone,** since a person should decide on its
   first.
-- **Its lock and worktree are in `~/.cache/ios-app/refresh-testflight/`,** named
-  for the bundle ID, so one refresh of an app runs at a time on a Mac and the next
-  one removes what a killed one left. The release it runs holds the lock too, so
-  nothing removes the worktree while a killed refresh's release goes on.
+- **Its lock and worktree are its own,** in `~/.cache/ios-app/refresh-testflight/`,
+  though made and removed as [a release's](#the-release-worktree) are, since it
+  takes the lock before it knows whether a build is due, so that two refreshes
+  never both release. `bin/version` and `bin/testflight` then run in that worktree.
 - **Its notes are fixed,** since `llm` drafts them only from a build still in
   testing, and nobody would see them first.
 

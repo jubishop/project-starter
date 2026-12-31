@@ -414,9 +414,9 @@ class AppStore(Fixture):
                 time.sleep(0.05)
             release.send_signal(signal.SIGTERM)
             output, errors = release.communicate(timeout=HANG_GUARD)
-        self.assertEqual(release.returncode, 1, (output, errors))
+        self.assertEqual(release.returncode, 130, (output, errors))
         self.assertIn("Couldn't file a GitHub issue about this failure: stopped", output)
-        self.assertTrue(errors.startswith("error: Set ASC_KEY_ID to "), errors)
+        self.assertIn("error: Set ASC_KEY_ID to ", errors)
 
     def test_what_app_store_connect_needs_from_a_person_files_nothing(self):
         self.give_testers_head()

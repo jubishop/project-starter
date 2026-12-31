@@ -123,6 +123,9 @@ if tool == "xcodebuild" and "archive" in args:
     version = re.search(r"MARKETING_VERSION = (\S+)", Path(setting("VERSION_FILE")).read_text())[1]
     if setting("TOUCH"):
         Path(setting("TOUCH")).write_text("changed during the archive\n")
+    if setting("MEANWHILE"):
+        # What another session does in the checkout that the release started from.
+        subprocess.run(["sh", "-ec", setting("MEANWHILE")], check=True, capture_output=True)
     app = archive / "Products/Applications/App.app"
     (app / "PlugIns/Widget.appex").mkdir(parents=True)
     (app / "App").write_text("binary")

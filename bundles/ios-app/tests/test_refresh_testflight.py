@@ -76,6 +76,13 @@ class Refresh(Fixture):
 
     def test_a_build_near_its_expiry_has_origin_main_released_whatever_this_checkout_holds(self):
         self.asc.age("build-9", 76)
+        manifest = (self.repo / ".project-starter.json").read_text()
+        self.commit("Use build secrets", {
+            ".project-starter.json": manifest.replace('"buildSecrets": ""', '"buildSecrets": "ios/Secrets.env"')})
+        # Only this checkout has the file, which Git ignores on every branch.
+        with (self.repo / ".git/info/exclude").open("a") as stream:
+            stream.write("Secrets.env\n")
+        (self.repo / "ios/Secrets.env").write_text("APP_KEY=server-key\n")
         main = self.origin_git("rev-parse", "main")
         self.git("switch", "--quiet", "--create", "work", "HEAD^")
         (self.repo / "ios/App/App.swift").write_text("unfinished\n")
@@ -88,6 +95,8 @@ class Refresh(Fixture):
         self.assertRegex(result.stdout, r"==> Fixture App 1\.0 \(9\) expires .+, in 14\.0 days\. A new build is due\.\n")
         self.assertRegex(result.stdout, r"==> Fixture App 1\.0\.1 \(10\) expires .+, in 90\.0 days\. .+\n$")
         self.assertEqual((len(self.archives()), len(self.uploads()), self.events("llm")), (1, 1, []))
+        self.assertEqual(self.archives()[0]["xcconfig"], "APP_KEY = server-key\n")
+        self.assertTrue((self.repo / ".build/xcode/releases/v1.0.1b10/archive.log").is_file())
         self.assertEqual(self.origin_git("rev-parse", "v1.0.1b10^{commit}"), self.origin_git("rev-parse", "main"))
         self.assertEqual(self.origin_git("rev-parse", "main^"), main)
         self.assertEqual(self.asc.builds["build-10"]["localizations"], {
@@ -182,7 +191,7 @@ class Refresh(Fixture):
 
     def test_a_stop_just_after_its_release_removes_its_worktree(self):
         self.asc.age("build-9", 80)
-        self.run_command(COMMAND, code=130, env=stop_once(self.base, "run_there", "newest_main"))
+        self.run_command(COMMAND, code=130, env=stop_once(self.base, "run_there", "worktree_of"))
         self.assertEqual(len(self.uploads()), 1)
         self.assert_no_worktree()
 
@@ -204,10 +213,6 @@ class Refresh(Fixture):
     def test_its_requirements_are_checked_before_a_build_is_due(self):
         self.asc.fail("GET", "/v1/apps", 403, "This request requires an in-effect agreement that has not been signed.")
         self.assertIn("holder must accept the latest agreement at https://developer.apple.com/account",
-                      self.run_command(COMMAND, code=1).stderr)
-        manifest = self.repo / ".project-starter.json"
-        manifest.write_text(manifest.read_text().replace('"buildSecrets": ""', '"buildSecrets": "secrets.env"'))
-        self.assertIn("The buildSecrets setting must be an absolute path or start with ~/, not secrets.env",
                       self.run_command(COMMAND, code=1).stderr)
         self.run_command(COMMAND, "--now", code=2)
         self.assertIn("Usage: bin/refresh-testflight", self.run_command(COMMAND, "--help").stdout)

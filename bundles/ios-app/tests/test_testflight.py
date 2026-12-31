@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import fcntl
 import json
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -262,9 +263,34 @@ class Release(Fixture):
         self.assertEqual((len(self.archives()), self.uploads()), (1, []))
         self.assertEqual(self.git("tag", "--list", "v1.0.1*"), "")
 
-    def test_checkout_changes_during_the_archive_stop_the_upload(self):
-        result = self.run_command("bin/testflight", code=1, env={"FAKE_TOUCH": str(self.repo / "ios/New.swift")})
-        self.assertIn("The checkout changed while v1.0.1b10 was archiving, so nothing was uploaded: these files "
+    def test_changes_in_the_checkout_during_the_archive_leave_the_release_alone(self):
+        self.commit("Set the version", {VERSION_FILE: "MARKETING_VERSION = 1.0.1\n"})
+        began = self.git("rev-parse", "HEAD")
+        meanwhile = f"""cd {shlex.quote(str(self.repo))}
+            echo '# Notes' > NOTES.md; git add NOTES.md; git commit --quiet --message 'Add notes'
+            echo unfinished > ios/App/App.swift; echo new > ios/New.swift"""
+        result = self.run_command("bin/testflight", env={"FAKE_MEANWHILE": meanwhile})
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "Add notes")
+        self.assertEqual((len(self.archives()), len(self.uploads())), (1, 1))
+        self.assertEqual(self.origin_git("rev-parse", "v1.0.1b10^{commit}"), began)
+        # Sentry reads the commits to list up to the HEAD of where it runs.
+        self.assertEqual([event["head"] for event in self.calls("sentry", "release")], [began, began])
+        self.assertIn('1.0.1 (10) is in "Everyone"', result.stdout)
+        # The other session's work is as it left it, the release's logs stayed, and its worktree didn't.
+        self.assertEqual(self.git("status", "--porcelain"), "M ios/App/App.swift\n?? ios/New.swift")
+        self.assertTrue((self.repo / ".build/xcode/releases/v1.0.1b10/archive.log").is_file())
+        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
+
+    def test_a_checkout_that_moved_on_is_left_without_the_version_change(self):
+        meanwhile = f"cd {shlex.quote(str(self.repo))}; git switch --quiet --create other"
+        result = self.run_command("bin/testflight", env={"FAKE_MEANWHILE": meanwhile})
+        self.assertIn(f"This checkout changed during the release, so it lacks the version change, "
+                      f"{self.origin_git('rev-parse', 'main')[:12]}.", result.stdout)
+        self.assertEqual((self.version(), self.version("origin/main")), ("1.0", "1.0.1"))
+
+    def test_a_build_that_changes_its_own_files_stops_the_upload(self):
+        result = self.run_command("bin/testflight", code=1, env={"FAKE_TOUCH": "ios/New.swift"})
+        self.assertIn("The build of v1.0.1b10 changed the files it was made from, so nothing was uploaded: these files "
                       "changed:\n?? ios/New.swift", result.stderr)
         self.assertEqual(self.uploads(), [])
 
