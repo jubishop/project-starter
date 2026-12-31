@@ -3,6 +3,49 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.67.1 — 2026-12-30
+
+### Synced
+
+In the `ios-app` bundle, **a commit, pull, or edit in the checkout no longer stops a release**
+([jubishop/screenr#1156](https://github.com/jubishop/screenr/issues/1156)). `bin/testflight` and
+`bin/appstore` archived in the checkout they were run from, and refused to upload once its `HEAD`
+had moved, as it does whenever another session commits there.
+
+- **Both now run from a temporary worktree of the commit they start at,** release gate included, as
+  `bin/refresh-testflight` already did. They still start only from a clean `origin/main`.
+- **The checkout keeps what it had:** each release's archive and logs, `bin/check-ios`'s evidence,
+  and a version change that the release commits, unless the checkout changed meanwhile.
+- **The worktree lacks the files that Git ignores,** so a build that needs one must make it.
+  `buildSecrets` can still name one, now for `bin/refresh-testflight` too, which refused a
+  relative path.
+- **`bin/refresh-testflight` keeps its releases' logs and check evidence** in the checkout it was
+  run from, where they used to go with its worktree.
+
+An adopter that doesn't enable the bundle receives only the new version.
+
+### Manual follow-up
+
+None. Every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path. No adopter's
+build depends on an ignored file that its worktree would lack: PodHaven's scheme makes its
+`Generated.xcconfig`, and Groceries and Honeydo pass their keys through `buildSecrets`.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **Against the old code:** the new test, which commits and edits in the checkout during the
+  archive, failed on 4.67.0's `bin/testflight` with the message that stopped Screenr's release.
+- **A real build,** with Xcode 27.3: Screenr archived, unsigned, from a worktree made as a release
+  makes one, changed nothing there, and named that worktree's commit in the app. Its release gate
+  found its recorded pass from there, and PodHaven's, `bin/check --full`, passed there too, with its
+  tooling suites run again. No release has run from one yet.
+- **Adopters:** in disposable clones of Groceries, Health, PodHaven, and Screenr, synced to this
+  change, their own Python tests that name a managed script passed. No adopter's whole check has
+  run with it.
+
 ## 4.67.0 — 2026-12-30
 
 ### Synced
