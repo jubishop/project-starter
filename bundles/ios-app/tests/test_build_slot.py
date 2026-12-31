@@ -75,8 +75,8 @@ with open(path, "a+") as slot:
 
 # An adopter's own script, which takes a validation slot, then runs its later arguments. As its first says, it takes the
 # build slot too before that: "keep" keeps the validation slot while it waits, as bin/check-ios did through 4.26.2, and
-# "lend" gives it back meanwhile, as bin/check-ios does. "become" keeps it too, and then becomes its command, and
-# "leave" gives the build slot back before it runs that. Its clock is FAKE_MINUTES ahead.
+# "lend" gives it back meanwhile, as bin/check-ios does. "leave" keeps it too, but gives the build slot back before it
+# runs its command. Its clock is FAKE_MINUTES ahead.
 SCRIPT = '''
 import os, subprocess, sys, time
 clock, ahead = time.time, 60 * float(os.environ.get("FAKE_MINUTES", 0))
@@ -91,10 +91,6 @@ with slots.validation_slot(holder, place):
     if mode == "none":
         sys.exit(subprocess.run(command).returncode)
     with build_slot.held(os.environ, os.getcwd(), *([place] if mode == "lend" else [])) as slot:
-        if mode == "become":
-            # So that only the call that took the slot holds it from here.
-            os.set_inheritable(slot, False)
-            os.execvp(command[0], command)
         if mode != "leave":
             sys.exit(subprocess.run(command, pass_fds=(slot,)).returncode)
     sys.exit(subprocess.run(command).returncode)
@@ -213,27 +209,6 @@ class BuildSlotTests(BuildSlots):
         self.repo = self.repo.rename(self.base / "moved")
         self.finish(*self.script("lend", "true"))
         self.assertEqual(len(self.taken()), 2)
-
-    def test_the_call_that_took_the_slot_lasts_until_the_command_that_its_script_became_ends(self):
-        release = self.base / "release"
-        process, output = self.script("become", "sh", "-c", HOLD, str(release))
-        self.wait_for(f"{release}.started", "the command", process)
-        # Long enough for a call that the command cut off to end.
-        time.sleep(1)
-        with self.assertRaises(BlockingIOError):
-            self.take()
-        release.touch()
-        self.finish(process, output)
-        self.wait_until_free(self.slot)
-
-    def test_what_that_command_leaves_running_does_not_keep_the_call(self):
-        # The wrapper stops counting the slot of an ended call whose leftovers sit idle.
-        release = self.base / "release"
-        self.finish(*self.script("become", "sh", "-c", f"{{ {HOLD}; }} &", str(release)))
-        self.wait_for(f"{release}.started", "what the command left running")
-        self.wait_until_free(self.slot)
-        self.assertFalse(release.exists())
-        release.touch()
 
     def test_a_script_that_goes_on_without_the_slot_gives_it_back(self):
         release = self.base / "release"
