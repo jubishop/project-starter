@@ -76,7 +76,7 @@ with open(path, "a+") as slot:
 # An adopter's own script, which takes a validation slot, then runs its later arguments. As its first says, it takes the
 # build slot too before that: "keep" keeps the validation slot while it waits, as bin/check-ios did through 4.26.2, and
 # "lend" gives it back meanwhile, as bin/check-ios does. "leave" keeps it too, but gives the build slot back before it
-# runs its command. Its clock is FAKE_MINUTES ahead.
+# runs its command, and "become" becomes its command with the build slot in hand. Its clock is FAKE_MINUTES ahead.
 SCRIPT = '''
 import os, subprocess, sys, time
 clock, ahead = time.time, 60 * float(os.environ.get("FAKE_MINUTES", 0))
@@ -91,6 +91,8 @@ with slots.validation_slot(holder, place):
     if mode == "none":
         sys.exit(subprocess.run(command).returncode)
     with build_slot.held(os.environ, os.getcwd(), *([place] if mode == "lend" else [])) as slot:
+        if mode == "become":
+            os.execvp(command[0], command)
         if mode != "leave":
             sys.exit(subprocess.run(command, pass_fds=(slot,)).returncode)
     sys.exit(subprocess.run(command).returncode)
@@ -210,13 +212,15 @@ class BuildSlotTests(BuildSlots):
         self.finish(*self.script("lend", "true"))
         self.assertEqual(len(self.taken()), 2)
 
-    def test_a_script_that_goes_on_without_the_slot_gives_it_back(self):
-        release = self.base / "release"
-        process, output = self.script("leave", "sh", "-c", HOLD, str(release))
-        self.wait_for(f"{release}.started", "the script's later work", process)
-        self.wait_until_free(self.slot)
-        release.touch()
-        self.finish(process, output)
+    def test_a_script_that_goes_on_without_the_slot_or_becomes_its_command_gives_it_back(self):
+        for mode in ("leave", "become"):
+            with self.subTest(mode=mode):
+                release = self.base / mode
+                process, output = self.script(mode, "sh", "-c", HOLD, str(release))
+                self.wait_for(f"{release}.started", "the script's later work", process)
+                self.wait_until_free(self.slot)
+                release.touch()
+                self.finish(process, output)
 
     def test_a_run_that_builds_nothing_takes_the_validation_slot_of_a_check_that_waits_for_the_build_slot(self):
         lock = self.take()

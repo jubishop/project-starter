@@ -156,6 +156,8 @@ def held(environment, root, place=None, elsewhere=None):
             raise NoBuildSlot(f"{name} got no build slot: {wrapper} exited with status {step.process.returncode}")
         if descriptors:
             line.callback(os.close, descriptors[0])
+            # Unlike one that Python opens, a received descriptor outlasts this process's becoming another command.
+            os.set_inheritable(descriptors[0], False)
         if place:
             place.retake()
         if not descriptors:
