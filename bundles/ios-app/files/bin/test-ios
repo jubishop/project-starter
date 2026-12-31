@@ -85,8 +85,8 @@ def arguments():
                                                             "setting's")
     parser.add_argument("--alone", action="store_true",
                         help="run one test at a time, on a Simulator that has settled, as for a timing budget")
-    parser.add_argument("--destination", choices=("iPhone", "iPad"),
-                        help="the Simulator's kind (default: the first in the destinations setting, or iPhone)")
+    parser.add_argument("--destination", choices=app.DESTINATIONS,
+                        help="the Simulator's kind (default: the first in the destinations setting)")
     parser.add_argument("--here", action="store_true", help="run on this Mac even when a second Mac is configured")
     parser.add_argument("--test-timeout", type=float, metavar="MINUTES",
                         help=f"stop the tests and fail after this many minutes (default {tests.TEST_MINUTES}, or the "

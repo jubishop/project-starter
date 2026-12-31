@@ -983,12 +983,11 @@ gets the check.
 `tests/test_build_slot.py` stand-in build wrappers. They cover each command,
 the slots and locks, a warning only an earlier build printed, each way to
 stop a check or a release's gate, the push gate, and the lanes: a pass and a
-failure there, two checks at once, the Simulator limit, the shared mirror, My
-Mac tests that wait for each other, each refusal, a busy host, a wait for
-whichever frees first, a lane or a validation or build slot, and a connection
-lost while the check runs or as its evidence comes back. `tests/test_test_ios.py`
-covers focused runs on both Macs, and `tests/test_more_plans.py` further test
-plans.
+failure there, two checks at once, the Simulator limit, the shared mirror, each
+refusal, a busy host, a wait for whichever frees first, a lane or a validation
+or build slot, and a connection lost while the check runs or as its evidence
+comes back. `tests/test_test_ios.py` covers focused runs on both Macs, and
+`tests/test_more_plans.py` further test plans.
 
 ## TestFlight and App Store releases
 
