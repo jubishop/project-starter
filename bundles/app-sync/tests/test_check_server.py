@@ -82,7 +82,7 @@ class CheckServerTests(BuildSlots):
         self.write("backend/README.md", "# Server\n")
         self.set_sync(SYNC_SETTINGS, version="99.0.0")
         self.commit("Change what the server doesn't read, and sync")
-        self.assertRegex(self.assert_runs(False), r"already passed .* with Xcode 27\.0 .*; macOS 27\.0; .* at "
+        self.assertRegex(self.assert_runs(False), r"already passed .* with Xcode 27\.0 .*; macOS 27\.0 at "
                                                   rf"\d{{4}}-\d\d-\d\dT.*, in .* at commit {commit[:12]}\.")
         changed = {**SYNC_SETTINGS, "smokeTest": {**SYNC_SETTINGS["smokeTest"], "environment": {"CHORES_OWNER": "Ann"}}}
         for name, change in (
@@ -97,6 +97,7 @@ class CheckServerTests(BuildSlots):
                 self.assert_runs(True)
                 self.assert_runs(False)
         self.assert_runs(True, FAKE_XCODE="Xcode 27.1\nBuild version 27B1")
+        self.assert_runs(True, FAKE_MACOS="27.1")
 
     def test_the_ios_check_it_becomes_builds_on_the_server_it_smoke_tested(self):
         output = self.check_server("bin/check-ios", "--landing", "--reuse").stdout

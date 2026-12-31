@@ -21,7 +21,7 @@
       "description": "Further test plans of the scheme that bin/check-ios runs after that one, such as [{\"name\": \"Timing\", \"minutes\": 30, \"alone\": true}], whose tests then run one at a time; unset for none",
       "optional": true
     },
-    "destinations": "Where bin/check-ios runs the test plan: a list of iPhone, iPad, or My Mac, such as [\"iPhone\"]",
+    "destinations": "Where bin/check-ios runs the test plan: a list of iPhone, iPad, or both, such as [\"iPhone\"]",
     "packageTests": "Swift package folders whose tests bin/check-ios runs with swift test on the Mac, such as [\"ios/AppKit\"], or []",
     "lintRoots": "Folders whose Swift files bin/format-swift formats and checks, such as [\"ios\"]",
     "checkedPaths": "Git pathspecs of the app's own files that a bin/check-ios pass covers, bin/pre-push-ios gates, and release notes read, such as [\"ios\", \":(exclude,glob)ios/*.md\"]; each adds the bundle's AppTelemetry Package.swift and sources, and the pass and gate its .swift-format, so name neither, nor another file the bundle syncs, which a sync may change with no checks",

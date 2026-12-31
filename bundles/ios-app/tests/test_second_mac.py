@@ -22,10 +22,10 @@ import subprocess
 import time
 import unittest
 
-from ios_fixture import Fixture, HANG_GUARD, SETTINGS, TEMPLATE, write_tool
+from ios_fixture import Fixture, HANG_GUARD, TEMPLATE, write_tool
 
 HOST = "mini"
-SIMULATOR, MY_MAC = "platform=iOS Simulator", "platform=macOS"
+SIMULATOR = "platform=iOS Simulator"
 SSH = r'''
 import os, shlex, signal, subprocess, sys, threading, time
 signal.signal(signal.SIGTERM, lambda *_: os._exit(255))
@@ -288,16 +288,12 @@ class SecondMac(Fixture):
     def head(self, checkout):
         return self.run_command("git", "rev-parse", "HEAD", cwd=checkout).stdout.strip()
 
-    def runs_at(self, events):
-        """The destination of each test run that recorded to events and the workers it asked for, or None, in the order
-        they began."""
-        def option(args, name):
-            return args[args.index(name) + 1].partition(",")[0] if name in args else None
-        return [(option(args, "-destination"), option(args, "-parallel-testing-worker-count"))
-                for args in self.events("xcodebuild", events) if args[-1] == "test"]
-
     def remote_tests(self):
-        return self.runs_at(self.remote_events)
+        """The destination of each test run on the second Mac and the workers it asked for, in the order they began."""
+        def option(args, name):
+            return args[args.index(name) + 1].partition(",")[0]
+        return [(option(args, "-destination"), option(args, "-parallel-testing-worker-count"))
+                for args in self.events("xcodebuild", self.remote_events) if args[-1] == "test"]
 
     def signal_commands(self, pattern, number):
         found = self.run_command("pgrep", "-f", "--", pattern).stdout.split()
@@ -708,38 +704,6 @@ class SecondMacTests(SecondMac):
         (self.lanes / "mirror.git/worktrees/lane-1/locked").write_text("initializing\n")
         self.assertIn(f"bin/check-ios failed on the second Mac, {HOST}", self.check(check=1, **ENDS_SOON).stderr)
         self.assertEqual(self.head(lane), self.head(self.repo))
-
-
-class SecondMacWithMyMacTests(SecondMac):
-    settings = {**SETTINGS, "destinations": ["My Mac", "iPhone"]}
-
-    def test_runs_other_tests_here_while_the_lanes_and_my_mac_are_busy(self):
-        self.hold_lanes("nightly test runs", "third bin/check-ios")
-        my_mac = self.hold(self.home / ".cache/ios-app/my-mac-tests.lock", text="pid 1: bin/check-ios in /elsewhere\n")
-        process, output = self.start()
-        self.wait_for_text(output, "Waiting for the My Mac test lock", process)
-        self.assertIn("a validation slot here is free", output.read_text())
-        # It built its app and ran its Simulator's tests here meanwhile, but not those on My Mac.
-        self.assertEqual(self.steps().count("xcodebuild build"), 1)
-        self.assertEqual(self.runs_at(self.events_file), [(SIMULATOR, "3")])
-        my_mac.close()
-        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
-        self.assertEqual(self.runs_at(self.events_file), [(SIMULATOR, "3"), (MY_MAC, None)])
-
-    def test_my_mac_tests_there_wait_for_each_other_while_other_work_goes_on(self):
-        release, second = self.base / "release", self.second_checkout()
-        first, first_output = self.start_there(release)
-        other, other_output = self.start(checkout=second)
-        self.wait_for_text(other_output, "Waiting for the My Mac test lock", other)
-        # The second check built its app and ran its Simulator's tests meanwhile, but not those on My Mac.
-        self.assertEqual(self.remote_tests(), [(MY_MAC, None), (SIMULATOR, "2")])
-        self.assertEqual(self.remote_steps().count("xcodebuild build"), 2)
-        self.assertIsNone(first.poll(), first_output.read_text())
-        release.touch()
-        for process, output in ((first, first_output), (other, other_output)):
-            self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
-            self.assertIn(f"iOS checks passed on the second Mac, {HOST}", output.read_text())
-        self.assertCountEqual(self.remote_tests(), [(MY_MAC, None)] * 2 + [(SIMULATOR, "2"), (SIMULATOR, "3")])
 
 
 if __name__ == "__main__":

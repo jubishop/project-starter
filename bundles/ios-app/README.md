@@ -137,8 +137,7 @@ pass and the gate's approval.
   build for the Simulator, and the test plan, then each
   [further one](#further-test-plans), on each destination: a Simulator of the
   newest iPhone or iPad on the newest iOS runtime, which it
-  [clones from a template](#simulator-templates) and deletes, or My Mac with
-  the display awake. It fails on any
+  [clones from a template](#simulator-templates) and deletes. It fails on any
   warning, [every time](#warnings-in-incremental-builds), or skipped test,
   and stops a step past its time limit or silent for 15 minutes, which
   [keeps its result bundle](#result-bundles-of-stopped-steps). Every 10
@@ -481,10 +480,6 @@ one in a lane ([issue #336](https://github.com/jubishop/project-starter/issues/3
   leave the checkout, which the next such run deletes.
 - **It takes only `xcodebuild`'s options that choose or repeat tests.** Another
   destination, worker count, or build folder would break the lane's limits.
-- **It runs only on a Simulator.** Tried on My Mac on 2026-12-29, a run held its lane
-  idle while another check's tests held the My Mac test lock, and
-  [jubishop/podhaven#1402](https://github.com/jubishop/podhaven/issues/1402) retires
-  the last app that tests there.
 - **It waits for a lane or for this checkout,** which a check or another focused run
   may hold, since only a run here uses the checkout's build output. So it gives
   the checkout back once a lane takes it. A run that a lane then loses waits for the
@@ -518,11 +513,10 @@ even when the check had run on the second
   setting. The check's log names each plan it runs.
 - **No plan is kept on one Mac,** since timing budgets hold on both. On
   2026-12-29, PodHaven's OPML and Siri suites, one test at a time, stayed within
-  half of each budget on the primary Mac, an M5 Pro, and on the second, an M2 Pro.
-  On the second, they ran on My Mac and on a Simulator, and on that also beside a
+  half of each budget on a Simulator of the second Mac, an M2 Pro, also beside a
   check in the other lane, at a load average of 30 to 40. The longest that the main
-  thread stayed busy, whose budget is 250 ms, was 123 ms on the primary Mac and
-  116 ms on the second.
+  thread stayed busy there, whose budget is 250 ms, was 88 ms. On the primary Mac,
+  an M5 Pro, they were measured only outside a Simulator, where it was 123 ms.
 
 ### Simulators outside the check
 
@@ -631,8 +625,7 @@ counts as run when it passed or failed as expected, as Swift Testing's
 ([issue #190](https://github.com/jubishop/project-starter/issues/190)).
 
 `run.json` and the recorded pass list what ran again, and the check's last line
-and `--reuse` name it. On My Mac, which has no Simulator of the check's own, a
-rerun is like the first run and there is no last one.
+and `--reuse` name it.
 
 #### Late answers and hangs
 
@@ -751,15 +744,14 @@ but says before its first step that its pass won't be recorded. A pass's
 key covers the commit's covered files and the settings the check reads, from
 `project` to `checkedPaths` in the
 [table](files/docs/ios-app/README.md#swift-checks). The pass also records the
-selected Xcode, the macOS version too when a destination is My Mac, and the
-content of the check scripts above, which are checked files but not covered
-ones, so a sync that changes one makes the next check run again, though the
-push gate, which compares only the key, lets that sync's commit through. Each
-key and toolchain keeps its own record, so a worktree from before such a sync
-and one after it don't replace each other's passes. A change outside these,
-such as to docs, AppTelemetry's README, the Sentry settings, or the bundle's
-other scripts, keeps the pass. `--reuse` skips a recorded check, and
-`--verify` runs nothing and fails without one.
+selected Xcode and the content of the check scripts above, which are checked
+files but not covered ones, so a sync that changes one makes the next check run
+again, though the push gate, which compares only the key, lets that sync's
+commit through. Each key and toolchain keeps its own record, so a worktree from
+before such a sync and one after it don't replace each other's passes. A change
+outside these, such as to docs, AppTelemetry's README, the Sentry settings, or
+the bundle's other scripts, keeps the pass. `--reuse` skips a recorded check,
+and `--verify` runs nothing and fails without one.
 
 A check that fails on tests leaves a record beside the passes, under the same key
 and toolchain and for as long, so that a later pass can
@@ -850,22 +842,17 @@ and its review's, and the user wants a pass on a rerun met with suspicion.
   - **Why the whole check holds it:** Screenr's own check does. Until 4.67.0's
     `bin/check-server`, Groceries' `bin/check-application` instead paused a
     step's limit while the wrapper said it waited. Pausing would let the check
-    wait again before each step, such as with its Simulator cloned or the My Mac
-    test lock held, and depends on the wrapper's wording
+    wait again before each step, such as with its Simulator cloned, and depends
+    on the wrapper's wording
     ([issue #158](https://github.com/jubishop/project-starter/issues/158)).
-- **My Mac test lock:** one My Mac test run at a time on each Mac, the second
-  one too, with `caffeinate` keeping the display awake, since UIKit on the
-  Mac backgrounds every scene while the displays sleep. A check that finds it
-  held runs its tests on other destinations first.
 - **Checkout lock:** one check at a time per checkout, since checks share its
   derived data.
 
 #### Validation and build slots together
 
-A check takes its validation slot, then the build slot, then the My Mac test
-lock. Once it has waited 30 seconds for the build slot, it gives its validation
-slot back, so a run that builds nothing, such as an adopter's tooling tests,
-can work meanwhile
+A check takes its validation slot, then the build slot. Once it has waited 30
+seconds for the build slot, it gives its validation slot back, so a run that
+builds nothing, such as an adopter's tooling tests, can work meanwhile
 ([issue #171](https://github.com/jubishop/project-starter/issues/171)). With
 the build slot in hand, it takes a validation slot again without waiting: a
 free one, or when none is free or another run waits for one, one more than the
@@ -883,16 +870,14 @@ result, the check joins the wrapper's line again, at its end. A build slot
 handed over during a try stays unused until the try ends, usually in seconds.
 
 - **Why it can't deadlock:** no check waits for a validation slot while it
-  holds the build slot, or for either while it holds the My Mac test lock. So
-  the holder of a build slot always finishes, even when every validation slot
-  belongs to a run that waits for that build slot: a check from before 4.27.0,
-  a script that doesn't pass its `Place`, or one that holds a slot for the
-  check nested in it, which can't give back a slot it only reuses. A check
-  nested in a run that passes it a build slot reuses that slot too. A script
-  must keep the order as well. One that takes the My Mac test lock and only
-  then builds waits for a build slot that checks waiting for the lock can hold,
-  and one that takes only a build slot and then runs a check has that check
-  wait for a validation slot with the build slot in hand.
+  holds the build slot. So the holder of a build slot always finishes, even
+  when every validation slot belongs to a run that waits for that build slot: a
+  check from before 4.27.0, a script that doesn't pass its `Place`, or one that
+  holds a slot for the check nested in it, which can't give back a slot it only
+  reuses. A check nested in a run that passes it a build slot reuses that slot
+  too. A script must keep the order as well: one that takes only a build slot
+  and then runs a check has that check wait for a validation slot with the
+  build slot in hand.
 - **Rejected orders:** taking the build slot first, or taking it second and
   then waiting at the front of the line for a validation slot, each have a
   check wait for a validation slot with the build slot in hand. Two runs like
@@ -937,11 +922,10 @@ under `nice`, inside home-infra's `mac_mini_lane_lock.py`. Output streams
 back, the run's evidence folder comes back under `.build/xcode/check/`, and a
 pass there that checked the same key with the same toolchain is recorded
 here. The check runs here instead, saying why, when the host is unreachable,
-has no one at its desktop, refuses commands there, runs another Xcode, or
-another macOS for My Mac, lacks the helper, or is
-[short of disk space](#the-second-macs-disk-space), and when the connection
-fails during a try, or a run there ends without a result. After that, it tries
-for no more lanes.
+has no one at its desktop, refuses commands there, runs another Xcode, lacks
+the helper, or is [short of disk space](#the-second-macs-disk-space), and when
+the connection fails during a try, or a run there ends without a result. After
+that, it tries for no more lanes.
 
 - **Lanes:** the helper sets how many there are and gives any app's check a
   free one, telling it the lane's number and
@@ -993,7 +977,7 @@ gets the check.
 ### Tests
 
 `tests/ios_fixture.py` syncs the bundle into a fixture adopter with fake
-`xcodebuild`, `xcrun`, `swift`, `sw_vers`, and `caffeinate`, and
+`xcodebuild`, `xcrun`, `swift`, and `sw_vers`, and
 `tests/test_second_mac.py` adds a fake `ssh`, lane lock helper, `sudo`, and
 `launchctl` that run the host's side on this Mac, and
 `tests/test_build_slot.py` stand-in build wrappers. They cover each command,

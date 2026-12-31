@@ -584,17 +584,5 @@ class RerunTests(Reruns):
         self.assertEqual(self.left(), [])
 
 
-class MyMacRerunTests(Reruns):
-    settings = {**Fixture.settings, "destinations": ["My Mac"], "packageTests": []}
-
-    def test_reruns_on_my_mac_as_before_and_only_once(self):
-        self.check_with(0, Tests={"failures": [KILLED, UNLAUNCHED]})
-        self.assertEqual(self.ran_tests()[1:], [("test-without-building", [], ["AppUITests", KILLED_NAME])])
-        self.assertNotIn("simctl clone", self.steps())
-        result = self.check_with(1, Tests={"failures": [UNLAUNCHED]}, Rerun={"failures": [UNLAUNCHED]})
-        self.assertIn("Rerun on My Mac failed from outside the tests too: AppUITests", result.stderr)
-        self.assertEqual(len(self.ran_tests()), 2)
-
-
 if __name__ == "__main__":
     unittest.main()

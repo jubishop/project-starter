@@ -366,22 +366,15 @@ Test Suite 'All tests' passed at 2026-12-27 08:44:33.725.
 Test case 'ListTests/shows(_:)' passed on 'Clone 1 of App - xctest (72027)' (0.000 seconds)
 Test case 'ListTests/shows(_:)' passed on 'Clone 2 of App - xctest (72028)' (0.000 seconds)
 '''
-        # On My Mac, a test's own line comes through beside xcodebuild's.
-        on_my_mac = '''\
-✔ Test "shows a list" passed after 0.002 seconds.
-Test case 'ListTests/shows()' passed on 'My Mac - App (3077)' (0.002 seconds)
-'''
-        for parts in ([(by_themselves, 3), (in_parallel, 4)], [(on_my_mac, 1)]):
-            tests.write_text("")
-            done.unlink(missing_ok=True)
-            process, output = self.start(FAKE_STEP=str(self.base), IOS_APP_CHECK_PROGRESS_MINUTES="0.002")
-            for text, finished in parts:
-                with tests.open("a") as stream:
-                    stream.write(text)
-                self.wait_for_text(output, f"; tests finished: {finished}\n", process)
-            done.touch()
-            self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
-            self.assertRegex(output.read_text(), r"\nPackage tests in ios/AppKit: still running after \d+ minutes; ")
+        tests.write_text("")
+        process, output = self.start(FAKE_STEP=str(self.base), IOS_APP_CHECK_PROGRESS_MINUTES="0.002")
+        for text, finished in ((by_themselves, 3), (in_parallel, 4)):
+            with tests.open("a") as stream:
+                stream.write(text)
+            self.wait_for_text(output, f"; tests finished: {finished}\n", process)
+        done.touch()
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+        self.assertRegex(output.read_text(), r"\nPackage tests in ios/AppKit: still running after \d+ minutes; ")
 
     def test_each_step_has_the_same_open_file_limit_whatever_limit_the_check_starts_with(self):
         limits, hard = self.base / "open-files.jsonl", resource.getrlimit(resource.RLIMIT_NOFILE)[1]
@@ -423,7 +416,7 @@ Test case 'ListTests/shows()' passed on 'My Mac - App (3077)' (0.002 seconds)
         settings.update(testPlan="App", destinations=["iPhone", "Apple TV"], testLane="App Lane")
         (self.repo / ".project-starter.json").write_text(json.dumps(manifest))
         stderr = self.check(check=1).stderr
-        self.assertIn("destinations must be a list of iPhone, iPad, My Mac", stderr)
+        self.assertIn("destinations must be a list of iPhone, iPad, each at most once", stderr)
         self.assertIn("testLane must be a lane name", stderr)
 
 
@@ -545,25 +538,6 @@ class CheckSwiftResultsTests(Fixture):
                                    "--build-log", str(log), check=False)
         self.assertEqual(missing.returncode, 1)
         self.assertIn(f"Missing.xcresult is missing; see {log}", missing.stderr)
-
-
-class MyMacTests(Fixture):
-    settings = {**Fixture.settings, "destinations": ["My Mac"], "packageTests": []}
-
-    def test_tests_on_my_mac_under_its_lock_with_the_display_awake_and_records_the_macos_version(self):
-        self.check(check=0)
-        test = next(event for event in self.events("xcodebuild") if event[-1] == "test")
-        self.assertEqual(test[test.index("-destination") + 1], "platform=macOS,name=My Mac")
-        (caffeinate,) = self.events("caffeinate")
-        self.assertEqual(caffeinate[1:4], ["-d", "-u", "-w"])
-        self.assertNotIn("simctl clone", self.steps())
-        self.assertNotIn("swift", self.steps())
-        (record,) = self.records()
-        self.assertRegex(record["toolchain"],
-                         r"^Xcode 27\.0 Build version 27A266a; macOS 27\.0; check scripts [0-9a-f]{12}$")
-        self.check("--verify", check=0)
-        self.assertIn("No bin/check-ios pass", self.check("--verify", check=1, FAKE_MACOS="27.1").stderr)
-        self.assertEqual((self.home / ".cache/ios-app/my-mac-tests.lock").read_text(), "")
 
 
 if __name__ == "__main__":

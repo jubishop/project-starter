@@ -75,8 +75,8 @@ with open(path, "a+") as slot:
 
 # An adopter's own script, which takes a validation slot, then runs its later arguments. As its first says, it takes the
 # build slot too before that: "keep" keeps the validation slot while it waits, as bin/check-ios did through 4.26.2, and
-# "lend" gives it back meanwhile, as bin/check-ios does. "become" keeps it too, and then becomes its command, as PodHaven's
-# bin/with-my-mac-lock does, and "leave" gives the build slot back before it runs that. Its clock is FAKE_MINUTES ahead.
+# "lend" gives it back meanwhile, as bin/check-ios does. "become" keeps it too, and then becomes its command, and
+# "leave" gives the build slot back before it runs that. Its clock is FAKE_MINUTES ahead.
 SCRIPT = '''
 import os, subprocess, sys, time
 clock, ahead = time.time, 60 * float(os.environ.get("FAKE_MINUTES", 0))

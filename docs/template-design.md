@@ -1800,18 +1800,17 @@ gives the commands, and its
 and an adopter's wiring; these choices shaped them:
 
 - Settings are named for the whole bundle, so the release commands share
-  `project` and `scheme`. `testPlan` is required, so Screenr adds a test
-  plan, and `destinations` takes only `iPhone`, `iPad`, and `My Mac`, the
-  three the apps test on. Beyond the issue's list, `checkedPaths` names the
-  files a pass covers, which Screenr had hard-coded, and `testLane` names
-  the lane, which each app's lane script had hard-coded.
+  `project` and `scheme`. `testPlan` is required, so Screenr adds a test plan,
+  and `destinations` takes only the ones the apps test on, `iPhone` and `iPad`.
+  Beyond the issue's list, `checkedPaths` names the files a pass covers, which
+  Screenr had hard-coded, and `testLane` names the lane, which each app's lane
+  script had hard-coded.
 - A pass is keyed by the files `checkedPaths` names at the commit,
-  `.swift-format`, and the settings the check reads, for the selected Xcode,
-  and the macOS version when a destination is My Mac. The key leaves out the
-  bundle's own scripts, so a sync that changes only them passes the push
-  gate. The pass itself records the check scripts' content, as Screenr's
-  records did, so a stricter script runs each adopter's check again; it
-  first left them out too, with the bundle's tests standing in for
+  `.swift-format`, and the settings the check reads, for the selected Xcode.
+  The key leaves out the bundle's own scripts, so a sync that changes only them
+  passes the push gate. The pass itself records the check scripts' content, as
+  Screenr's records did, so a stricter script runs each adopter's check again;
+  it first left them out too, with the bundle's tests standing in for
   rechecking each app
   ([issue #143](https://github.com/jubishop/project-starter/issues/143)).
 - The key, the push gate, and release notes add AppTelemetry's production
@@ -1822,15 +1821,20 @@ and an adopter's wiring; these choices shaped them:
 - Every phase of a check fails on any warning or skipped test, with no list
   of approved warnings, so PodHaven's approved Sentry deprecations end with
   its migration. Package tests must run at least one test.
-- Validation slots and the My Mac test lock are Mac-wide, shared by every
-  `ios-app` adopter in `~/.cache/ios-app/`, since adopters share the Mac's
-  cores and its one My Mac. The slots keep PodHaven's fair ticket queue and
-  default of two; the checkout lock and step supervisor are Screenr's.
+- Validation slots are Mac-wide, shared by every `ios-app` adopter in
+  `~/.cache/ios-app/`, since adopters share the Mac's cores. They keep
+  PodHaven's fair ticket queue and default of two; the checkout lock and step
+  supervisor are Screenr's.
+- My Mac, which runs an iOS app on the Mac itself, was a third destination until
+  2026-12-30. Its tests took a Mac-wide lock, and a pass held only for one macOS
+  version. Only PodHaven used it, and the owner moved PodHaven's tests to a
+  Simulator, as in the other apps, so the bundle dropped it
+  ([issue #320](https://github.com/jubishop/project-starter/issues/320)).
 - The lane keeps both apps' design: home-infra's lane lock helper on the
-  second Mac, a probe for its desktop session, Xcode, and macOS, a pushed
-  mirror, a heartbeat, streamed output, and evidence copied back. A check
-  waits for whichever of the lane and a slot here frees first, as both did.
-  The mirror moves to `~/Library/Caches/ios-app-lanes/`.
+  second Mac, a probe for its desktop session and Xcode, a pushed mirror, a
+  heartbeat, streamed output, and evidence copied back. A check waits for
+  whichever of the lane and a slot here frees first, as both did. The mirror
+  moves to `~/Library/Caches/ios-app-lanes/`.
 - Each app first had one lane there, which home-infra's helper had to list.
   Since 2026-12-21 the second Mac has a fixed number of lanes that any app
   uses as needed, by the owner's decision, and an app's checks can hold

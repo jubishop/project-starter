@@ -229,7 +229,7 @@ if tool == "xcodebuild":
         # plan's name between them.
         name = next((run for run in ("Tests", "Rerun", "Last-rerun") if bundle.stem.startswith(run)), None)
         step = action
-        if name and bundle.stem.removeprefix(name + "-") not in ("iPhone", "iPad", "My-Mac"):
+        if name and bundle.stem.removeprefix(name + "-") not in ("iPhone", "iPad"):
             name, step = name + " of " + option("-testPlan"), step + "_" + option("-testPlan")
         if action == "test":
             record_test_run()
@@ -328,15 +328,6 @@ elif tool == "swift":
         finish("SWIFT", "Test Suite 'All tests' passed\nExecuted 3 tests, with 0 failures (0 unexpected)")
 elif tool == "sw_vers":
     print(setting("MACOS", "27.0"))
-elif tool == "caffeinate":
-    pid = int(option("-w"))
-    deadline = time.monotonic() + HANG_GUARD
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            break
-        time.sleep(0.05)
 else:
     sys.exit("unexpected fake tool call: " + tool + " " + " ".join(args))
 '''
@@ -374,7 +365,7 @@ exit 1
 MAC_CHMOD = r'''#!/bin/sh
 [ "$1 $2" = "+a everyone allow delete_child" ] && touch "$3.deletable"
 '''
-TOOLS = ("xcodebuild", "xcrun", "swift", "sw_vers", "caffeinate")
+TOOLS = ("xcodebuild", "xcrun", "swift", "sw_vers")
 # Python loads this as it starts, and each thread runs first() before its own work. In a command that handles stops, it
 # appends to the file STOPPABLE_THREADS names each thread but the main one that a stop could reach.
 THREAD_HOOK = """
