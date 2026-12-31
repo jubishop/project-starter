@@ -3,6 +3,40 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.69.0 — 2026-12-31
+
+### Synced
+
+The `ios-app` bundle adds `.agents/test-suites.json`, which **declares `bin/check --full` as the
+app's whole check**, so that automated merge preparation runs it before it starts an agent
+([jubishop/zshrc#1284](https://github.com/jubishop/zshrc/issues/1284)). Until now each agent ran
+the check itself. [The adopter page](bundles/ios-app/files/docs/ios-app/README.md#the-whole-check-before-a-merge)
+says how an app whose rules call for another check declares that.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for Screenr, whose rules call for its iOS check alone before a merge, since hosted CI runs the
+rest: before the sync, land its own `.agents/test-suites.json` and the override that records why.
+With the override in place, the sync leaves that file alone. Every adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Merge preparation that doesn't know the
+declaration yet leaves each merge to an agent, as before.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+- **With the merge tooling's own runner,** in a disposable clone of Routines synced to this change,
+  the declared check ran and passed for a new script, its pass was reused on the same files, and a
+  change to Markdown alone ran nothing. No app's iOS check has run through the declaration yet.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed, but for 11 of Screenr's
+  that need its npm packages, which passed in a checkout that has them. No adopter's whole check
+  has run with it.
+
 ## 4.68.1 — 2026-12-31
 
 ### Synced
