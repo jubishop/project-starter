@@ -169,6 +169,25 @@ pass and the gate's approval.
   [covered files](#evidence) without a recorded pass for them, at once,
   without running the check.
 
+### The declared whole check
+
+`.agents/test-suites.json` declares `bin/check --full` as each app's
+[whole check](files/docs/ios-app/README.md#the-whole-check-before-a-merge),
+which the owner's merge preparation runs before it starts an agent
+([jubishop/zshrc#1284](https://github.com/jubishop/zshrc/issues/1284)). Each
+agent had run that check itself and carried its context through every wait. It
+declares no suites, as this repository's own file does, since a pass of those
+lets merge preparation decide without an agent that incoming commits don't
+affect a branch, by whether its files name theirs, and Swift code doesn't name
+the files it uses.
+
+It is shared since six of the seven apps' rules call for that command before a
+merge. Screenr overrides it with its iOS check alone, for its iOS files: hosted
+CI runs the rest of its full check before a merge. The file isn't
+[checked](../../docs/releases.md#checked-files-in-bundles), since it changes no
+check's result. [A test](tests/test_adopter_page.py) runs the declared command in
+an adopter.
+
 ### Result bundles of stopped steps
 
 `xcodebuild` writes its result bundle when a SIGINT stops it, but not at
