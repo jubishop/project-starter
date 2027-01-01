@@ -17,8 +17,8 @@ script, or Xcode still leaves it unreported.
 **`bin/check-ios`, and `bin/check-server` in the `app-sync` bundle, start over after they wait for
 another run in their checkout**
 ([issue #356](https://github.com/jubishop/project-starter/issues/356)). They had gone on with the
-check scripts and settings from before the wait, so `--reuse` could accept a pass of the earlier
-scripts.
+check scripts from before the wait, and `bin/check-ios` with its settings too, so either could accept
+a pass of the earlier scripts.
 
 - **Nothing is recorded, neither a pass nor a failed test,** when the check scripts or Xcode changed
   during a check, or for `bin/check-server`, macOS. Until now, only a change to the files that the
