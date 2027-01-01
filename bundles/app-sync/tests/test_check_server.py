@@ -1,6 +1,7 @@
 """Exercise bin/check-server in an adopter of both the app-sync and ios-app bundles, with the ios-app tests' fake tools and
 a swift whose build of a product makes the program that the file SERVER names."""
 
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.append(str(ROOT / "bundles/ios-app/tests"))
-from ios_fixture import FAKE, SETTINGS as IOS_SETTINGS, write_tool  # noqa: E402
+from ios_fixture import FAKE, HANG_GUARD, SETTINGS as IOS_SETTINGS, write_tool  # noqa: E402
 from test_build_slot import BuildSlots  # noqa: E402
 from test_server_commands import SETTINGS as SYNC_SETTINGS  # noqa: E402
 
@@ -26,12 +27,15 @@ if "--product" in sys.argv:
     made.chmod(0o755)
 ''' + FAKE
 # Stands in for bin/smoke-server where a test runs it often: it needs only the program it is given, and the build slot
-# free, which FAKE_BUILD_SLOT names.
+# free, which FAKE_BUILD_SLOT names. It adds a line to the file that SYNCS names, as a sync meanwhile could.
 SMOKE = """import fcntl, os, sys
 if not os.access(sys.argv[1], os.X_OK):
     sys.exit("no program")
 with open(os.environ["FAKE_BUILD_SLOT"]) as slot:
     fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+if "SYNCS" in os.environ:
+    with open(os.environ["SYNCS"], "a") as synced:
+        synced.write("\\n")
 """
 STEPS = ("==> Server build", "==> Server smoke test")
 
@@ -100,6 +104,27 @@ class CheckServerTests(BuildSlots):
                 self.assert_runs(False)
         self.assert_runs(True, FAKE_XCODE="Xcode 27.1\nBuild version 27B1")
         self.assert_runs(True, FAKE_MACOS="27.1")
+
+    def test_a_check_whose_scripts_changed_neither_reuses_nor_records_a_pass_of_the_old_ones(self):
+        self.write("bin/smoke-server", SMOKE)
+        self.commit("Stand in for the smoke test")
+        script = self.repo / "bin/check-swift-results"
+        self.assertIn("This pass is not recorded", self.assert_runs(True, SYNCS=str(script)))
+        self.git("checkout", "--", str(script))
+        with (self.repo / ".git/ios-app-check.lock").open("a") as checkout:
+            fcntl.flock(checkout, fcntl.LOCK_EX)
+            process, output = self.start_command(str(self.repo / "bin/check-server"), "echo", "then", "this")
+            self.wait_for_text(output, "Waiting for the other run in this checkout", process)
+            # A worktree that keeps the earlier scripts passes meanwhile.
+            other = self.base / "other"
+            self.git("worktree", "add", "--quiet", "--detach", str(other))
+            self.run_command(str(other / "bin/check-server"), cwd=other)
+            script.write_text(script.read_text() + "# Stricter\n")
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+        self.assertNotIn("already passed", output.read_text())
+        self.assertIn("passed its smoke test", output.read_text())
+        self.assertTrue(output.read_text().endswith("then this\n"), output.read_text())
+        self.assert_runs(False)
 
     def test_the_ios_check_it_becomes_builds_on_the_server_it_smoke_tested(self):
         output = self.check_server("bin/check-ios", "--landing", "--reuse").stdout

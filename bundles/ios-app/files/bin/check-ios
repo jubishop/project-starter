@@ -54,7 +54,9 @@ exists. bin/pre-push-ios refuses a push that changes the covered files without o
 files, so a change to them alone needs no pass to push, though it makes --reuse run the check again, or for
 bin/format-swift alone, the format check.
 
-One check at a time runs in a checkout; another waits, as it does for a run of bin/test-ios here. Then, where the Git
+One check at a time runs in a checkout; another waits, as it does for a run of bin/test-ios here, and then starts over,
+since the files, the settings, and the CHECK_SCRIPTS it has loaded may have changed meanwhile. A check during which the
+covered files or the CHECK_SCRIPTS change records nothing. Then, where the Git
 config key that testHostConfig names holds a second Mac's SSH destination, a check of a commit whose covered files and
 scripts match HEAD runs there whenever one of that Mac's lanes is free, and otherwise here once a validation slot and a
 build slot here are, waiting for whichever comes first; its output streams back, its evidence comes back into
@@ -221,11 +223,17 @@ def selection(found, args, key):
     return chosen, ui_tests.only_testing(found, targets, chosen)
 
 
+def unchanged(found, key, tools):
+    """Say whether the covered files match HEAD as they did when the check began, and the check scripts and Xcode are
+    those it began with. A check runs some of the scripts as its steps, so after a change, it was no one version's."""
+    return bool(key) and app.working_key(found) == key and app.toolchain() == tools
+
+
 def record_failure(found, key, tools, rest, failed, evidence, host=None):
     """Record the tests that failed a check of these covered files, so that one that passes them can report them, under
     rest, the key and toolchain without the formatter, which no test reads."""
     # The Mac that sent the check here records its failure, once it has this evidence.
-    if not failed or not key or lanes.host_side.LANE_NUMBER in os.environ or app.working_key(found) != key:
+    if not failed or lanes.host_side.LANE_NUMBER in os.environ or not unchanged(found, key, tools):
         return
     try:
         app.record_failure(*rest, failed, evidence, host)
@@ -259,10 +267,10 @@ def report_flaky(found, rest, chosen):
 
 def record_pass(found, key, tools, rest, command, *evidence, chosen=None, now=None):
     """Record a check's pass, under rest too, the key and toolchain without the formatter, and report the flaky tests,
-    unless the covered files changed during the check."""
-    if not key or app.working_key(found) != key:
-        print("This pass is not recorded, since the covered files differ from HEAD or changed during the check.",
-              flush=True)
+    unless the covered files or the check scripts changed during the check."""
+    if not unchanged(found, key, tools):
+        print("This pass is not recorded, since the covered files differ from HEAD, or they, the check scripts, or "
+              "Xcode changed during the check.", flush=True)
         return
     try:
         for covered in (key, tools), rest:
@@ -373,10 +381,9 @@ def main():
                                f"recorded for these covered files; run {command} --reuse.")
     elif not found_pass and slots.hold_checkout(app.git("rev-parse", "--path-format=absolute", "--git-dir").strip(),
                                                 str(app.XCODE_OUTPUT.relative_to(ROOT))):
-        # The check it waited for may have recorded a pass, and the files may have changed meanwhile.
-        key = app.working_key(found)
-        chosen, only = selection(found, args, key)
-        found_pass = app.passed(key, tools, ui_tests=chosen) if args.reuse else None
+        # The check it waited for may have recorded a pass, and a commit, such as a sync, may have changed what this
+        # process has read or loaded: the files, the settings, or the check scripts.
+        tests.start_over()
     # What a pass covers apart from its format step, and a test's failure too.
     rest = app.working_key(found, formatter=False), rest_tools
     if found_pass:

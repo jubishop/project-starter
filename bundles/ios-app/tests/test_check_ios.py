@@ -167,21 +167,46 @@ class CheckIOSTests(Fixture):
         self.git("reset", "--quiet", "--hard", "HEAD^")
         self.check("--verify", check=0)
 
-    def test_a_script_that_changed_while_the_check_waited_gets_no_pass_from_it(self):
-        # The check that waited had loaded the earlier scripts.
+    def start_waiting_check(self):
+        """Start a check, and a second with --reuse that waits for it. Return a function that lets the first finish and
+        returns the output of each, once both have passed."""
         release = self.base / "release"
         first, first_output = self.start(FAKE_HOLD_build=str(release))
         self.wait_for(f"{release}.started", "the first check's build", first)
-        second, second_output = self.start()
+        second, second_output = self.start("--reuse")
         self.wait_for_text(second_output, "Waiting for the other run in this checkout", second)
+
+        def finish():
+            release.touch()
+            for process, output in ((first, first_output), (second, second_output)):
+                self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+            return first_output.read_text(), second_output.read_text()
+        return finish
+
+    def test_a_check_whose_scripts_changed_while_it_waited_neither_reuses_nor_records_a_pass_of_the_old_ones(self):
+        finish = self.start_waiting_check()
+        # A worktree that keeps the earlier scripts passes meanwhile.
+        other = self.base / "other"
+        self.git("worktree", "add", "--quiet", "--detach", str(other))
+        self.run_command(str(other / "bin/check-ios"), cwd=other)
         script = self.repo / "bin/check-swift-results"
         script.write_text(script.read_text() + "# Stricter\n")
         self.commit("Sync a stricter bin/check-swift-results")
-        release.touch()
-        self.assertEqual(first.wait(timeout=HANG_GUARD), 0, first_output.read_text())
-        self.assertEqual(second.wait(timeout=HANG_GUARD), 0, second_output.read_text())
-        # The package tests, a whole check's next step after the format one, fail.
-        self.check("--reuse", check=1, FAKE_STATUS_SWIFT="1")
+        first, second = finish()
+        self.assertNotIn("already passed", second)
+        self.assertIn("iOS checks passed", second)
+        self.check("--verify", check=0)
+        # The first ran the earlier bin/check-ios with the later bin/check-swift-results.
+        self.assertIn("This pass is not recorded", first)
+
+    def test_a_check_whose_settings_changed_while_it_waited_runs_by_the_new_ones(self):
+        finish = self.start_waiting_check()
+        path = self.repo / ".project-starter.json"
+        manifest = json.loads(path.read_text())
+        manifest["bundles"]["ios-app"]["destinations"] = ["iPhone", "iPad"]
+        path.write_text(json.dumps(manifest, indent=2) + "\n")
+        self.commit("Test on the iPad too")
+        self.assertIn("==> Tests on iPad", finish()[1])
 
     def test_a_sync_that_changes_a_check_script_runs_the_check_again_past_the_push_gate(self):
         # The adopter stands in for one on an earlier release, whose bin/check-swift-results let more through, so its

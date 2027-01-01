@@ -827,8 +827,10 @@ again, though the push gate, which compares only the key, lets that sync's
 commit through. Each key and toolchain keeps its own record, so a worktree from
 before such a sync and one after it don't replace each other's passes. A change
 outside these, such as to docs, AppTelemetry's README, the Sentry settings, or
-the bundle's other scripts, keeps the pass. `--reuse` skips a recorded check,
-and `--verify` runs nothing and fails without one.
+the bundle's other scripts, keeps the pass. A check during which a covered
+file, a check script, or Xcode changed records nothing, since some of its steps
+may have used the earlier one and some the later. `--reuse` skips a recorded
+check, and `--verify` runs nothing and fails without one.
 
 #### Passes for a new formatter
 
@@ -973,7 +975,13 @@ and its review's, and the user wants a pass on a rerun met with suspicion.
     on the wrapper's wording
     ([issue #158](https://github.com/jubishop/project-starter/issues/158)).
 - **Checkout lock:** one check at a time per checkout, since checks share its
-  derived data.
+  derived data. One that waited for it starts its command over, since a sync may
+  have changed the scripts it had loaded, and a commit the settings and files it
+  had read. Until 4.73.1 it read only the files again, so it could reuse a pass
+  of the earlier scripts
+  ([issue #356](https://github.com/jubishop/project-starter/issues/356)). It does
+  so after every wait, a second's work, rather than judge what changed. The
+  `app-sync` bundle's `bin/check-server` does the same.
 
 #### Validation and build slots together
 
