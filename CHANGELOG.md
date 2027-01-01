@@ -3,6 +3,48 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.71.0 — 2026-12-31
+
+### Synced
+
+In the `ios-app` bundle, **`bin/format-swift --check` fails on a force unwrap, a forced cast, or a
+`try!` in a test**, as it does in app code
+([issue #351](https://github.com/jubishop/project-starter/issues/351)). The bundle's rules already
+banned them there, but swift-format skips them in any file that imports Testing or XCTest, and in
+any `@Test` function, and no setting stops that.
+
+- **Where it reports:** beside the other findings, with the test's own file and line, so at each
+  build and in `bin/check-ios`.
+- **Exceptions:** `// swift-format-ignore: NeverForceUnwrap`, or `NeverUseForceTry`, on the line
+  above still silences one line.
+- **Which tests:** those under `lintRoots`. A test folder outside it stays unchecked.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes `bin/format-swift`, a
+[checked file](docs/releases.md#checked-files-in-bundles), so run `bin/check --full` on the sync's
+commit before pushing it. No Swift file needs a fix for it: none has a finding under its
+`lintRoots`. PodHaven's leaves out its test folders, which have 289 until
+[jubishop/podhaven#1455](https://github.com/jubishop/podhaven/issues/1455) removes them.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1, without the new test, which needs a Mac. Before
+  its code, that test failed.
+- **With swift-format 6.4.4,** from Xcode 27.3, in disposable clones of the seven synced to this
+  change, the check passed in all but Routines, which has no Swift files yet. In the five whose
+  `lintRoots` hold Swift Testing files, it then failed on a force unwrap added to a `@Test` function,
+  with its file and line.
+- **Adopters:** in those clones of Groceries, Health, Honeydo, PodHaven, and Screenr, their own
+  Python tests that name a managed script passed. No adopter's whole check has run with it.
+
 ## 4.70.0 — 2026-12-31
 
 ### Synced
