@@ -3,6 +3,50 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.69.1 — 2026-12-31
+
+### Synced
+
+In the `ios-app` bundle, **changing the report choice no longer makes the main thread wait for
+Sentry**. `AppTelemetry`'s `setReportChoice(_:)` closes Sentry, which by default waits up to two
+seconds on the main thread for its uploads to end, and one that began in the background runs at
+background QoS. Now it closes without that wait
+([jubishop/podhaven#1442](https://github.com/jubishop/podhaven/issues/1442)). What Sentry was still
+storing at that moment can land after the deletion, and
+[the README](bundles/ios-app/files/Packages/AppTelemetry/README.md#decisions) says what becomes of
+it: with reports off, it never goes.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. The sync changes `AppTelemetry`'s sources,
+[production files](docs/releases.md#production-files-in-bundles), so it goes through the adopter's
+path for production code with `bin/check --full`. No app's code needs a change. Two apps' tests do:
+
+- **PodHaven:** `ProblemReportsTests` and its capture helper also close Sentry themselves, and wait
+  for it on the main thread. Have them close it without waiting too.
+- **Pantry Dates:** `turningReportsOffDropsWhatWaits` expects nothing to wait once its feedback has
+  gone, but Sentry can store the last error after that. Have it wait until nothing does.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, with the
+  AppTelemetry package's tests in the iOS 27.3 Simulator with Xcode 27.3 and its real crashes on the
+  Mac. `bin/check-linux` passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1.
+  Before its code, the new test failed. With `UploadGate.close()` doing nothing, four tests failed,
+  so what waits still can't go.
+- **The inversion,** in PodHaven's own test, with an upload that began at background QoS and hadn't
+  reported its end as reports went on: on 4.69.0, Xcode's Thread Performance Checker reported
+  `setReportChoice(_:)` in each of 10 test processes, and on this change in none of 10. It reported
+  it once per process, however often the test ran there.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own tests that name a managed script passed. No adopter's whole check has run
+  with it, and no iPhone has.
+
 ## 4.69.0 — 2026-12-31
 
 ### Synced
