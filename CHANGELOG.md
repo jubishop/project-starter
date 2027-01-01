@@ -3,6 +3,48 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.73.1 — 2027-01-01
+
+### Synced
+
+In the `ios-app` bundle, **`bin/check-ios` reports a flaky test whose failure came before a change to
+only `bin/format-swift` or `.swift-format`**
+([issue #357](https://github.com/jubishop/project-starter/issues/357)). Such a change, as in a sync,
+had hidden it from every later pass, even one that `--reuse` kept. The next whole pass, or a `--reuse`
+that runs only the format step, now names the test once. A change to any other covered file, check
+script, or Xcode still leaves it unreported.
+
+**`bin/check-ios`, and `bin/check-server` in the `app-sync` bundle, start over after they wait for
+another run in their checkout**
+([issue #356](https://github.com/jubishop/project-starter/issues/356)). They had gone on with the
+check scripts and settings from before the wait, so `--reuse` could accept a pass of the earlier
+scripts.
+
+- **Nothing is recorded, neither a pass nor a failed test,** when the check scripts or Xcode changed
+  during a check, or for `bin/check-server`, macOS. Until now, only a change to the files that the
+  pass covers did that.
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+- **All seven:** the sync changes [checked files](docs/releases.md#checked-files-in-bundles), such as
+  `bin/check-ios`, so run `bin/check --full` on the sync's commit before pushing it.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before the code, the new tests failed.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. Pantry Dates and Routines
+  have none. No adopter's whole check has run with it.
+
 ## 4.73.0 — 2027-01-01
 
 ### Synced
