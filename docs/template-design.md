@@ -1842,9 +1842,12 @@ and an adopter's wiring; these choices shaped them:
   ([issue #156](https://github.com/jubishop/project-starter/issues/156)). A
   checkout for each lane keeps them apart, while one mirror keeps pushes
   small. Pushes share the mirror's lock, so one stuck on a lost connection
-  delays only the deletion of old commits, never another check. The helper
-  sets the number of lanes and each check's Simulator limit, so neither is
-  written here, and a check in a lane takes no validation slot, which would
+  delays only the deletion of old commits, never another check. For the same
+  reason, two pushes of one new commit, which git can't store at once, don't
+  take turns: the one it refuses tries again
+  ([issue #359](https://github.com/jubishop/project-starter/issues/359)). The
+  helper sets the number of lanes and each check's Simulator limit, so neither
+  is written here, and a check in a lane takes no validation slot, which would
   be a second limit.
 - Each app's phases that only it needs, such as PodHaven's timing phases,
   macro pin check, Sentry probe builds, argument coverage, and signing

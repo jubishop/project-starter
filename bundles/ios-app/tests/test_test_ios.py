@@ -67,6 +67,18 @@ struct ListTests {
 }
 '''
 
+# Hooks for the mirror that make the first two pushes to it receive at once. Each names the folder that holds what it
+# received, which goes once the mirror has taken or refused that. The one taken ends only after the other is refused.
+MEET = """#!/bin/sh
+echo "$GIT_QUARANTINE_PATH" >> received
+"""
+OUTLAST = """#!/bin/sh
+until [ "$(wc -l < received)" -ge 2 ] || [ ! -e HEAD ]; do sleep 0.02; done
+head -n 2 received | while read -r folder; do
+    while [ -e "$folder" ]; do sleep 0.02; done
+done
+"""
+
 
 class TestIOS(SecondMac):
     def prepare(self):
@@ -139,6 +151,19 @@ class LaneTests(TestIOS):
                          f"app bin/test-ios from {socket.gethostname()} for {self.head(self.repo)[:12]}")
         self.assert_no_records()
         self.check("--verify", check=1)
+
+    def test_runs_of_one_new_commit_started_at_once_each_get_a_lane(self):
+        mirror = self.lanes / "mirror.git"
+        self.run_command("git", "init", "--quiet", "--bare", str(mirror))
+        # Store even this small push as a pack, as git does one of 100 objects, which gets the same name in both runs.
+        self.run_command("git", "config", "receive.unpackLimit", "1", cwd=mirror)
+        for name, script in (("pre-receive", MEET), ("update", OUTLAST)):
+            (mirror / "hooks" / name).write_text(script)
+            (mirror / "hooks" / name).chmod(0o755)
+        for process, output in [self.start_focused(ONLY) for _ in range(2)]:
+            self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+            self.assertIn(f"The tests passed on the second Mac, {HOST}", output.read_text())
+            self.assertNotIn("Running on this Mac", output.read_text())
 
     def test_runs_uncommitted_changes_in_a_lane_and_leaves_the_checkout_as_it_was(self):
         self.write(APP, "struct App { let staged = true }\n")

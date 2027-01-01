@@ -1077,7 +1077,9 @@ that, it tries for no more lanes.
 - **Mirror:** each check pushes to a ref of its own, which later checks delete
   after a week. Pushes and checkouts hold `mirror.lock` shared, and deleting
   refs and `git gc` need it alone, so they wait for a later check while
-  another check uses the mirror.
+  another check uses the mirror. When several runs push one new commit at
+  once, git can take only the first, so a push that the mirror refuses tries
+  again, up to twice, a second apart.
 - **Lost connection:** the evidence comes back on the connection that ran the
   check, once it ends. When that connection fails after a run there began, the
   check asks the host for the result over a new one, 10 times in about 5
