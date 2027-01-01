@@ -6,6 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -131,7 +132,7 @@ else:
         record.update(documents=state["documents"], vectors=state["vectors"],
                       orphaned=sum(len(set(hashes) - set(state["documents"][name]))
                                    for name, hashes in state["vectors"].items()))
-    print(json.dumps(record))
+    print(os.environ.get("NO_RESULTS", json.dumps(record)))
 ''')
         self.tool("direnv", '''
 import json, os, sys
@@ -596,6 +597,29 @@ else:
                 if command != "search":
                     self.assertIn("─ " + text.splitlines()[0], result.stderr)
 
+    def test_a_search_for_several_words_that_finds_nothing_names_the_query_to_make_instead(self):
+        self.run_command("bin/setup")
+        # What QMD prints for no results in each format.
+        for nothing, *options in (("No results found.",), ("[]", "--json"), ("<results></results>", "--format=xml"),
+                                  ("docid,score,file,title,context,line,snippet", "--format", "csv"),
+                                  ("", "--files")):
+            for words in (["rotate the logs"], ["rotate", "logs"]):
+                with self.subTest(options=options, words=words):
+                    search = [*words, "-c", "docs", *options]
+                    result = self.run_command("bin/knowledge", "search", *search, extra={"NO_RESULTS": nothing})
+                    self.assertEqual(result.stdout, nothing + "\n")
+                    (line,) = result.stderr.splitlines()
+                    self.assertIn("every word", line)
+                    query = shlex.split(line[line.index("bin/knowledge"):])
+                    self.assertEqual(query, ["bin/knowledge", "query", *search, "--no-rerank"])
+                    self.assertEqual(json.loads(self.run_command(*query).stdout)["command"], "query")
+        for command, *arguments in (("search", "logs"), ("search", "-c", "docs", "logs", "-n", "5"),
+                                    ("search", "--help"), ("query", "rotate the logs"), ("ls", "docs")):
+            with self.subTest(command=command, arguments=arguments):
+                result = self.run_command("bin/knowledge", command, *arguments, extra={"NO_RESULTS": "[]"})
+                self.assertNotIn("every word", result.stderr)
+        self.assertEqual(self.run_command("bin/knowledge", "search", "rotate the logs").stderr, "")
+
     def test_lookup_missing_tool_reports_failure_without_fallback(self):
         self.run_command("bin/setup")
         (self.tools / "qmd").unlink()
@@ -649,6 +673,8 @@ except RuntimeError as error:
             self.assertEqual(record["collections"], {"notes": {"path": str(root / "notes"), "pattern": "**/*.md"}})
         self.assertTrue((config / "qmd/index.yml").is_file())
         self.assertEqual(json.loads(tool("search", "guidance").stdout)["index"], str(cache / "qmd/index.sqlite"))
+        self.assertTrue(tool("search", "outside guidance", extra={"NO_RESULTS": "[]"}).stderr.endswith(
+            shlex.join([str(caller), "query", "outside guidance", "--no-rerank"]) + "\n"))
         # A stale index refreshes through the caller's own worker command before the lookup.
         note.write_text(note.read_text() + "Changed guidance.\n")
         initial = len(self.records())

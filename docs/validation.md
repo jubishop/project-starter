@@ -132,7 +132,8 @@ itself, so adopter documents never become test fixtures. It covers:
   and echoes a lookup's query and expansions, or a structured query's lines,
   on stderr as QMD does. A `search`, `vsearch`, or `query`, structured too,
   whose text quotes a Metal error, even with the backend's `[node-llama-cpp] `
-  prefix, runs once.
+  prefix, runs once. A `search` for several words that finds nothing, in any
+  format, names the `query` to run instead on stderr, and that command works.
   When `core.hooksPath` names one checkout's `bin/hooks` by absolute path,
   `bin/doctor` passes and `bin/setup` leaves the path unchanged in that
   checkout and a linked worktree. A hook there that differs from the

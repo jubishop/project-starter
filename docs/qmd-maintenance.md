@@ -63,8 +63,9 @@ QMD release version.
    --download-models --strict-diagnostics`. Run it again with
    `--project /path/to/adopter` for affected integrations.
 3. The smoke check covers fresh indexes, exclusions, keyword and vector
-   retrieval, query expansion, reranking, a vector lookup that quotes a
-   Metal error and must run once, repeat setup, linked worktrees,
+   retrieval, what QMD prints in each format when a search finds nothing,
+   query expansion, reranking, a vector lookup that quotes a Metal error and
+   must run once, repeat setup, linked worktrees,
    orphaned-vector cleanup after an edit, an index whose document and
    vector counts match a fresh build's after a collection leaves
    `.config/knowledge.json`, and, in a `sandbox-exec` sandbox that denies

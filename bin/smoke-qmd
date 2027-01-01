@@ -228,6 +228,10 @@ def main():
         for term in ("archivemarkerzeta", "reviewmarkerzeta", "docsarchivemarkerzeta"):
             assert not json.loads(run("bin/knowledge", "search", term, "--json").stdout), term
         passed("memory archive, review records, and document archive exclusions")
+        for kind in ("cli", "json", "csv", "md", "xml", "files"):
+            lookup = run("bin/knowledge", "search", "orionmosaic absentmarkerzeta", "--format", kind)
+            assert "query 'orionmosaic absentmarkerzeta' --format " + kind in lookup.stderr, (kind, lookup)
+        passed("the query named for a search of several words that finds nothing, in each format")
         result = json.loads(run("bin/knowledge", "vsearch", "Each branch needs an independent search database", "--json", "-n", "5").stdout)
         assert result and any(name in json.dumps(result) for name in ("retrieval-proof.md", "knowledge-search.md")), result
         passed("real embedding generation and semantic retrieval")

@@ -2276,6 +2276,23 @@ agent chose, from the six apps' layouts, how
   `.gitignore` lines join theirs, so each file has at most one block, and
   adopters' checks verify it as they did before.
 
+### Topic lookups — 2027-01-01
+
+`search` finds only pages that hold every word, but agents gave it whole
+topics, and an empty result reads as nothing being recorded. From 2026-12-22
+to 2027-01-01, in the adopters and here, 107 of 481 searches for four or more
+words found nothing, and none of 130 `query` calls did
+([issue #358](https://github.com/jubishop/project-starter/issues/358)).
+
+- **Guidance:** `query` for a topic, and `search` only for an exact name,
+  which `query` can leave out of its first results.
+- **In the engine:** a `search` for several words that finds nothing names the
+  `query` to run, on stderr, so results stay as QMD gives them. It names the
+  command as it was called, so home's needs no setting of its own.
+- **Rejected:** running that `query` itself, since it loads models, which a
+  lexical lookup must not wait for
+  ([issue #292](https://github.com/jubishop/project-starter/issues/292)).
+
 ### Unchanged choices — 2026-10-09
 
 Keep the [search reliability decision](#search-reliability-decision--2026-09-13)
