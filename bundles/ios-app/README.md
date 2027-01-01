@@ -934,9 +934,7 @@ and its review's, and the user wants a pass on a rerun met with suspicion.
     their queue, then holds every slot, so a load test and a check never
     overlap. A change to how `bin/_ios_slots.py` keeps them, such as its
     folder, file names, records, or variables, needs one in that repository's
-    `bin/cpu-load` too. A load test that waits doesn't know yet that a check was
-    put first, so it can still start before one when the last slot frees
-    ([jubishop/zshrc#1308](https://github.com/jubishop/zshrc/issues/1308)).
+    `bin/cpu-load` too.
 - **Simulator limit:** a check runs at most `IOS_APP_SIMULATORS_ALONE`
   Simulators at once, 3 by default, or
   `IOS_APP_SIMULATORS_BESIDE_ANOTHER`, 2 by default, when another check holds
