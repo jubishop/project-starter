@@ -53,6 +53,19 @@ final class ListTests: XCTestCase {
   func testList() {}
 }
 '''
+# Suites of the same names in another target.
+OTHER_SWIFT_TESTS = '''import Testing
+
+struct PlayerTests {
+  @Test(arguments: [1]) func closes(after time: Int) {}
+  @Test(arguments: [1]) func loads(at time: Int) {}
+  @Test func opens() {}
+}
+
+struct ListTests {
+  @Test func testList() {}
+}
+'''
 
 
 class TestIOS(SecondMac):
@@ -198,8 +211,21 @@ class LaneTests(TestIOS):
         self.assertIn("-skip-testing:AppTests/PlayerTests/closes(by:_:then:)",
                       self.run_command_of_tests(self.remote_events))
 
+    def test_looks_for_a_swift_testing_function_only_in_the_target_it_names(self):
+        self.write("ios/AppTests/PlayerTests.swift", SWIFT_TESTS)
+        self.write("SyncTests/PlayerTests.swift", OTHER_SWIFT_TESTS)
+        names = {"AppTests/PlayerTests/closes": "AppTests/PlayerTests/closes(by:_:then:)",
+                 "SyncTests/PlayerTests/closes": "SyncTests/PlayerTests/closes(after:)",
+                 "SyncTests/ListTests/testList": "SyncTests/ListTests/testList()",
+                 "AppTests/PlayerTests/opens": "AppTests/PlayerTests/opens",
+                 # No folder has this target's name, so every source counts.
+                 "ElsewhereTests/PlayerTests/opens": "ElsewhereTests/PlayerTests/opens()"}
+        self.focused(*(f"-only-testing:{name}" for name in names))
+        self.assertEqual(self.report()["only"], list(names.values()))
+
     def test_refuses_a_name_that_several_swift_testing_functions_share_before_it_waits(self):
         self.write("ios/AppTests/PlayerTests.swift", SWIFT_TESTS)
+        self.write("SyncTests/PlayerTests.swift", OTHER_SWIFT_TESTS)
         result = self.focused("-only-testing:AppTests/PlayerTests/loads", check=1)
         self.assertIn("AppTests/PlayerTests/loads could be any of these Swift Testing functions, so name each one you "
                       "mean in full: 'AppTests/PlayerTests/loads()', 'AppTests/PlayerTests/loads(from:)'",

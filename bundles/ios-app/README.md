@@ -522,8 +522,14 @@ one in a lane ([issue #336](https://github.com/jubishop/project-starter/issues/3
   sources of the commit that the run tests, before it waits. It matches braces
   rather than run a Swift parser, whose output changes between releases. On
   2026-12-31 it gave the names of all 5,077 Swift Testing functions that the latest
-  checks of six adopters ran. Where it finds no such function, the name stays
-  as it is, and a run in which that test didn't run says what such a name needs.
+  checks of six adopters ran. It reads only the files below a folder with the
+  target's name
+  ([issue #352](https://github.com/jubishop/project-starter/issues/352)), since
+  suites in several targets can share a name, as Honeydo's do. Every `@Test` of
+  those six was below its target's folder that day. Where no folder has the
+  target's name, every file counts. Where it finds no such function, the name
+  stays as it is, and a run in which that test didn't run says what such a name
+  needs.
   `bin/test-ios` says so, not `bin/check-swift-results`, since a change to that
   [checked file](../../docs/releases.md#checked-files-in-bundles) makes every
   adopter's check run again, and a check names its tests itself.
