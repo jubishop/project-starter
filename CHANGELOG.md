@@ -3,6 +3,50 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.72.0 — 2026-12-31
+
+### Synced
+
+In the `ios-app` bundle, **a check or focused run that the user put first with the primary Mac's
+`build-slots first` also goes first for a validation slot and for a lane on the second Mac**
+([issue #353](https://github.com/jubishop/project-starter/issues/353)). Until now that reached only
+the line for build slots, so such a run still waited behind other apps' runs.
+
+- **Validation slots:** it takes the next free one ahead of every run that wasn't put first, and the
+  runs it passes keep their order.
+- **Lanes:** while it waits for one, the other runs on this Mac don't try for any, and it tries every 5
+  seconds instead of every 30. They go on once it has a lane or a build slot here, can't use a lane, or
+  exits. Their output names the run that lanes are kept for.
+- **Put first while it waits:** a waiting run asks `build-slots part` every 10 seconds, and then stays
+  first until it ends.
+- **Several put first** go in the order the user put them first.
+- **Only the user puts work first,** by their rule of 2026-12-31, never a script, skill, schedule, or
+  agent by its own judgment.
+
+Nothing that runs stops, and no more runs work at once. Without `build-slots`, or with one from before
+[jubishop/zshrc#1304](https://github.com/jubishop/zshrc/issues/1304), the waits are as before. Runs
+give way only in an app that has this release, so it takes full effect once all seven do.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None, so every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path. PodHaven's
+own scripts import `_ios_slots.py` and `_ios_build_slot.py`, whose names and parameters there are
+unchanged.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the new tests failed.
+- **With the primary Mac's `build-slots`,** `_ios_slots.py` read both answers, for a run put first and
+  for one that wasn't. The waits themselves ran only with stand-ins for it and for the second Mac.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. No adopter's whole check has
+  run with it.
+
 ## 4.71.1 — 2026-12-31
 
 ### Synced
