@@ -3,6 +3,49 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.73.2 — 2027-01-01
+
+### Synced
+
+**The guidance now says to look up a topic with `bin/knowledge query "question" --no-rerank`, and to
+use `bin/knowledge search` only for an exact name**
+([issue #358](https://github.com/jubishop/project-starter/issues/358)). `search` finds only pages
+that hold every word, so a whole topic often found nothing, which read as nothing being recorded.
+When a `search` for several words finds nothing, the command now names the `query` to run instead, on
+standard error, so results and JSON are as before.
+
+In the `ios-app` bundle, **runs of `bin/test-ios` or `bin/check-ios` that start together on one new
+commit each get a lane on the second Mac**
+([issue #359](https://github.com/jubishop/project-starter/issues/359)). When two sent it the commit
+at once, git there could refuse one, and that run said that the second Mac can't run it and used this
+Mac. It now sends the commit again, up to twice, a second apart.
+
+### Manual follow-up
+
+Only for three whose own text gives `search` for any lookup; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path. Each change is text, so
+`bin/check --documents-only` is enough:
+
+- **Artisanal Software and Screenr:** in `README.md`, name
+  `git knowledge query "question" --no-rerank` in place of `git knowledge search "term"`.
+- **PodHaven:** in `memory/README.md`, do the same for the `git knowledge search` to run before
+  writing.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and the smoke
+  check with QMD 2.9.0, which covers what each output format prints for nothing found. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before the code, the new tests failed, the one for
+  the second Mac with the message that PodHaven's runs gave.
+- **Through home's `home-knowledge`,** run with this engine, a `search` for several words that found
+  nothing named `home-knowledge query`.
+- **The second Mac** was a stand-in on the primary one; no run has used the real one with this change.
+- **Adopters:** in disposable clones of Groceries, Health, Home Infra, Honeydo, PodHaven, Screenr,
+  Steam Starter, and Trading, synced to this change, their own Python tests that name a managed script
+  passed. No adopter's whole check has run with it.
+
 ## 4.73.1 — 2027-01-01
 
 ### Synced
