@@ -16,7 +16,7 @@ alias when the name is free.
 
 ```sh
 git knowledge query "how should decisions be recorded" --no-rerank
-git knowledge search "post-checkout" -c docs
+git knowledge search "post-checkout" -c foundation
 git knowledge get qmd://docs/development-workflow.md -l 80
 git knowledge context list
 ```
