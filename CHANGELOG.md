@@ -3,6 +3,38 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.69.2 — 2026-12-31
+
+### Synced
+
+In the `ios-app` bundle, **a release no longer leaves its export's folders in the user's temporary
+folder**, where they had grown to 4.7 GB
+([issue #348](https://github.com/jubishop/project-starter/issues/348)). Xcode's logs of the export
+now go in the release's own folder, `.build/xcode/releases/<tag>/`. Once the upload succeeds, the
+`XcodeDistPipeline.*` folders it worked in are removed, and a failed upload's move to the release's
+folder instead. Another running release's stay.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None, so every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1, without the new test, which needs a Mac. Before
+  its code, that test failed.
+- **With Xcode 27.3,** the release's export call and cleanup exported an existing archive to a local
+  folder. Two exports that overlapped, one that failed, and one stopped midway left nothing in the
+  user's temporary folder. The first two succeeded, and the other two kept their logs and folders.
+  No upload has run with it yet.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. No adopter's whole check
+  has run with it.
+
 ## 4.69.1 — 2026-12-31
 
 ### Synced
