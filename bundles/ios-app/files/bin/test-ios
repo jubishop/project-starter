@@ -243,11 +243,11 @@ def run_plan(args, xcode, output, place):
                 print(f"{test['test']} failed on {destination}: {text}", file=sys.stderr, flush=True)
             failed = [test["test"] for test in failure.tests]
             for name in args.only:
-                # bin/check-swift-results says this of a test that failed too.
+                # bin/check-swift-results says this of a test that failed or was skipped too.
                 if f"{name} did not pass" in str(failure) and "/" in name and not name.endswith(")") and not any(
                         test == name or test.startswith(f"{name}/") for test in failed):
-                    print(f"{name} didn't run. If it is a Swift Testing function, its name needs its parentheses and "
-                          f"argument labels, as in '{name}()' or '{name}(by:)'.", file=sys.stderr, flush=True)
+                    print(f"If {name} is a Swift Testing function, it didn't run, since its name needs its parentheses "
+                          f"and argument labels, as in '{name}()' or '{name}(by:)'.", file=sys.stderr, flush=True)
             raise
 
 

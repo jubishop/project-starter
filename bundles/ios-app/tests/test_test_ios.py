@@ -178,7 +178,7 @@ class LaneTests(TestIOS):
     def test_fails_when_a_test_it_names_did_not_run(self):
         result = self.focused(ONLY, check=1, REMOTE_FAKE_FAILURES=json.dumps(
             {"Tests": {"unrun": [f"test://com.apple.xcode/App/{LIST}"]}}))
-        self.assertIn(f"{LIST} didn't run. If it is a Swift Testing function, its name needs its parentheses and "
+        self.assertIn(f"If {LIST} is a Swift Testing function, it didn't run, since its name needs its parentheses and "
                       f"argument labels, as in '{LIST}()' or '{LIST}(by:)'.\n", result.stderr)
 
     def test_completes_the_name_of_a_swift_testing_function_and_no_other(self):
