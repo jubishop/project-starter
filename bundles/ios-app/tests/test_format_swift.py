@@ -61,7 +61,7 @@ class FormatSwiftTests(Fixture):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.splitlines(), [
             lines[0], lines[1], lines[3],
-            "format-swift: 2 difference(s) from .swift-format; run bin/format-swift to fix them"])
+            "format-swift: 2 difference(s) from .swift-format; run bin/format-swift to fix those it can"])
         self.assertEqual(self.events("xcrun")[0][2:4], ["lint", "--strict"])
 
     def test_check_passes_without_differences_and_fails_when_swift_format_fails_silently(self):

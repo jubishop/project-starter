@@ -137,7 +137,7 @@ def main():
     if diagnostics:
         print(*lines, sep="\n", file=sys.stderr)
         print(f"format-swift: {len(diagnostics)} difference(s) from {app.FORMAT_CONFIGURATION}; run bin/format-swift "
-              "to fix them", file=sys.stderr)
+              "to fix those it can", file=sys.stderr)
         return 1
     if status := result.returncode or tests_status:
         sys.stderr.write(output)

@@ -18,6 +18,8 @@ any `@Test` function, and no setting stops that.
 - **Exceptions:** `// swift-format-ignore: NeverForceUnwrap`, or `NeverUseForceTry`, on the line
   above still silences one line.
 - **Which tests:** those under `lintRoots`. A test folder outside it stays unchecked.
+- **Fixing them:** by hand. `bin/format-swift` can't, so the check's last line now says to run it "to
+  fix those it can".
 
 An adopter that doesn't enable `ios-app` receives only the new version.
 
@@ -28,8 +30,9 @@ Routines, and Screenr; every other adopter takes the
 [sync-only](docs/releases.md#sync-only-releases) path. The sync changes `bin/format-swift`, a
 [checked file](docs/releases.md#checked-files-in-bundles), so run `bin/check --full` on the sync's
 commit before pushing it. No Swift file needs a fix for it: none has a finding under its
-`lintRoots`. PodHaven's leaves out its test folders, which have 289 until
-[jubishop/podhaven#1455](https://github.com/jubishop/podhaven/issues/1455) removes them.
+`lintRoots`. PodHaven's holds its UI tests but leaves out `PodHavenTests`, which has 289 until
+[jubishop/podhaven#1455](https://github.com/jubishop/podhaven/issues/1455) removes them, and its
+macros' tests, which have none.
 
 ### Verified
 
