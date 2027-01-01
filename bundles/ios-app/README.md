@@ -1104,6 +1104,18 @@ They share these rules:
   the newest three. Before the upload, `sentry debug-files upload` sends the
   archive's debug files, and the release stops unless Sentry lists a DWARF
   file for the app's binary and each extension's.
+- The upload's export leaves nothing in the user's temporary folder, where
+  Xcode ignores `TMPDIR` and by 2026-12-31 had left 4.7 GB
+  ([issue #348](https://github.com/jubishop/project-starter/issues/348)).
+  `IDEDistributionLogDirectory`, an undocumented Xcode setting, puts its
+  `.xcdistributionlogs` in the release's folder. `clear_export` in
+  `bin/_ios_release.py` then removes the `XcodeDistPipeline.*` folders the
+  export worked in, or moves a failed one's into the release's folder.
+  Another setting, `IDEDistributionShouldCleanUpAfterExport`, still left one
+  after a success and both after a failure. The logs name only the folder the
+  app was packaged in, so the other is known by its creation within a second
+  of the logs' own folder. When two exports begin that close together, the
+  folders that no log names stay.
 - After an upload, the commit is tagged with the notes, the tag is pushed
   with a GitHub release, and the Sentry release `<bundleId>@<version>+<build>`,
   the name AppTelemetry reports, lists the commits since the newest earlier

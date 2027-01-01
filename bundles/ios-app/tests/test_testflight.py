@@ -263,6 +263,25 @@ class Release(Fixture):
         self.assertEqual((len(self.archives()), self.uploads()), (1, []))
         self.assertEqual(self.git("tag", "--list", "v1.0.1*"), "")
 
+    @unittest.skipUnless(sys.platform == "darwin", "only a Mac can set when a folder was created")
+    def test_an_export_clears_the_folders_it_worked_in_and_leaves_another_release_s(self):
+        folder, stay = self.repo / ".build/xcode/releases/v1.0.1b10", set()
+        # When the other export began at the same moment, nothing tells the folders of a failed one from its.
+        for failed, seconds, told_apart in ((True, 60, True), (True, 0.2, False), (False, -60, True)):
+            with self.subTest(failed=failed, seconds=seconds):
+                result = self.run_command("bin/testflight", code=int(failed), env={
+                    "FAKE_OTHER_EXPORT": str(seconds), "FAKE_EXPORT_STATUS": "70" if failed else "0"})
+                export = self.uploads()[-1]
+                stay.update(export["others"], [] if told_apart else export["ours"])
+                self.assertEqual({path.name for path in self.temporary.iterdir()}, stay)
+                # A failed export's folders stay with the release, and its logs do either way, where upload.log says.
+                self.assertEqual({path.name for path in folder.glob("XcodeDistPipeline.*")},
+                                 set(export["ours"]) if failed and told_apart else set())
+                [logs] = folder.glob("*.xcdistributionlogs")
+                self.assertIn(f'"{logs}"', (folder / "upload.log").read_text())
+                if failed:
+                    self.assertIn("Uploading failed with status 70. See ", result.stderr)
+
     def test_changes_in_the_checkout_during_the_archive_leave_the_release_alone(self):
         self.commit("Set the version", {VERSION_FILE: "MARKETING_VERSION = 1.0.1\n"})
         began = self.git("rev-parse", "HEAD")

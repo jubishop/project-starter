@@ -51,7 +51,7 @@ if os.environ.get("FAKE_CHECK_REPORT"):
 sys.exit(int(os.environ.get("FAKE_GATE_STATUS", "0")))
 '''
 FAKES = r'''
-import json, os, plistlib, re, signal, subprocess, sys, time, urllib.parse, urllib.request, uuid
+import json, os, plistlib, re, signal, subprocess, sys, tempfile, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 tool, args = Path(sys.argv[0]).name, sys.argv[1:]
 event = {"tool": tool, "args": args}
@@ -139,6 +139,31 @@ if tool == "xcodebuild" and "archive" in args:
 if tool == "xcodebuild" and "-exportArchive" in args:
     event["options"] = plistlib.loads(Path(option("-exportOptionsPlist")).read_bytes())
     event["path"] = os.environ["PATH"].split(os.pathsep)[0]
+    temporary, log_folder = Path(setting("TEMPORARY")), "-IDEDistributionLogDirectory="
+    logs = Path(next((arg.removeprefix(log_folder) for arg in args if arg.startswith(log_folder)), temporary))
+    logs /= f"App_{time.time_ns()}.xcdistributionlogs"
+    logs.mkdir()
+    print(f'Created bundle at path "{logs}".')
+    failed = int(setting("EXPORT_STATUS", "0"))
+    if setting("OTHER_EXPORT"):
+        # Like the real one, it leaves the two folders it worked in, of which its logs name only the one it built the
+        # app in, once it has. Another release's export leaves its own, begun this many seconds after this one.
+        def leave(seconds):
+            folders = [Path(tempfile.mkdtemp(prefix="XcodeDistPipeline.~~~", dir=temporary)) for _ in range(2)]
+            (folders[1] / "App.ipa").write_text("app")
+            for folder in folders:
+                # On a Mac, a modification time before a folder's creation moves its creation there too.
+                os.utime(folder, (began + seconds,) * 2)
+            return [folder.name for folder in folders]
+
+        began = time.time() - 3600
+        event["ours"], event["others"] = leave(0.1), leave(float(setting("OTHER_EXPORT")))
+        built = "" if failed else f"Built {temporary}/{event['ours'][1]}/App.ipa"
+        (logs / "IDEDistributionPipeline.log").write_text(built)
+        os.utime(logs, (began,) * 2)
+    if failed:
+        print("error: exportArchive No signing certificate found\n** EXPORT FAILED **")
+        finish(failed)
     details = plistlib.loads((Path(option("-archivePath")) / "Info.plist").read_bytes())["ApplicationProperties"]
     body = json.dumps({"version": details["CFBundleShortVersionString"], "build": details["CFBundleVersion"],
                        "polls": int(setting("UPLOAD_POLLS", "1"))})
@@ -146,6 +171,9 @@ if tool == "xcodebuild" and "-exportArchive" in args:
                                                   method="POST", headers={"Content-Type": "application/json"}))
     print("** EXPORT SUCCEEDED **")
     finish()
+if tool == "getconf":
+    print(setting("TEMPORARY") if args == ["DARWIN_USER_TEMP_DIR"] else "")
+    sys.exit()
 if tool == "dwarfdump":
     for path in args[1:]:
         print(f"UUID: {debug_id(path)} (arm64) {path}")
@@ -256,7 +284,7 @@ if tool == "llm":
 event["unexpected"] = True
 finish(97)
 '''
-TOOLS = ("xcodebuild", "dwarfdump", "sentry", "gh", "llm")
+TOOLS = ("xcodebuild", "getconf", "dwarfdump", "sentry", "gh", "llm")
 
 
 class Fixture(unittest.TestCase):
@@ -338,9 +366,12 @@ class Fixture(unittest.TestCase):
         self.asc = asc_fake.AppStoreConnect(str(self.template_base / "public.pem"), KEY_ID, ISSUER_ID, BUNDLE_ID)
         self.addCleanup(self.asc.close)
         self.events_file = self.base / "events.jsonl"
+        # What getconf says is the user's temporary folder.
+        self.temporary = self.base / "temporary"
+        self.temporary.mkdir()
         self.env = dict(self.base_env, FAKE_EVENTS=str(self.events_file), FAKE_ASC_URL=self.asc.url,
                         ASC_API_URL=self.asc.url, FAKE_SENTRY_STATE=str(self.base / "sentry.json"),
-                        FAKE_GH_STATE=str(self.base / "gh.json"))
+                        FAKE_GH_STATE=str(self.base / "gh.json"), FAKE_TEMPORARY=str(self.temporary))
         self.git("remote", "set-url", "origin", str(self.origin))
         self.group = self.asc.add_group("Everyone")
         self.asc.add_build("0.9.1", 8, external="IN_BETA_TESTING", internal="IN_BETA_TESTING", groups=[self.group])
