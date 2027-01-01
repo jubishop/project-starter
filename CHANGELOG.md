@@ -3,6 +3,57 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.73.0 — 2027-01-01
+
+### Synced
+
+In the `ios-app` bundle, **`bin/check-ios --reuse` runs only the format step when nothing but
+`bin/format-swift` or `.swift-format` has changed since a pass**
+([issue #354](https://github.com/jubishop/project-starter/issues/354)). It had built the app and run
+every test again, as Honeydo's release did on 2026-12-31 for a step of one second.
+
+- **Once the step passes,** the earlier pass counts for the new formatter or rules too, for the rest
+  of its 7 days. Until then, `--verify`, the push gate, and a release refuse it.
+- **It waits for no lane or slot,** only for another run in the same checkout.
+- **A change to any other check script,** `bin/_ios_app.py` included, still reruns the whole check.
+- **Landing checks:** `.swift-format` no longer selects UI tests, so an entry for it under `none` in a
+  UI test map does nothing now.
+- **The push gate and `--verify`** now say to run `bin/check-ios` with `--reuse`.
+
+In the `app-sync` bundle, a pass of `bin/check-server`, which never checks the format, no longer
+depends on those two files.
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+- **All seven:** the sync changes [checked files](docs/releases.md#checked-files-in-bundles), such as
+  `bin/check-ios`, so run `bin/check --full` on the sync's commit before pushing it. This sync still
+  runs the whole check. Later ones that change only the formatter don't.
+- **Screenr:** `tests/test_pre_push.py` quotes the push gate's advice, so with the sync, change
+  `Run bin/check-ios --landing in this checkout` there to
+  `Run bin/check-ios --landing --reuse in this checkout`.
+
+PodHaven's own Swift phases still run again after such a change, until
+[jubishop/podhaven#1460](https://github.com/jubishop/podhaven/issues/1460).
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the new tests failed.
+- **With Xcode 27.3,** in disposable clones of Honeydo and PodHaven synced to this change, with a
+  whole pass stood in for, a change to either file took `bin/check-ios --reuse` 1.4 to 2.6 seconds. A
+  rule that the app's files break failed it, and `--verify` then refused the pass.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed, Screenr's with the follow-up
+  above. No adopter's whole check has run with it.
+
 ## 4.72.0 — 2026-12-31
 
 ### Synced
