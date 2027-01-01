@@ -3,6 +3,49 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.70.0 — 2026-12-31
+
+### Synced
+
+In the `ios-app` bundle, **`bin/test-ios` completes the name of a Swift Testing function given
+without its parentheses**
+([issue #350](https://github.com/jubishop/project-starter/issues/350)). `xcodebuild` knows
+`closes(by:)` only by that full name. Given `-only-testing:AppTests/PlayerTests/closes`, it runs
+nothing and succeeds, so the command failed only after the whole wait, build, and boot, without
+saying why.
+
+- **It reads the full name from the sources** before it waits, and prints it. When several
+  functions share the short name, it fails at once and lists them. `-skip-testing` names, which
+  `xcodebuild` ignored as silently, get the same.
+- **Where the sources don't show such a function,** a named test that didn't run now says what a
+  Swift Testing name needs.
+- **XCTest methods, suites, and targets** work as before.
+- **[Focused runs](bundles/ios-app/files/docs/ios-app/README.md#focused-runs)** shows such a name,
+  quoted for the shell.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None, so every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the new tests failed.
+- **With Xcode 27.3,** in a throwaway package, a run of only names without parentheses ran nothing
+  and succeeded, one that skipped such a name skipped nothing, and full names of the forms that the
+  command gives ran their tests.
+- **The names,** read from the sources of Groceries, Health, Honeydo, Pantry Dates, PodHaven, and
+  Screenr, matched every one of the 5,077 Swift Testing functions in the results of their latest
+  checks, and took none of Screenr's XCTest methods for one.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. In Screenr's, the command
+  ran the two functions that the issue names, given without their parentheses, and a UI test on a
+  Simulator. No adopter's whole check has run with it.
+
 ## 4.69.2 — 2026-12-31
 
 ### Synced
