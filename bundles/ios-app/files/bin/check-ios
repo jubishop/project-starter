@@ -355,8 +355,9 @@ def main():
     if not shutil.which("xcodebuild", path=app.environment().get("PATH")):
         raise CheckFailure("bin/check-ios needs macOS with Xcode.")
     xcode = app.run_text("xcodebuild", "-version")
-    tools = app.toolchain()
-    if not xcode or not tools:
+    # Before any wait, since this process has loaded the check scripts as they are now.
+    tools, rest_tools = app.toolchain(), app.toolchain(formatter=False)
+    if not xcode or not tools or not rest_tools:
         raise CheckFailure("bin/check-ios could not read the selected Xcode's version.")
     key = app.working_key(found)
     if args.verify and not key:
@@ -387,7 +388,7 @@ def main():
               "or are missing there, so bin/pre-push-ios won't accept a push of them. Committing them before starting "
               "the check avoids a second run.", flush=True)
     # What a pass covers apart from its format step.
-    rest = app.working_key(found, formatter=False), app.toolchain(formatter=False)
+    rest = app.working_key(found, formatter=False), rest_tools
     earlier = app.passed(*rest, ui_tests=chosen) if args.reuse and key else None
     if earlier:
         complete_pass(found, key, tools, earlier, command)

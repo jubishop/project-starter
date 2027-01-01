@@ -46,7 +46,8 @@ PodHaven's own Swift phases still run again after such a change, until
 - **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
   `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
   Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
-  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the new tests failed.
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the tests of the new behavior
+  failed.
 - **With Xcode 27.3,** in disposable clones of Honeydo and PodHaven synced to this change, with a
   whole pass stood in for, a change to either file took `bin/check-ios --reuse` 1.4 to 2.6 seconds. A
   rule that the app's files break failed it, and `--verify` then refused the pass.

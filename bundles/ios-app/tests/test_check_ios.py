@@ -12,8 +12,9 @@ import unittest
 
 from ios_fixture import HANG_GUARD, RUNTIMES, TEMPLATE, Fixture, write_tool
 
-CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus",
-               "xcodebuild -version", "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
+CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -version",
+               "xcodebuild -checkFirstLaunchStatus", "swift-format lint", "swift", "xcodebuild build",
+               "xcresulttool get"]
 # How a check whose pass can't count starts.
 UNRECORDED = "This check's pass won't be recorded"
 # A swift whose package tests print whatever the test adds to the file tests, until the test makes the file done.
@@ -165,6 +166,22 @@ class CheckIOSTests(Fixture):
         self.check(check=0)
         self.git("reset", "--quiet", "--hard", "HEAD^")
         self.check("--verify", check=0)
+
+    def test_a_script_that_changed_while_the_check_waited_gets_no_pass_from_it(self):
+        # The check that waited had loaded the earlier scripts.
+        release = self.base / "release"
+        first, first_output = self.start(FAKE_HOLD_build=str(release))
+        self.wait_for(f"{release}.started", "the first check's build", first)
+        second, second_output = self.start()
+        self.wait_for_text(second_output, "Waiting for the other run in this checkout", second)
+        script = self.repo / "bin/check-swift-results"
+        script.write_text(script.read_text() + "# Stricter\n")
+        self.commit("Sync a stricter bin/check-swift-results")
+        release.touch()
+        self.assertEqual(first.wait(timeout=HANG_GUARD), 0, first_output.read_text())
+        self.assertEqual(second.wait(timeout=HANG_GUARD), 0, second_output.read_text())
+        # The package tests, a whole check's next step after the format one, fail.
+        self.check("--reuse", check=1, FAKE_STATUS_SWIFT="1")
 
     def test_a_sync_that_changes_a_check_script_runs_the_check_again_past_the_push_gate(self):
         # The adopter stands in for one on an earlier release, whose bin/check-swift-results let more through, so its
