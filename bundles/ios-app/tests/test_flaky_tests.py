@@ -104,14 +104,17 @@ class FlakyTests(Flaky):
         self.assertIn(f", since deleted\n  {ADD} on iPhone: XCTAssertTrue failed\n", report)
         self.assertIn(f"evidence: {self.runs()[0]}\n  AppUITests/FormTests/testSave on iPhone", report)
 
-    def test_reports_nothing_once_a_covered_file_or_the_toolchain_changed(self):
+    def test_reports_nothing_once_a_covered_file_a_check_script_or_xcode_changed(self):
         self.check_with(1, Tests=FAILED)
         self.assertNotIn(REPORT, self.check(check=0, FAKE_XCODE="Xcode 27.1\nBuild version 27B1").stdout)
         self.write("ios/App/App.swift", "struct App { let name = 1 }\n")
         self.assertNotIn(REPORT, self.check(check=0).stdout)
-        self.commit("Fix the test")
-        self.assertNotIn(REPORT, self.check(check=0).stdout)
-        self.git("revert", "--no-edit", "HEAD")
+        for path, text in (("ios/App/App.swift", "struct App { let name = 2 }\n"),
+                           ("bin/check-swift-results", (self.repo / "bin/check-swift-results").read_text() + "\n")):
+            self.write(path, text)
+            self.commit(f"Change {path}")
+            self.assertNotIn(REPORT, self.check(check=0).stdout)
+            self.git("revert", "--no-edit", "HEAD")
         self.assertIn(REPORT, self.check(check=0).stdout)
 
     def test_a_failure_lasts_as_long_as_a_pass(self):
@@ -129,11 +132,20 @@ class FlakyTests(Flaky):
         reused = self.check("--reuse", check=0).stdout
         self.assertIn("already passed", reused)
         self.assertIn(f"  {ADD} on iPhone: XCTAssertTrue failed", reused)
-        # A pass whose format step alone runs again counts too.
-        self.write(".swift-format", (self.repo / ".swift-format").read_text() + "\n")
-        self.commit("Sync the format rules")
-        self.check_with(1, Tests=FAILED)
-        self.assertIn(f"  {ADD} on iPhone: XCTAssertTrue failed", self.check("--reuse", check=0).stdout)
+
+    def test_reports_once_a_failure_from_before_a_change_to_only_the_formatter_or_its_rules(self):
+        failure = f"  {ADD} on iPhone: XCTAssertTrue failed"
+        self.check(check=0)
+        for path in ("bin/format-swift", ".swift-format"):
+            for option, ran in (("--reuse", "only its format step runs again"), ("--here", "iOS checks passed")):
+                with self.subTest(changed=path, option=option):
+                    self.check_with(1, Tests=FAILED)
+                    self.write(path, (self.repo / path).read_text() + "\n")
+                    self.commit(f"Sync {path}")
+                    passed = self.check(option, check=0).stdout
+                    self.assertIn(ran, passed)
+                    self.assertIn(failure, passed)
+                    self.assertNotIn(REPORT, self.check("--reuse", check=0).stdout)
 
     def test_a_pass_stands_when_a_failure_cannot_be_printed(self):
         self.check_with(1, Tests={"failures": [{**ASSERTION, "failureText": "Failed to tap \u201cAdd\u201d"}]})

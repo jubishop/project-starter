@@ -853,13 +853,18 @@ format step and then writes the full record.
 
 #### Failed tests
 
-A check that fails on tests leaves a record beside the passes, under the same key
-and toolchain and for as long, so that a later pass can
+A check that fails on tests leaves a record beside the passes, for as long and
+under the key and toolchain of a pass's second record, so that a later pass can
 [report them as flaky](files/docs/ios-app/README.md#warnings-and-builds)
 ([issue #324](https://github.com/jubishop/project-starter/issues/324)). The
 failure and the pass are often in different sessions, such as a worker's check
 and its review's, and the user wants a pass on a rerun met with suspicion.
 
+- **A change to only `bin/format-swift` or `.swift-format` keeps the record,** since
+  neither can change a test's result. Until 4.73.1 a sync of either between the
+  failure and the pass hid the flaky test
+  ([issue #357](https://github.com/jubishop/project-starter/issues/357)). A change
+  to any other covered file, check script, or Xcode still leaves it unreported.
 - **The record holds each test's failure text,** since the run's evidence folder
   may be gone by the pass.
 - **Only a test's own failure counts.** `bin/check-swift-results` writes these to
