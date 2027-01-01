@@ -126,8 +126,8 @@ class LandingCheckTests(LandingFixture):
     def test_its_pass_counts_for_landings_only(self):
         self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
         commit = self.commit("Name the form")
-        self.assertIn("run bin/check-ios --landing", self.check("--landing", "--verify", check=1).stderr)
-        self.assertIn("Run bin/check-ios --landing", self.push(commit).stderr)
+        self.assertIn("run bin/check-ios --landing --reuse", self.check("--landing", "--verify", check=1).stderr)
+        self.assertIn("Run bin/check-ios --landing --reuse", self.push(commit).stderr)
         self.check("--landing", check=0)
         (record,) = self.records()
         self.assertEqual(record["uiTests"], ["FormTests"])
@@ -138,6 +138,19 @@ class LandingCheckTests(LandingFixture):
         self.assertIn("iOS checks passed", self.check("--reuse", check=0).stdout)
         self.assertEqual(self.only_testing(), [])
         self.assertEqual(len(self.records()), 2)
+
+    def test_its_pass_covers_new_format_rules_which_select_no_ui_test_once_its_format_step_passes(self):
+        self.write("ios/App/Form.swift", "struct Form { let name = 1 }\n")
+        self.commit("Name the form")
+        self.check("--landing", check=0)
+        self.write(".swift-format", (self.repo / ".swift-format").read_text() + "\n")
+        commit = self.commit("Sync the format rules")
+        self.clear_events()
+        self.check("--landing", "--reuse", check=0)
+        self.assertNotIn("xcodebuild build", self.steps())
+        self.assertEqual(self.push(commit).returncode, 0)
+        self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
+        self.assertEqual([record["uiTests"] for record in self.records()], [["FormTests"]] * 2)
 
     def test_its_pass_counts_for_a_push_that_names_the_remote_by_its_url(self):
         # A remote that sorts first, and one whose push URL differs from the one it fetches from.
@@ -173,7 +186,7 @@ class LandingCheckTests(LandingFixture):
         # A landing check chooses its UI tests by origin's default branch, so another remote may need them all.
         self.git("remote", "add", "fork", "git@example.invalid:fork.git")
         refused = self.push(commit, name="fork", url="git@example.invalid:fork.git")
-        self.assertIn("Run bin/check-ios in this checkout", refused.stderr)
+        self.assertIn("Run bin/check-ios --reuse in this checkout", refused.stderr)
         self.check(check=0)
         for name in ("fork", url):
             self.assertEqual(self.push(commit, name=name, url=url).returncode, 0)

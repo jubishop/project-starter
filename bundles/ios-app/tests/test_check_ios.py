@@ -13,7 +13,7 @@ import unittest
 from ios_fixture import HANG_GUARD, RUNTIMES, TEMPLATE, Fixture, write_tool
 
 CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -checkFirstLaunchStatus",
-               "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
+               "xcodebuild -version", "swift-format lint", "swift", "xcodebuild build", "xcresulttool get"]
 # How a check whose pass can't count starts.
 UNRECORDED = "This check's pass won't be recorded"
 # A swift whose package tests print whatever the test adds to the file tests, until the test makes the file done.
@@ -38,7 +38,7 @@ class CheckIOSTests(Fixture):
         result = self.check(check=0)
         self.assertIn("iOS checks passed with no warnings", result.stdout)
         steps = self.steps()
-        self.assertEqual(steps[:7], CHECK_STEPS)
+        self.assertEqual(steps[:len(CHECK_STEPS)], CHECK_STEPS)
         self.assertEqual([step for step in steps if step.startswith(("simctl", "xcodebuild test"))],
                          ["simctl list", "simctl list", "simctl list", "simctl list", "simctl clone", "simctl list",
                           "xcodebuild test", "simctl list", "simctl shutdown", "simctl delete"])
@@ -134,7 +134,7 @@ class CheckIOSTests(Fixture):
         self.commit("Document AppTelemetry")
         self.check("--verify", check=0)
 
-    def test_each_checked_file_of_the_bundle_needs_a_new_pass(self):
+    def test_each_checked_file_of_the_bundle_needs_a_new_pass_but_the_formatter_s_only_the_format_step(self):
         # bin/sync routes a sync of these files through the adopter's checks, which then must not reuse a pass that
         # an earlier version of the rules or the scripts that apply them gave.
         self.check(check=0)
@@ -146,6 +146,12 @@ class CheckIOSTests(Fixture):
                 self.write(path, (self.repo / path).read_text() + ("\n" if path == ".swift-format" else "# Changed\n"))
                 self.commit(f"Change {path}")
                 self.assertIn("No bin/check-ios pass", self.check("--verify", check=1).stderr)
+                # The package tests, a whole check's next step after the format one, fail.
+                whole = path not in (".swift-format", "bin/format-swift")
+                self.clear_events()
+                self.check("--reuse", check=int(whole), FAKE_STATUS_SWIFT="1")
+                self.assertIn("swift-format lint", self.steps())
+                self.assertEqual("swift" in self.steps(), whole)
                 self.git("reset", "--quiet", "--hard", "HEAD^")
                 self.check("--verify", check=0)
 

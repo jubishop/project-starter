@@ -1,5 +1,6 @@
 """Exercise bin/pre-push-ios, the gate that refuses a push of covered files without a recorded bin/check-ios pass."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import shutil
 import unittest
@@ -31,7 +32,7 @@ class PrePushTests(Fixture):
         refused = self.push(self.branch(commit))
         self.assertEqual(refused.returncode, 1)
         self.assertIn("feature changes the covered files", refused.stderr)
-        self.assertIn("Run bin/check-ios --landing in this checkout", refused.stderr)
+        self.assertIn("Run bin/check-ios --landing --reuse in this checkout", refused.stderr)
         self.assertIn("Never bypass this check with git push --no-verify.", refused.stderr)
         self.check(check=0)
         accepted = self.push(self.branch(commit, self.base_commit, "main"))
@@ -91,6 +92,32 @@ class PrePushTests(Fixture):
         result = self.push(self.branch(commit, self.base_commit, "main"))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.check("--verify", check=0)
+
+    def test_a_pass_covers_a_new_formatter_once_its_format_step_passes_and_lasts_no_longer(self):
+        self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")
+        self.commit("Name the app")
+        self.check(check=0)
+        days_ago = (datetime.now(timezone.utc) - timedelta(days=6)).isoformat(timespec="seconds")
+        for path in (self.repo / ".git/ios-app-checks").iterdir():
+            path.write_text(json.dumps({**json.loads(path.read_text()), "passedAt": days_ago}))
+        (earlier,) = self.records()
+        self.clear_events()
+        for path in ("bin/format-swift", ".swift-format"):
+            with self.subTest(path):
+                self.write(path, (self.repo / path).read_text() + "\n")
+                commit = self.commit(f"Sync {path}")
+                found = self.check("--reuse", check=1, FAKE_STATUS_LINT="1",
+                                   FAKE_OUTPUT_LINT="ios/App/App.swift:1:1: warning: [Spacing] add a space")
+                self.assertIn("1 difference(s) from .swift-format", found.stderr)
+                self.check("--verify", check=1)
+                self.assertEqual(self.push(self.branch(commit)).returncode, 1)
+                self.assertIn("only its format step", self.check("--reuse", check=0).stdout)
+                self.check("--verify", check=0)
+                self.assertEqual(self.push(self.branch(commit)).returncode, 0)
+        self.assertEqual({(record["passedAt"], record["evidence"]) for record in self.records()},
+                         {(days_ago, earlier["evidence"])})
+        self.assertEqual(set(self.steps()),
+                         {"xcodebuild -version", "xcodebuild -checkFirstLaunchStatus", "swift-format lint"})
 
     def test_a_new_branch_counts_its_changes_from_where_it_left_the_default_branch(self):
         self.write("ios/App/App.swift", "struct App { let name = \"App\" }\n")

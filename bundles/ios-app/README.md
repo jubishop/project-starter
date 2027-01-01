@@ -112,9 +112,10 @@ pass, `bin/check-ios`, `bin/check-swift-results`, `bin/format-swift`,
 [checked files](../../docs/releases.md#checked-files-in-bundles), so a sync
 that changes one runs the adopter's checks rather than taking the sync-only
 path. [A check test](tests/test_check_ios.py) changes each checked file and
-needs a new pass, and [a push gate test](tests/test_pre_push.py) changes
-every bundle file that is neither production nor checked and keeps both the
-pass and the gate's approval.
+needs a new pass, for which a change to `bin/format-swift` or `.swift-format`
+runs [only the format step](#passes-for-a-new-formatter), and
+[a push gate test](tests/test_pre_push.py) changes every bundle file that is
+neither production nor checked and keeps both the pass and the gate's approval.
 
 - `bin/format-swift` formats the Swift files Git lists under `lintRoots`, and
   with `--check` reports each difference once and fails. The check covers
@@ -828,6 +829,29 @@ before such a sync and one after it don't replace each other's passes. A change
 outside these, such as to docs, AppTelemetry's README, the Sentry settings, or
 the bundle's other scripts, keeps the pass. `--reuse` skips a recorded check,
 and `--verify` runs nothing and fails without one.
+
+#### Passes for a new formatter
+
+On 2026-12-31 a sync changed `bin/format-swift` during Honeydo's release check,
+which ran every UI test and passed. The release had to start it over, for a step
+of one second
+([issue #354](https://github.com/jubishop/project-starter/issues/354)). So a pass
+has a second record, whose key leaves out `.swift-format` and whose toolchain
+leaves out `bin/format-swift`. When `--reuse` finds only that one, it runs the
+format step and then writes the full record.
+
+- **Only the full record counts** for `--verify`, the push gate, and releases, so
+  none of them can accept a pass whose format step hasn't passed with the
+  current formatter and rules.
+- **It keeps the earlier pass's date and evidence,** so a pass lasts 7 days from its
+  builds and tests, however often the formatter changes.
+- **Nothing but the format step depends on the two files.** The apps' build phases run
+  `bin/format-swift --check` too, as that step does, so it fails whenever they
+  would. `bin/_ios_app.py`, which the formatter imports, still reruns everything.
+- **The `app-sync` bundle's `bin/check-server`** never checks the format, so its passes
+  leave out both files.
+
+#### Failed tests
 
 A check that fails on tests leaves a record beside the passes, under the same key
 and toolchain and for as long, so that a later pass can

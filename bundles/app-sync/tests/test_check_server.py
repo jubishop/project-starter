@@ -80,6 +80,8 @@ class CheckServerTests(BuildSlots):
         self.assert_runs(True)
         self.write("ios/App/App.swift", "struct App { let name = 1 }\n")
         self.write("backend/README.md", "# Server\n")
+        for path in ("bin/format-swift", ".swift-format"):
+            self.write(path, (self.repo / path).read_text() + "\n")
         self.set_sync(SYNC_SETTINGS, version="99.0.0")
         self.commit("Change what the server doesn't read, and sync")
         self.assertRegex(self.assert_runs(False), r"already passed .* with Xcode 27\.0 .*; macOS 27\.0 at "

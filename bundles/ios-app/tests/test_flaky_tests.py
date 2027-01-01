@@ -129,6 +129,11 @@ class FlakyTests(Flaky):
         reused = self.check("--reuse", check=0).stdout
         self.assertIn("already passed", reused)
         self.assertIn(f"  {ADD} on iPhone: XCTAssertTrue failed", reused)
+        # A pass whose format step alone runs again counts too.
+        self.write(".swift-format", (self.repo / ".swift-format").read_text() + "\n")
+        self.commit("Sync the format rules")
+        self.check_with(1, Tests=FAILED)
+        self.assertIn(f"  {ADD} on iPhone: XCTAssertTrue failed", self.check("--reuse", check=0).stdout)
 
     def test_a_pass_stands_when_a_failure_cannot_be_printed(self):
         self.check_with(1, Tests={"failures": [{**ASSERTION, "failureText": "Failed to tap \u201cAdd\u201d"}]})

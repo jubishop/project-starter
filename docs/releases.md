@@ -193,7 +193,10 @@ fail an unchanged app, which tests run, and where, and a pass records their
 content as it records the Xcode version, so `bin/check-ios --reuse` runs the
 check again after one changes, while the push gate, which compares only the
 app's files, `.swift-format`, and the check's settings, lets the change
-through. A file whose change would keep an earlier pass doesn't belong under
+through. After a change to only `.swift-format` or `bin/format-swift`, which
+no build or test reads, it runs
+[only the format step](../bundles/ios-app/README.md#passes-for-a-new-formatter).
+A file whose change would keep an earlier pass doesn't belong under
 `checked`, since the checks its sync takes would test nothing new.
 `bundle.json` lists them under `checked`, and the adopter's manifest records
 them, so removing or dropping the bundle still counts them. A sync that adds,

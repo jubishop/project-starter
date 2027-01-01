@@ -543,9 +543,10 @@ class Fixture(unittest.TestCase):
         return sorted(path for path in folder.iterdir() if path.is_dir()) if folder.is_dir() else []
 
     def records(self):
-        """Return each recorded pass."""
+        """Return each recorded pass of bin/check-ios, without the second record of its steps but the format one."""
         store = self.repo / ".git/ios-app-checks"
-        return [json.loads(path.read_text()) for path in sorted(store.glob("*.json")) if "-failed-" not in path.name]
+        passes = [json.loads(path.read_text()) for path in sorted(store.glob("*.json")) if "-failed-" not in path.name]
+        return [found for found in passes if not found["toolchain"].endswith(" without bin/format-swift")]
 
     def simulators(self):
         path = self.base / "simulators.json"

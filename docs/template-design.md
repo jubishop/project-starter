@@ -2251,7 +2251,11 @@ decided from that evidence on 2026-12-17:
   of them a landing runs. The push gate still compares only the app's
   files, `.swift-format`, and the check's settings, so a sync that changes
   only the scripts passes it, and the adopter's `bin/check --full` runs the
-  check again.
+  check again. Since 2027-01-01, a change to only `.swift-format` or
+  `bin/format-swift` runs
+  [just the format step](../bundles/ios-app/README.md#passes-for-a-new-formatter)
+  again
+  ([issue #354](https://github.com/jubishop/project-starter/issues/354)).
 
 ### Rules in bundles — 2026-12-29
 
