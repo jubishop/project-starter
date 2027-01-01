@@ -117,7 +117,13 @@ every bundle file that is neither production nor checked and keeps both the
 pass and the gate's approval.
 
 - `bin/format-swift` formats the Swift files Git lists under `lintRoots`, and
-  with `--check` reports each difference once and fails.
+  with `--check` reports each difference once and fails. The check covers
+  tests, and fails on their force unwraps, forced casts, and `try!` too.
+  swift-format skips those three in any file that imports Testing or XCTest,
+  and in any `@Test` function whatever its file imports, and no setting stops
+  that. So the check also lints copies of those files with those names
+  altered, and reports only these rules from them. A
+  `// swift-format-ignore: NeverForceUnwrap` line works as in app code.
 - `bin/check-swift-results` fails a result bundle on any build error,
   warning, or analyzer warning; a warning line in its build log; a test run
   that didn't pass, passed no test, or skipped one; a runtime warning; or a
