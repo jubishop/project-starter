@@ -829,8 +829,9 @@ before such a sync and one after it don't replace each other's passes. A change
 outside these, such as to docs, AppTelemetry's README, the Sentry settings, or
 the bundle's other scripts, keeps the pass. A check during which a covered
 file, a check script, or Xcode changed records nothing, since some of its steps
-may have used the earlier one and some the later. `--reuse` skips a recorded
-check, and `--verify` runs nothing and fails without one.
+may have used the earlier one and some the later. A change to only
+`bin/format-swift` [keeps most of it](#passes-for-a-new-formatter). `--reuse`
+skips a recorded check, and `--verify` runs nothing and fails without one.
 
 #### Passes for a new formatter
 
@@ -847,6 +848,10 @@ format step and then writes the full record.
   current formatter and rules.
 - **It keeps the earlier pass's date and evidence,** so a pass lasts 7 days from its
   builds and tests, however often the formatter changes.
+- **When only `bin/format-swift` changes during a check,** as when a sync lands, a
+  pass gets just the second record, since its format step may have run either
+  formatter, and a failed test its usual one. A change to `.swift-format`, a
+  covered file, leaves neither.
 - **Nothing but the format step depends on the two files.** The apps' build phases run
   `bin/format-swift --check` too, as that step does, so it fails whenever they
   would. `bin/_ios_app.py`, which the formatter imports, still reruns everything.

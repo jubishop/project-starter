@@ -156,6 +156,23 @@ class CheckIOSTests(Fixture):
                 self.git("reset", "--quiet", "--hard", "HEAD^")
                 self.check("--verify", check=0)
 
+    def test_a_formatter_that_changes_during_a_check_leaves_its_pass_for_all_but_the_format_step(self):
+        release = self.base / "release"
+        process, output = self.start(FAKE_HOLD_build=str(release))
+        self.wait_for(f"{release}.started", "the build", process)
+        self.write("bin/format-swift", (self.repo / "bin/format-swift").read_text() + "\n")
+        self.commit("Sync the formatter")
+        release.touch()
+        self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
+        # Its format step may have run either formatter, so neither has a whole pass.
+        self.git("checkout", "--quiet", "HEAD^")
+        self.check("--verify", check=1)
+        self.git("checkout", "--quiet", "-")
+        self.check("--verify", check=1)
+        # The package tests, a whole check's next step after the format one, fail.
+        self.check("--reuse", check=0, FAKE_STATUS_SWIFT="1")
+        self.check("--verify", check=0)
+
     def test_checkouts_on_different_check_scripts_keep_their_own_passes(self):
         # A worktree from before a sync has the same app files as one after it but earlier scripts, so neither's pass
         # may replace the other's, which would make each run its check again.

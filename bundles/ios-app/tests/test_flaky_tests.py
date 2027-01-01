@@ -5,6 +5,7 @@ import json
 import shutil
 import unittest
 
+from ios_fixture import HANG_GUARD
 from test_landing_check import LandingFixture
 from test_reruns import ASSERTION, STOPPED, Reruns
 
@@ -191,6 +192,18 @@ class UncountedFailureTests(Flaky):
         self.write("ios/App/App.swift", "struct App { let name = 1 }\n")
         self.check_with(1, Tests=FAILED)
         self.assertEqual(self.failures(), [])
+
+    def test_records_no_failure_once_a_check_script_but_the_formatter_changed_during_the_check(self):
+        for path, recorded in (("bin/check-swift-results", 0), ("bin/format-swift", 1)):
+            with self.subTest(path):
+                release = self.base / f"release-{recorded}"
+                process, output = self.start(FAKE_HOLD_build=str(release),
+                                             FAKE_FAILURES=json.dumps({"Tests": FAILED}))
+                self.wait_for(f"{release}.started", "the build", process)
+                self.write(path, (self.repo / path).read_text() + "\n")
+                release.touch()
+                self.assertEqual(process.wait(timeout=HANG_GUARD), 1, output.read_text())
+                self.assertEqual(len(self.failures()), recorded)
 
 
 class LandingFlakyTests(LandingFixture, Flaky):

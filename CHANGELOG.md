@@ -23,6 +23,8 @@ scripts.
 - **Nothing is recorded, neither a pass nor a failed test,** when the check scripts or Xcode changed
   during a check, or for `bin/check-server`, macOS. Until now, only a change to the files that the
   pass covers did that.
+- **After a change to only `bin/format-swift` during a check,** a failed test is still recorded, and so
+  is a pass, for all but the format step, which the next `--reuse` runs alone.
 
 An adopter that enables neither bundle receives only the new version.
 
