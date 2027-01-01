@@ -202,9 +202,11 @@ extension TelemetryTests {
       SentrySDK.capture(error: Failure())
       SentrySDK.logger.warn("Refresh failed again")
 
-      _ = try await capture.items(ofType: "feedback")
-      #expect(try capture.items().map(\.type) == ["feedback", "attachment"])
-      #expect(try capture.waiting.isEmpty)
+      // Sentry can store what it held only after the change, and the next upload then deletes it.
+      let items = try await capture.items { items in
+        try items.contains { $0.type == "feedback" } && capture.waiting.isEmpty
+      }
+      #expect(items.map(\.type) == ["feedback", "attachment"])
     }
 
     @Test(arguments: [ReportChoice.off, .on(since: Date())])
@@ -240,6 +242,29 @@ extension TelemetryTests {
       try await Self.wait { !delegate.ends.isEmpty }
       // Once that upload ends, Sentry can try it again as it closes, which the gate refuses.
       #expect(delegate.ends.allSatisfy { $0 == .cancelled })
+      capture.setNetwork(.online)
+      Self.sendFeedback(telemetry)
+      _ = try await capture.items(ofType: "feedback")
+      #expect(try capture.items().map(\.type) == ["feedback", "attachment"])
+    }
+
+    // Sentry waits as it closes for an upload under way to end, which its background queues can be slow
+    // to do.
+    @Test func changingTheChoiceDoesNotWaitForAnUploadUnderWay() async throws {
+      defer { capture.close() }
+      let delegate = HoldingDelegate()
+      capture.setNetwork(.stalled)
+      let telemetry = start(.on(since: nil)) { options in
+        Self.setDelegate(delegate, ofSessionIn: options)
+        options.shutdownTimeInterval = 60
+      }
+      SentrySDK.capture(error: Failure())
+      try await Self.wait { capture.stalled == 1 }
+
+      let elapsed = ContinuousClock().measure { telemetry.setReportChoice(.off) }
+
+      delegate.release()
+      #expect(elapsed < .seconds(30))
       capture.setNetwork(.online)
       Self.sendFeedback(telemetry)
       _ = try await capture.items(ofType: "feedback")
@@ -398,7 +423,7 @@ extension TelemetryTests {
     }
 
     nonisolated private static func setDelegate(
-      _ delegate: RecordingDelegate,
+      _ delegate: any URLSessionDelegate,
       ofSessionIn options: Options
     ) {
       guard let configuration = options.urlSession?.configuration else { return }
@@ -442,5 +467,22 @@ private final class RecordingDelegate: NSObject, URLSessionTaskDelegate {
   ) {
     let end = (task.error as? URLError)?.code
     record.withLock { $0.ends.append(end) }
+  }
+}
+
+// Holds back the end of each upload until released.
+private final class HoldingDelegate: NSObject, URLSessionTaskDelegate {
+  private let held = DispatchSemaphore(value: 0)
+
+  func release() { held.signal() }
+
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    didFinishCollecting metrics: URLSessionTaskMetrics
+  ) {
+    held.wait()
+    // Lets the next one through too.
+    held.signal()
   }
 }

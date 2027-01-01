@@ -310,11 +310,11 @@ reports on, an event, a trace, a log, a metric, a session, a count of dropped
 reports, and feedback all go, and with them off, only the feedback and its
 attachment. The same holds for what an earlier run left: errors and logs from
 while the device was offline, a report Sentry held back, a crash report, and
-feedback. Turning reports off ends an upload under way and keeps only the
-feedback that waits, and turning them on again keeps the user and environment
-the app last set and sends nothing dated before then, even at a later launch
-when it couldn't be deleted at the time. With the main protections taken out in
-turn, a test failed each time.
+feedback. Turning reports off ends an upload under way, without waiting for its
+end, and keeps only the feedback that waits, and turning them on again keeps the
+user and environment the app last set and sends nothing dated before then, even
+at a later launch when it couldn't be deleted at the time. With the main
+protections taken out in turn, a test failed each time.
 
 Those tests build a crash's event by hand, so `test-swift` also makes real ones
 ([issue #201](https://github.com/jubishop/project-starter/issues/201)).
