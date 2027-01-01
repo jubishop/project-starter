@@ -3,6 +3,40 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.71.1 — 2026-12-31
+
+### Synced
+
+In the `ios-app` bundle, **`bin/test-ios` looks for a Swift Testing function given without its
+parentheses only in the target that its name gives**
+([issue #352](https://github.com/jubishop/project-starter/issues/352)). It had searched every Swift
+file, so a suite of the same name in another target could make a name ambiguous, or complete it to a
+test that its target doesn't have.
+
+- **A target's files** are those below a folder with its name. Where no such folder holds a Swift
+  file, every file still counts.
+- **A name that only another target has** stays as it is, as does any name that the sources don't show.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+None, so every adopter takes the [sync-only](docs/releases.md#sync-only-releases) path.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0. No bundle's
+  Swift package changed, so their Swift tests didn't run. `bin/check-linux` passed the suites on
+  Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the new tests failed.
+- **The names,** up to 150 from each of Groceries, Health, Honeydo, Pantry Dates, PodHaven, and
+  Screenr, given without their parentheses, all got their full names. Before, one of Groceries' and
+  one of Honeydo's were refused as ambiguous. Every `@Test` in the six is below its target's folder,
+  and Routines has no Swift files yet.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. No adopter's whole check has
+  run with it.
+
 ## 4.71.0 — 2026-12-31
 
 ### Synced
