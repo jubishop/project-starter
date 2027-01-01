@@ -98,9 +98,12 @@ class QueueOrderTests(BuildSlots):
         self.lock = self.hold(self.validation_slot(1), "pid 1: bin/check-ios in /elsewhere\n")
         self.waiting = {}
 
-    def wait_in_line(self, name, *part, says="", **env):
+    def wait_in_line(self, name, *part, says="", first=None, **env):
         """Start a script that adds its name to the file order once it has the slot, and wait until it waits for that and
-        says this. Given its part, a ship-issues run and for a worker's script the worker, the wrapper tells it."""
+        says this. Given its part, a ship-issues run and for a worker's script the worker, the wrapper tells it, as it
+        does when the user put it first, given that."""
+        if first is not None:
+            env.update(self.put_first(name, first))
         if part:
             env["FAKE_PART"] = "\n".join(map(" ".join, zip(("ship-issues-run", "worker"), part)))
         self.waiting[name] = self.script("none", "sh", "-c", f'echo "$1" >> {str(self.base / "order")!r}', "sh", name,
@@ -188,6 +191,39 @@ class QueueOrderTests(BuildSlots):
         self.wait_for_text(output, "Queued behind 1 waiting run\n", process)
         self.wait_in_line("late")
         self.assertEqual(self.order(), ["second", "first", "late"])
+
+    def test_runs_the_user_put_first_go_ahead_of_every_other_in_the_order_they_put_them_first(self):
+        self.wait_in_line("put-second", first=200)
+        self.wait_in_line("worker-put-first", "/run.json", "worker 1", first=150)
+        self.wait_in_line("session", says="Queued behind 2 waiting runs")
+        self.wait_in_line("worker", "/run.json", "worker 2")
+        self.wait_in_line("put-first", first=100)
+        # The landing takes only the place of the worker that the user didn't put first, so the session keeps its own.
+        self.wait_in_line("landing", "/run.json", says="Queued behind 4 waiting runs")
+        # A worker's run put first needs no wait for that worker's earlier one to leave the queue.
+        self.wait_in_line("worker-again", "/run.json", "worker 1", first=150, says="Queued behind 2 waiting runs")
+        self.assertEqual(self.order(), ["put-first", "worker-put-first", "worker-again", "put-second", "session",
+                                        "landing", "worker"])
+
+    def test_a_run_put_first_while_it_waits_passes_a_load_test_whose_ticket_keeps_its_name(self):
+        # cpu-load remembers its ticket's path, and deletes that as it leaves.
+        path = self.home / ".cache/ios-app/validation-queue/1.lock"
+        ticket = self.hold(path, "pid 1 since 2026-12-31 09:00:00 PST: cpu-load: 4 burners for up to 60 seconds\n")
+        self.wait_in_line("session", says="Queued behind 1 waiting run\n")
+        self.wait_in_line("put-first", says="Queued behind 2 waiting runs", **self.put_first("later"))
+        self.put_first("later", 100)
+        process, output = self.waiting.pop("put-first")
+        self.wait_for_text(output, "The user put this run first", process)
+        session, session_output = self.waiting["session"]
+        self.wait_for_text(session_output, "Queued behind 2 waiting runs", session)
+        # It stays first once that no longer covers new runs.
+        (self.base / "first-later").unlink()
+        self.lock.close()
+        self.finish(process, output)
+        self.assertTrue(os.path.samestat(path.stat(), os.fstat(ticket.fileno())))
+        path.unlink()
+        ticket.close()
+        self.assertEqual(self.order(), ["put-first", "session"])
 
     def test_the_order_is_that_of_arrival_where_no_wrapper_tells_a_runs_part(self):
         path = os.pathsep.join(self.env["PATH"].split(os.pathsep)[1:])

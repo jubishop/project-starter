@@ -460,7 +460,8 @@ class Fixture(unittest.TestCase):
                         FAKE_FIRST_SIMULATORS=json.dumps({"default": {"runtime-27-0": [TEMPLATE]}}),
                         PYTHONPATH=str(hooks), STOPPABLE_THREADS=str(self.stoppable_threads),
                         IOS_APP_CHECK_TEMPLATE_SETTLE_SECONDS="0",
-                        IOS_APP_CHECK_LOOK_SECONDS="0.01", IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2")
+                        IOS_APP_CHECK_LOOK_SECONDS="0.01", IOS_APP_CHECK_REMOTE_POLL_SECONDS="0.2",
+                        IOS_APP_CHECK_ASK_SECONDS="0.2")
         if sys.platform != "darwin":
             self.env["IOS_APP_CHECK_CHMOD"] = str(self.tools / "mac-chmod")
         self.git("init", "--quiet")

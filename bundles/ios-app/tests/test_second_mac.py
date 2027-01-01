@@ -305,6 +305,24 @@ class SecondMac(Fixture):
         """End the client's ssh, as a lost network does."""
         self.signal_commands(f"{self.tools}/ssh", signal.SIGTERM)
 
+    def lose_host(self, folder):
+        """Put an ssh that finds the host down in this folder on PATH. A waiting check may run ssh at any time, so that
+        takes one step, and the ssh fails as the real one does, so a try that had begun ends as a later one does."""
+        down = self.base / "down"
+        down.mkdir()
+        write_tool(down, "ssh", "import sys\nprint('ssh: connect to host mini port 22: Host is down', "
+                                "file=sys.stderr)\nsys.exit(255)\n").rename(folder / "ssh")
+
+    def end(self, *processes):
+        """Stop these checks, and wait until nothing they started still writes in the fixture's folder."""
+        for process in processes:
+            process.terminate()
+            process.wait(timeout=HANG_GUARD)
+        deadline = time.monotonic() + HANG_GUARD
+        while left := self.run_command("pgrep", "-f", "--", re.escape(str(self.base)), check=False).stdout:
+            self.assertLess(time.monotonic(), deadline, f"still running: {left}")
+            time.sleep(0.05)
+
     def wait_for_lanes(self):
         """Wait until each run on the host has ended, even one that lost its connection, and so writes nothing more."""
         for number in (1, 2):

@@ -854,11 +854,32 @@ and its review's, and the user wants a pass on a rerun met with suspicion.
   `IOS_APP_VALIDATION_SLOTS`, 2 by default, except while it waits for a
   [build slot](#validation-and-build-slots-together). Every `ios-app` adopter
   on the Mac shares them in `~/.cache/ios-app/`, since they share its cores.
-  Waiting runs take slots in the order they began waiting, but for a
-  ship-issues run's, below. A command inside a slot's holder, such as a check
-  that the adopter's `bin/check-application` starts while holding one, reuses
-  its slot. A check in a [second Mac's](#second-mac) lane takes none, since the
-  lanes limit the checks there.
+  Waiting runs take slots in the order they began waiting, but for those the
+  user put first and a ship-issues run's, below. A command inside a slot's
+  holder, such as a check that the adopter's `bin/check-application` starts
+  while holding one, reuses its slot. A check in a [second Mac's](#second-mac)
+  lane takes none, since the lanes limit the checks there.
+  - **A run that the user put first goes ahead of every other that waits,** in
+    the order they put them first, as it does for
+    [a lane](#lanes-for-a-run-put-first)
+    ([issue #353](https://github.com/jubishop/project-starter/issues/353)).
+    They do so with the primary Mac's `build-slots first`, for a command, or
+    for a checkout's runs, and only when they say so for that work: the user
+    decided on 2026-12-31 that no script, skill, schedule, or agent does it by
+    its own judgment
+    ([jubishop/zshrc#1307](https://github.com/jubishop/zshrc/issues/1307)).
+    - **One source:** `build-slots part` says when they did, so this line and
+      the one for build slots agree. A waiting run asks again every 10 seconds,
+      since they may put it first meanwhile, and then stays first until it
+      ends. Putting a call first by its process ID counts only in the line for
+      build slots, since that covers just the call that waits there.
+    - **How it goes ahead:** its ticket records that time, and runs sort by it
+      before their tickets' numbers. Taking a lower number instead would rename
+      the tickets it passes, and a load test, below, deletes its ticket by the
+      name it took, which could then be another run's.
+    - **What it changes for others:** nothing that runs stops, no more runs work
+      at once, and those it passes keep their order. A run from an older copy
+      of the bundle doesn't give way.
   - **A ship-issues run's landing goes ahead of its own workers.** Such a run
     has several agents work on a repository's issues at once and lands what
     they finish. A landing that has to wait takes the place of the first of its
@@ -878,7 +899,8 @@ and its review's, and the user wants a pass on a rerun met with suspicion.
     the same limit for that line, whose landings once held a worker back for 7
     hours.
     A ticket from an older copy of the bundle doesn't say when its run joined,
-    so a landing doesn't pass it.
+    so a landing doesn't pass it. Nor does it pass one that the user put first
+    when they didn't put the landing first.
     Only that line's wrapper can tell whose run a check is, so
     `bin/_ios_slots.py` asks it, with `build-slots part`. Without such a
     wrapper, or with one that doesn't know that command, runs go in the order
@@ -888,7 +910,9 @@ and its review's, and the user wants a pass on a rerun met with suspicion.
     their queue, then holds every slot, so a load test and a check never
     overlap. A change to how `bin/_ios_slots.py` keeps them, such as its
     folder, file names, records, or variables, needs one in that repository's
-    `bin/cpu-load` too.
+    `bin/cpu-load` too. A load test that waits doesn't know yet that a check was
+    put first, so it can still start before one when the last slot frees
+    ([jubishop/zshrc#1308](https://github.com/jubishop/zshrc/issues/1308)).
 - **Simulator limit:** a check runs at most `IOS_APP_SIMULATORS_ALONE`
   Simulators at once, 3 by default, or
   `IOS_APP_SIMULATORS_BESIDE_ANOTHER`, 2 by default, when another check holds
@@ -991,7 +1015,9 @@ destination, a check whose covered files and check scripts match `HEAD` runs
 there when one of its lanes is free, or here once it has both a
 [validation slot and a build slot](#validation-and-build-slots-together),
 whichever comes first. It tries for a lane every 30 seconds through both
-waits, until it starts to build here. It pushes the commit to a mirror in
+waits, until it starts to build here, unless
+[lanes are kept](#lanes-for-a-run-put-first) for a run that the user put first.
+It pushes the commit to a mirror in
 `~/Library/Caches/ios-app-lanes/<testLane>/` on the host and runs that
 commit's `bin/check-ios --here` in a checkout there, in the desktop session
 under `nice`, inside home-infra's `mac_mini_lane_lock.py`. Output streams
@@ -1031,6 +1057,26 @@ that, it tries for no more lanes.
   sooner, at its `kern.maxfilesperproc`: on 2026-12-27, 245,760 files on the
   primary Mac and 122,880 on the second.
 
+#### Lanes for a run put first
+
+The lanes have no line: whichever run tries first once one frees gets it. So
+while a run that the user [put first](#slots-and-locks) waits for a lane, no
+other run on this Mac tries for one, and that run tries every 5 seconds instead
+of every 30, since the lane stands idle until it does. Several put first go in
+the order the user put them first
+([issue #353](https://github.com/jubishop/project-starter/issues/353)). The
+others still take validation and build slots here, and their output names the run
+that lanes are kept for.
+
+- **How the others know:** the run holds a ticket in `lane-queue` in
+  `~/.cache/ios-app/`, as waiting runs do for validation slots, from when its
+  first try finds every lane busy. The ticket names the second Mac, so runs that
+  use another go on.
+- **When they go on:** once the run's check starts in a lane, it has a build slot
+  here, it can no longer use a lane, or it exits or is killed. It keeps its
+  ticket through the format check between its two waits, which takes seconds, so
+  that no other run takes a lane that frees just then.
+
 #### The second Mac's disk space
 
 A check goes to the second Mac only while its disk has 40 GB free, less the
@@ -1061,9 +1107,9 @@ the slots and locks, a warning only an earlier build printed, each way to
 stop a check or a release's gate, the push gate, and the lanes: a pass and a
 failure there, two checks at once, the Simulator limit, the shared mirror, each
 refusal, a busy host, a wait for whichever frees first, a lane or a validation
-or build slot, and a connection lost while the check runs or as its evidence
-comes back. `tests/test_test_ios.py` covers focused runs on both Macs, and
-`tests/test_more_plans.py` further test plans.
+or build slot, a run that the user put first, and a connection lost while the
+check runs or as its evidence comes back. `tests/test_test_ios.py` covers
+focused runs on both Macs, and `tests/test_more_plans.py` further test plans.
 
 ## TestFlight and App Store releases
 

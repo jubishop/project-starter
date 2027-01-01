@@ -19,14 +19,18 @@ from test_second_mac import ENDS_SOON, HOST, SecondMac
 # is free, for up to HANG_GUARD seconds, or with FAKE_BUILD_SLOT_GIVE_UP, fails at once. While it waits, it shares a
 # lock on FAKE_BUILD_SLOT.line. With FAKE_BUILD_SLOT_BROKEN, it runs the tool without a slot. While the file
 # FAKE_BUILD_SLOT.turn exists, only the run it names, by its FAKE_RUN, may take the slot. Called by its own name with
-# part, it prints FAKE_PART, or without that, fails as one that can't tell a run's part.
+# part, it prints FAKE_PART, and while the file FAKE_FIRST names exists, that the user put the run first at the time in
+# it. Without either variable, it fails as one that can't tell a run's part.
 WRAPPER = r'''
 import fcntl, json, os, sys, time
 name, args, path = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["FAKE_BUILD_SLOT"]
 if name == "build-slots":
-    if args != ["part"] or "FAKE_PART" not in os.environ:
+    first = os.environ.get("FAKE_FIRST")
+    if args != ["part"] or not first and "FAKE_PART" not in os.environ:
         sys.exit(2)
-    print(os.environ["FAKE_PART"])
+    if first and os.path.exists(first):
+        print("first", open(first).read())
+    print(os.environ.get("FAKE_PART", ""))
     sys.exit()
 tool = next(tool for tool in (os.path.join(folder, name) for folder in os.environ["PATH"].split(os.pathsep))
             if os.access(tool, os.X_OK) and os.path.basename(os.path.realpath(tool)) != "build-slots")
@@ -141,6 +145,16 @@ class BuildSlots(Fixture):
 
     def script(self, mode, *command, cwd=None, **env):
         return self.start_command(sys.executable, "-c", SCRIPT, mode, *command, cwd=cwd, **env)
+
+    def put_first(self, name, when=None):
+        """Return the setting by which the wrapper can say that the user put a run first, and, if given, when."""
+        path = self.base / f"first-{name}"
+        if when is not None:
+            # In one step, since a waiting run's wrapper may look at any time.
+            written = path.with_suffix(".new")
+            written.write_text(str(when))
+            written.rename(path)
+        return {"FAKE_FIRST": str(path)}
 
     def validation_slot(self, number):
         return self.home / f".cache/ios-app/validation-slot-{number}.lock"
@@ -432,7 +446,7 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
 
     def test_keeps_its_place_in_line_when_the_second_mac_can_no_longer_take_it(self):
         process, output, slot, _ = self.wait_for_both()
-        write_tool(self.tools, "ssh", "import sys\nsys.exit('ssh: connect to host mini port 22: Host is down')\n")
+        self.lose_host(self.tools)
         self.wait_for_text(output, f"Running on this Mac: the second Mac, {HOST}, can't run it: sending the commit to it "
                                    "failed: ssh: connect to host mini port 22: Host is down", process)
         slot.close()
@@ -462,6 +476,82 @@ class BuildSlotOrLaneTests(BuildSlots, SecondMac):
         # The report is the second Mac's own.
         self.assertIn(str(self.lanes), self.report()["error"])
         self.assertEqual(self.records(), [])
+
+
+class LaneOrderTests(BuildSlots, SecondMac):
+    """Which of the checks that wait for a lane on the second Mac tries for the next, once the user put one first."""
+
+    KEPT = "a lane on the second Mac, kept for pid {} since "
+    BUSY = "a lane on the second Mac, busy with nightly test runs; third bin/check-ios, "
+
+    def test_a_check_put_first_takes_the_next_free_lane_and_then_the_others_go_on(self):
+        self.hold(self.validation_slot(1), text="pid 1: bin/check-ios in /elsewhere\n")
+        lanes, release = self.hold_lanes("nightly test runs", "third bin/check-ios"), self.base / "release"
+        other, other_output = self.start(IOS_APP_VALIDATION_SLOTS="1")
+        self.wait_for_text(other_output, self.BUSY, other)
+        first, output = self.start(checkout=self.second_checkout(), IOS_APP_VALIDATION_SLOTS="1",
+                                   REMOTE_FAKE_HOLD_test=str(release), **self.put_first("check", 100))
+        self.wait_for_text(other_output, self.KEPT.format(first.pid), other)
+        lanes[0].close()
+        self.wait_for(f"{release}.started", "the second Mac's tests", first)
+        # The other one now tries again, and runs beside it once the second lane frees.
+        self.wait_for_text(other_output, "busy with app bin/check-ios from ", other)
+        lanes[1].close()
+        self.finish(other, other_output)
+        self.assertIsNone(first.poll(), output.read_text())
+        release.touch()
+        self.finish(first, output)
+        for path in (output, other_output):
+            self.assertIn(f"iOS checks passed on the second Mac, {HOST}", path.read_text())
+
+    def put_first_while_others_wait(self):
+        """Start two checks that wait for a build slot or a lane, have the user put the second first, and wait until the
+        other, which they put first later, leaves lanes to it. Return the second check, its output, and a function that
+        waits until the other tries for lanes again."""
+        self.take()
+        self.hold_lanes("nightly test runs", "third bin/check-ios")
+        other, other_output = self.start(**self.put_first("other", 200))
+        self.wait_for_text(other_output, self.BUSY, other)
+        # The second check's own ssh, once a test makes one, and a build slot that no other job takes.
+        self.own_tools, own_slot = self.base / "own-tools", self.base / "own-slot.lock"
+        self.own_tools.mkdir()
+        self.turn = Path(f"{own_slot}.turn")
+        self.turn.write_text("nobody")
+        first, output = self.start(checkout=self.second_checkout(), FAKE_RUN="first", FAKE_BUILD_SLOT=str(own_slot),
+                                   PATH=os.pathsep.join([str(self.own_tools), self.env["PATH"]]),
+                                   FAKE_HOLD_build=str(self.base / "build"), **self.put_first("check"))
+        self.addCleanup(self.end, first, other)
+        self.wait_for_text(output, self.KEPT.format(other.pid), first)
+        self.put_first("check", 100)
+        self.wait_for_text(other_output, self.KEPT.format(first.pid), other)
+        tries = other_output.read_text().count(self.BUSY)
+
+        def wait_for_the_other():
+            deadline = time.monotonic() + HANG_GUARD
+            while other_output.read_text().count(self.BUSY) == tries:
+                self.assertIsNone(other.poll(), other_output.read_text())
+                self.assertLess(time.monotonic(), deadline, other_output.read_text())
+                time.sleep(0.05)
+        return first, output, wait_for_the_other
+
+    def test_others_try_for_lanes_again_once_a_check_put_first_can_use_none(self):
+        first, output, wait_for_the_other = self.put_first_while_others_wait()
+        self.lose_host(self.own_tools)
+        wait_for_the_other()
+        self.assertIsNone(first.poll(), output.read_text())
+        self.assertIn(f"Running on this Mac: the second Mac, {HOST}, can't run it", output.read_text())
+
+    def test_others_try_for_lanes_again_once_a_check_put_first_runs_here(self):
+        first, output, wait_for_the_other = self.put_first_while_others_wait()
+        self.turn.write_text("first")
+        wait_for_the_other()
+        self.assertIsNone(first.poll(), output.read_text())
+        self.assertIn("Took a build slot for the rest of the check", output.read_text())
+
+    def test_others_try_for_lanes_again_once_a_check_put_first_is_killed(self):
+        first, _, wait_for_the_other = self.put_first_while_others_wait()
+        first.kill()
+        wait_for_the_other()
 
 
 if __name__ == "__main__":
