@@ -508,6 +508,19 @@ one in a lane ([issue #336](https://github.com/jubishop/project-starter/issues/3
 - **It records nothing,** neither a pass nor a failed test, since it may run code
   that no commit on a branch holds.
 - **The tests' variables go along as arguments,** since ssh passes none on.
+- **It completes a Swift Testing function's name**
+  ([issue #350](https://github.com/jubishop/project-starter/issues/350)). Given one
+  without its parentheses, `xcodebuild` runs nothing and succeeds, and with
+  `-skip-testing` it skips nothing. One run found that out only after 17 minutes,
+  mostly in line for a slot. `bin/_ios_test_names.py` reads the full name from the
+  sources of the commit that the run tests, before it waits. It matches braces
+  rather than run a Swift parser, whose output changes between releases. On
+  2026-12-31 it gave the names of all 5,077 Swift Testing functions that the latest
+  checks of six adopters ran. Where it finds no such function, the name stays
+  as it is, and a run in which that test didn't run says what such a name needs.
+  `bin/test-ios` says so, not `bin/check-swift-results`, since a change to that
+  [checked file](../../docs/releases.md#checked-files-in-bundles) makes every
+  adopter's check run again, and a check names its tests itself.
 
 ### Further test plans
 

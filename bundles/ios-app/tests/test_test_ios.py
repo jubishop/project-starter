@@ -19,6 +19,40 @@ ONLY = f"-only-testing:{LIST}"
 APP, NEW_TESTS = "ios/App/App.swift", "ios/AppUITests/NewTests.swift"
 FAILURE = {"failureText": "XCTAssertTrue failed\nwith a note", "targetName": "AppUITests",
            "testIdentifierURL": "test://com.apple.xcode/App/AppUITests/ListTests/testAdd"}
+# Swift Testing functions, with braces and names where Swift has no code, and an XCTest class.
+SWIFT_TESTS = r'''import Testing
+import XCTest
+
+@Test func launches() {}
+
+/* struct PlayerTests { @Test func closes(at time: Int) {} */
+struct PlayerTests {
+  let marks = ["{", "\"{", #"a "quoted" {"#]  // {
+
+  @Test("Ends its sound {", arguments: [{ 1 }, { 2 }].map { $0() })
+  func closes<Value: Equatable>(
+    by hiding: Value, _ rates: [String: Int] = ["a": 1], then: (Int, Int) -> Void = { _, _ in }
+  ) async throws {
+    func pauses(for time: Int) {}
+  }
+
+  @Test func loads() {}
+  @Test(arguments: [1]) func loads(from page: Int) {}
+  func helps() {}
+  @Test func `default`() {}
+  @Test func `ends at once`() {}
+}
+
+extension PlayerTests {
+  enum Slow {
+    @Test @MainActor func pauses() async {}
+  }
+}
+
+final class ListTests: XCTestCase {
+  func testList() {}
+}
+'''
 
 
 class TestIOS(SecondMac):
@@ -137,12 +171,40 @@ class LaneTests(TestIOS):
         self.assertIn(f"bin/test-ios failed on the second Mac, {HOST}: ", result.stderr)
         self.assertTrue(result.stderr.endswith(f"; its evidence is in {run}\n"), result.stderr)
         self.assertEqual(self.report()["failedTests"][0]["test"], "AppUITests/ListTests/testAdd")
+        self.assertNotIn("Swift Testing", result.stderr)
         self.assertNotIn("xcodebuild test", self.steps())
         self.assert_no_records()
 
     def test_fails_when_a_test_it_names_did_not_run(self):
-        self.focused(ONLY, check=1, REMOTE_FAKE_FAILURES=json.dumps(
+        result = self.focused(ONLY, check=1, REMOTE_FAKE_FAILURES=json.dumps(
             {"Tests": {"unrun": [f"test://com.apple.xcode/App/{LIST}"]}}))
+        self.assertIn(f"{LIST} didn't run. If it is a Swift Testing function, its name needs its parentheses and "
+                      f"argument labels, as in '{LIST}()' or '{LIST}(by:)'.\n", result.stderr)
+
+    def test_completes_the_name_of_a_swift_testing_function_and_no_other(self):
+        self.write("ios/AppTests/PlayerTests.swift", SWIFT_TESTS)
+        names = {"AppTests/PlayerTests/closes": "AppTests/PlayerTests/closes(by:_:then:)",
+                 "AppTests/PlayerTests/Slow/pauses": "AppTests/PlayerTests/Slow/pauses()",
+                 "AppTests/PlayerTests/default": "AppTests/PlayerTests/default()",
+                 "AppTests/PlayerTests/ends at once": "AppTests/PlayerTests/`ends at once`()",
+                 "AppTests/launches": "AppTests/launches()"}
+        kept = ["AppTests/PlayerTests/loads(from:)", "AppTests/PlayerTests/helps", "AppTests/PlayerTests/pauses",
+                "AppTests/PlayerTests", "AppTests", "AppTests/ListTests/testList"]
+        result = self.focused(*(f"-only-testing:{name}" for name in (*names, *kept)),
+                              "-skip-testing:AppTests/PlayerTests/closes")
+        for name, full in names.items():
+            self.assertIn(f"{name} is a Swift Testing function, so this names it in full: {full}\n", result.stdout)
+        self.assertEqual(self.report()["only"], [*names.values(), *kept])
+        self.assertIn("-skip-testing:AppTests/PlayerTests/closes(by:_:then:)",
+                      self.run_command_of_tests(self.remote_events))
+
+    def test_refuses_a_name_that_several_swift_testing_functions_share_before_it_waits(self):
+        self.write("ios/AppTests/PlayerTests.swift", SWIFT_TESTS)
+        result = self.focused("-only-testing:AppTests/PlayerTests/loads", check=1)
+        self.assertIn("AppTests/PlayerTests/loads could be any of these Swift Testing functions, so name each one you "
+                      "mean in full: 'AppTests/PlayerTests/loads()', 'AppTests/PlayerTests/loads(from:)'",
+                      result.stderr)
+        self.assertFalse(self.ssh_events.exists())
 
     def test_a_result_there_survives_a_connection_that_fails_before_its_evidence_arrives(self):
         result = self.focused(ONLY, **self.drop_evidence(1))
