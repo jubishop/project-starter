@@ -27,12 +27,20 @@ BUILDING = re.compile(r"\[(?:Starting|\d+\s/\s\d+)\]|Build complete!")
 
 
 def run(arguments):
-    """Run swift, passing on its output. Return its status, and whether it crashed in libdispatch as it planned."""
-    planning, crashed_thread, in_libdispatch = True, False, False
+    """Run swift, passing on its output. Return its status, and whether to run it again: it crashed in libdispatch as it
+    planned, and no stop came."""
+    planning, crashed_thread, in_libdispatch, stopped = True, False, False, False
+
+    def stop(number, _):
+        nonlocal stopped
+        stopped = True
+        # Ctrl-C reaches swift too.
+        if number == signal.SIGTERM:
+            process.terminate()
+
     with subprocess.Popen(["swift", *arguments], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-        # A stop is for swift, whose output this still passes on as it cleans up. Ctrl-C reaches it too.
-        signal.signal(signal.SIGTERM, lambda *_: process.terminate())
-        signal.signal(signal.SIGINT, lambda *_: None)
+        # A stop is for swift, whose output this still passes on as it cleans up.
+        handlers = {number: signal.signal(number, stop) for number in (signal.SIGTERM, signal.SIGINT)}
         for line in process.stdout:
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
@@ -44,7 +52,11 @@ def run(arguments):
                 crashed_thread = line.endswith(" crashed:")
             elif crashed_thread and " _dispatch_event_loop_drain " in line:
                 in_libdispatch = True
-    return process.returncode, process.returncode == -signal.SIGSEGV and planning and in_libdispatch
+    # Until the next run, a stop ends this command itself.
+    for number, handler in handlers.items():
+        signal.signal(number, handler)
+    crashed = process.returncode == -signal.SIGSEGV and planning and in_libdispatch
+    return process.returncode, crashed and not stopped
 
 
 def main():
@@ -54,11 +66,11 @@ def main():
         return 0 if arguments else 2
     for number in range(1, RUNS + 1):
         try:
-            status, crashed = run(arguments)
+            status, rerun = run(arguments)
         except FileNotFoundError:
             print("Swift is required; see https://www.swift.org/install/.", file=sys.stderr)
             return 127
-        if not crashed:
+        if not rerun:
             break
         again = f"Running it again ({number + 1} of {RUNS})." if number < RUNS else f"It has now done so {RUNS} times."
         print("SwiftPM crashed in libdispatch as it planned the build, before it compiled anything "

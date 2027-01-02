@@ -109,17 +109,30 @@ class RunSwiftTests(unittest.TestCase):
                 self.assertEqual((result.returncode, len(calls)), (128 - status if status < 0 else status, 1))
                 self.assertIn(text, result.stdout)
 
-    def test_a_stop_lets_swift_clean_up_and_print_as_it_does(self):
+    def stop(self, script):
+        """Stop a command once its swift, which runs this shell script, prints "Building". Return what it prints from then
+        on, and its status."""
         swift = self.work / "swift"
-        swift.write_text("#!/bin/sh\ntrap 'echo Stopping; echo Stopped; exit 7' TERM\necho Building\n"
-                         "while :; do sleep 0.1; done\n")
+        swift.write_text("#!/bin/sh\n" + script)
         swift.chmod(0o755)
         with subprocess.Popen([sys.executable, str(COMMAND), "build"], env=self.env, stdout=subprocess.PIPE,
                               text=True) as command:
-            self.assertEqual(command.stdout.readline(), "Building\n")
+            for line in command.stdout:
+                if line == "Building\n":
+                    break
             command.terminate()
-            self.assertEqual(command.communicate(timeout=60)[0], "Stopping\nStopped\n")
-        self.assertEqual(command.returncode, 7)
+            return command.communicate(timeout=60)[0], command.returncode
+
+    def test_a_stop_lets_swift_clean_up_and_print_as_it_does(self):
+        self.assertEqual(self.stop("trap 'echo Stopping; echo Stopped; exit 7' TERM\necho Building\n"
+                                   "while :; do sleep 0.1; done\n"), ("Stopping\nStopped\n", 7))
+
+    def test_it_runs_swift_no_more_after_a_stop_that_comes_as_swiftpm_crashes(self):
+        (self.work / "swift.crash").write_text(PLANNING + CRASH)
+        # A second run would pass.
+        self.assertEqual(self.stop("[ ! -e \"$0.ran\" ] || exit 0\n: > \"$0.ran\"\ntrap 'kill -s SEGV $$' TERM\n"
+                                   "cat \"$0.crash\"\necho Building\nwhile :; do sleep 0.1; done\n"),
+                         ("", 128 + signal.SIGSEGV))
 
     @unittest.skipUnless(sys.platform == "linux" and shutil.which("swift"), "only Linux's Swift crashes so")
     def test_linuxs_swift_still_needs_it(self):
