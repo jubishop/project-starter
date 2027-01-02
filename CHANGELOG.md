@@ -34,11 +34,12 @@ Routines, and Screenr; every other adopter takes the
 - **All seven:** AppTelemetry is one of the bundle's
   [production files](docs/releases.md#production-files-in-bundles), so the sync goes through the app's
   path for production code, with `bin/check --full`.
-- **Five track a `Package.resolved` that names 9.37.0,** so update it in the sync's commit, before the
+- **Six track a `Package.resolved` that names 9.37.0,** so update it in the sync's commit, before the
   checks. A file's `originHash` can change too, so let SwiftPM write it:
   - **Groceries:** `swift package resolve` in `ios/GroceriesKit` and `harness`.
   - **Honeydo:** the same in `ios/HoneydoKit` and `harness`.
-  - **Pantry Dates and Routines:** the same in `ios/PantryDatesKit` and `ios/RoutinesKit`.
+  - **Pantry Dates, Routines, and Screenr:** the same in `ios/PantryDatesKit`, `ios/RoutinesKit`, and
+    `ios/ScreenrKit`.
   - **PodHaven:**
 
     ```sh
@@ -56,7 +57,7 @@ Routines, and Screenr; every other adopter takes the
 - **Crash text:** those Swift tests crash a real Release program on the Mac with 9.38.0 and search all
   it sends. With `.drop`, none of a crash's text arrived. The SDK's code for MetricKit's own crash
   reports, which that test can't make, is the same in both versions.
-- **The follow-up:** in disposable clones of the five apps, synced to this change, its commands moved
+- **The follow-up:** in disposable clones of the six apps, synced to this change, its commands moved
   only sentry-cocoa.
 - **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
   this change, their own Python tests that name a managed script passed. Pantry Dates and Routines
