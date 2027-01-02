@@ -10,7 +10,7 @@ import resource
 import shutil
 import unittest
 
-from ios_fixture import HANG_GUARD, RUNTIMES, TEMPLATE, Fixture, write_tool
+from ios_fixture import EMPTIED_CACHE, HANG_GUARD, RUNTIMES, TEMPLATE, Fixture, write_tool
 
 CHECK_STEPS = ["xcodebuild -version", "xcodebuild -version", "xcodebuild -version",
                "xcodebuild -checkFirstLaunchStatus", "swift-format lint", "swift", "xcodebuild build",
@@ -303,6 +303,12 @@ class CheckIOSTests(Fixture):
                     self.assertIn(warning, result.stderr)
                     self.assertIn(step, result.stderr)
                 self.check(check=0)
+
+    def test_swiftpm_emptying_its_full_manifest_cache_is_no_warning_but_another_about_that_cache_is(self):
+        self.check(check=0, FAKE_BUILT_SWIFT=EMPTIED_CACHE)
+        self.assertNotIn("from scratch", self.check(check=0).stdout)
+        other = "warning: 'swift-nio-ssl': failed storing manifest for 'swift-nio-ssl' in cache: disk I/O error"
+        self.assertIn(other, self.check(check=1, FAKE_OUTPUT_SWIFT=other).stderr)
 
     def test_a_stopped_run_s_warning_fails_the_next_run(self):
         # A run stopped once its build printed a warning never judges its log.

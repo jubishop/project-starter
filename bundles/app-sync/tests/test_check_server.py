@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.append(str(ROOT / "bundles/ios-app/tests"))
-from ios_fixture import FAKE, HANG_GUARD, SETTINGS as IOS_SETTINGS, write_tool  # noqa: E402
+from ios_fixture import EMPTIED_CACHE, FAKE, HANG_GUARD, SETTINGS as IOS_SETTINGS, write_tool  # noqa: E402
 from test_build_slot import BuildSlots  # noqa: E402
 from test_server_commands import SETTINGS as SYNC_SETTINGS  # noqa: E402
 
@@ -127,7 +127,8 @@ class CheckServerTests(BuildSlots):
         self.assert_runs(False)
 
     def test_the_ios_check_it_becomes_builds_on_the_server_it_smoke_tested(self):
-        output = self.check_server("bin/check-ios", "--landing", "--reuse").stdout
+        # The full manifest cache that the build empties is no warning, for which the tests would build from scratch.
+        output = self.check_server("bin/check-ios", "--landing", "--reuse", FAKE_BUILT_SWIFT=EMPTIED_CACHE).stdout
         self.assertIn("passed its smoke test", output)
         self.assertIn("iOS checks passed", output)
         self.assertNotIn("from scratch", output)

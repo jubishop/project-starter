@@ -68,6 +68,9 @@ APP_FILES = {"ios/App.xcodeproj/project.pbxproj": "// project\n",
              "ios/App/App.swift": "struct App {}\n", "ios/AppKit/Package.swift": "// package\n",
              "ios/AppKit/Sources/AppKit/Kit.swift": "struct Kit {}\n",
              "ios/README.md": "# App\n", "README.md": "# Fixture\n"}
+# What SwiftPM prints when a package's manifest doesn't fit in the cache that all the Mac's builds share.
+EMPTIED_CACHE = ("warning: 'swift-nio-ssl': truncating MANIFEST_CACHE cache database since it reached max size of "
+                 "104857600 bytes")
 FAKE = r'''
 import fcntl, json, os, plistlib, resource, shutil, subprocess, sys, time, uuid
 from contextlib import contextmanager, suppress

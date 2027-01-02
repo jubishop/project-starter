@@ -260,6 +260,11 @@ so a second check of the same files passed and recorded it
   check marks the folder it builds in, `DerivedData` or a package's own, and
   the next build there removes the folder first. So a warning costs a full
   build each time until it is fixed, even when its run was killed.
+- **SwiftPM's full manifest cache is no warning:** it keeps one for all the Mac's
+  builds, and says so as it empties it at 100 MB, in whichever build fills it
+  ([issue #365](https://github.com/jubishop/project-starter/issues/365)).
+  `NOT_A_WARNING` in `bin/_ios_app.py` matches that whole line, so any other
+  about a manifest still counts.
 
 ### Package updates in incremental builds
 
