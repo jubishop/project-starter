@@ -13,12 +13,14 @@ import sys
 import tempfile
 import unittest
 
+from test_run_swift import CRASH, PLANNING
+
 ROOT = Path(__file__).resolve().parents[3]
 BUNDLE = ROOT / "bundles/app-sync"
 RELEASE = "Swift version 6.4.4 (swift-6.4.4-RELEASE)\nTarget: x86_64-unknown-linux-gnu\n"
 XCODE = "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)\nTarget: arm64-apple-macosx27.0.0\n"
 SWIFT = """#!{python}
-import json, os, pathlib, sys
+import json, os, pathlib, signal, sys
 arguments, scratch = sys.argv[1:], pathlib.Path(".build/server-static")
 installed = pathlib.Path(__file__).with_name("installed.json")
 if arguments == ["--version"]:
@@ -30,6 +32,11 @@ elif arguments[:2] == ["sdk", "install"]:
     installed.write_text(json.dumps([arguments[2], pathlib.Path(arguments[2]).read_text()]))
 elif "--show-bin-path" in arguments:
     print(scratch.resolve() / "release")
+elif (crash := pathlib.Path(os.environ.get("FAKE_SWIFT_CRASH", ""))).is_file():
+    # Only once.
+    print(crash.read_text(), flush=True)
+    crash.unlink()
+    os.kill(os.getpid(), signal.SIGSEGV)
 else:
     (scratch / "release").mkdir(parents=True, exist_ok=True)
     (scratch / "release" / arguments[arguments.index("--product") + 1]).write_text(json.dumps(arguments))
@@ -183,6 +190,14 @@ class ServerCommandTests(unittest.TestCase):
                           FAKE_SWIFT_STATUS="1")
         self.assertIn("The build failed with status 1.", both.stderr)
         self.assertFalse(scratch.exists())
+
+    def test_it_builds_though_swiftpm_crashes_once_as_it_plans(self):
+        self.commit()
+        crash = self.work / "crash"
+        crash.write_text(PLANNING + CRASH)
+        built = self.build(FAKE_SWIFT_CRASH=str(crash))
+        self.assertFalse(crash.exists())
+        self.assertEqual(built.returncode, 0, built.stderr)
 
     def test_it_downloads_a_missing_sdk_for_swift_to_install(self):
         self.commit()

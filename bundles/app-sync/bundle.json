@@ -11,7 +11,8 @@
     "Packages/AppSyncServer/*",
     "Packages/AppSyncPhone/*"
   ],
-  "checked": ["Packages/AppSyncHarness/*", "bin/build-server", "bin/check-server", "bin/smoke-server"],
+  "checked": ["Packages/AppSyncHarness/*", "bin/build-server", "bin/check-server", "bin/run-swift",
+              "bin/smoke-server"],
   "gitignore": [
     ".build/",
     ".swiftpm/",

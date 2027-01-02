@@ -24,9 +24,9 @@ RUN = """set -e
 mkdir /checkout
 cd /checkout
 tar -x
-swift test --package-path bundles/app-sync/tests/AppSyncServerTests
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends python3 qemu-user
+bundles/app-sync/files/bin/run-swift test --package-path bundles/app-sync/tests/AppSyncServerTests
 exec bundles/app-sync/tests/smoke-samples
 """
 

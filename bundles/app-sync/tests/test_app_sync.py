@@ -61,7 +61,7 @@ class AppSyncTests(unittest.TestCase):
                       for path in sources(package)}
         self.assertEqual(set(manifest["production"]), production)
         self.assertEqual(set(manifest["checked"]), {"Packages/" + path for path in sources("AppSyncHarness")}
-                         | {"bin/build-server", "bin/check-server", "bin/smoke-server"})
+                         | {"bin/build-server", "bin/check-server", "bin/run-swift", "bin/smoke-server"})
         # What building the packages in place makes stays out of the adopter's commits.
         for made in ("Packages/AppSync/Package.resolved", "Packages/AppSyncServer/.build/debug.yaml"):
             run("git", "check-ignore", "--quiet", made)
@@ -93,7 +93,7 @@ class AppSyncTests(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(record.with_suffix(".tar").read_bytes())) as archive:
             names = {entry.name for entry in archive if entry.isfile()}
         for name in ("bundles/app-sync/files/Packages/AppSyncServer/Package.swift",
-                     "bundles/app-sync/files/bin/smoke-server",
+                     "bundles/app-sync/files/bin/run-swift", "bundles/app-sync/files/bin/smoke-server",
                      "bundles/app-sync/tests/AppSyncServerTests/Package.swift",
                      "bundles/app-sync/tests/smoke-samples", "starter/bin/_checks.py"):
             self.assertIn(name, names)

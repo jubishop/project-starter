@@ -31,8 +31,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - &python
+        name: Install Python
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: apt-get update && apt-get install --yes --no-install-recommends python3
       - name: Test the shared and server packages
-        run: swift test --package-path bundles/app-sync/tests/AppSyncServerTests
+        run: bundles/app-sync/files/bin/run-swift test --package-path bundles/app-sync/tests/AppSyncServerTests
 
   static:
     runs-on: ubuntu-latest
@@ -43,9 +48,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install Python
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: apt-get update && apt-get install --yes --no-install-recommends python3
+      - *python
       - name: Build and smoke test the sample apps' static servers
         run: bundles/app-sync/tests/smoke-samples

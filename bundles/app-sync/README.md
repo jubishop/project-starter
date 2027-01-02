@@ -145,7 +145,8 @@ Groceries also wrote `bin/build-server` and `bin/smoke-server`, which
   file, it ignores `--checksum` without a word, so the build compares the
   checksum.
 - **Both are checked files,** since an adopter's CI and `bin/check --full` pass or
-  fail by them, and neither runs in production. So is `bin/check-server`.
+  fail by them, and neither runs in production. So are `bin/check-server` and
+  `bin/run-swift`.
 
 `bin/check-server` came from Groceries' `bin/check-application`, so that Honeydo
 has the same check. The agent decided how on 2026-12-30, in
@@ -164,6 +165,26 @@ has the same check. The agent decided how on 2026-12-30, in
   which every sync changes.
 - **It becomes the command it is given,** since a shell script that ran it first
   and `bin/check-ios` next would leave it running when stopped.
+
+`bin/run-swift` keeps
+[a crash of Swift 6.4's SwiftPM on Linux](https://github.com/swiftlang/swift-build/issues/1786)
+from failing CI, as it did once for Honeydo. The agent decided how on
+2027-01-01, in [issue #366](https://github.com/jubishop/project-starter/issues/366):
+
+- **It runs Swift again after that crash alone,** up to 3 times in all. Building
+  with `--build-system native`, which avoids it, was rejected: Swift 6.4.4 calls
+  that deprecated, and CI would build another way than the Mac does.
+- **It looks for libdispatch's `_dispatch_event_loop_drain` in the thread that
+  crashed,** since the report shows every thread, and one waits for events in that
+  function whatever crashed.
+- **It counts a crash only before the build starts,** which a finished task's
+  count shows, since SwiftPM may leave out `[Starting]`.
+- **Swift 6.5 needs it no longer:** its Swift Build reads pipes without
+  libdispatch, as its `release/6.5.x` branch did that day, and `release/6.4.x`
+  didn't. `test_run_swift.py` fails once the Swift on GitHub's Ubuntu image,
+  where `bin/check` runs it, reaches 6.5. Then remove the command and its test,
+  have `bin/build-server`, the workflow, and `test-linux` run `swift`, and give
+  Groceries and Honeydo a follow-up to do the same in `bin/check-application`.
 
 **Never change what the packages make or send,** since phones, servers, and
 shipped migrations hold it: the wire format, field and header names, the
@@ -207,7 +228,7 @@ decided how on 2026-12-26, in
 | `files/Packages/AppSyncServer` | The server, on Hummingbird and SQLiteNIO. |
 | `files/Packages/AppSyncPhone` | The phone's store, engine, and model, on GRDB. |
 | `files/Packages/AppSyncHarness` | Phones and server in one process, for an app's tests. |
-| `files/bin` | The commands that build the server's static binary, smoke test it, and check it on a Mac. |
+| `files/bin` | The commands that build the server's static binary, smoke test it, check it on a Mac, and run Swift on Linux. |
 | `files/docs/app-sync/README.md` | The adopter page. |
 | `tests/` | The bundle's [tests](#tests). |
 
@@ -228,6 +249,8 @@ their tables.
 - **`test_server_commands.py`** runs the two commands on stand-ins for Swift and
   for a server whose people read different feeds, `fake_server.py`, and has the
   smoke test catch each thing that server can get wrong.
+- **`test_run_swift.py`** runs `bin/run-swift` on a stand-in for Swift that prints
+  what a real crash did, and on Linux checks that Swift still needs it.
 - **`test_check_server.py`** runs `bin/check-server` in the `ios-app` tests' fixture
   adopter, with their fake Swift and Xcode.
 - **`smoke-samples`** builds both apps' real servers, the programs in
