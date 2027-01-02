@@ -167,22 +167,26 @@ has the same check. The agent decided how on 2026-12-30, in
   and `bin/check-ios` next would leave it running when stopped.
 
 `bin/run-swift` keeps
-[a crash of Swift 6.4's SwiftPM on Linux](https://github.com/swiftlang/swift-build/issues/1786)
+[a crash of Swift 6.4.4's SwiftPM on Linux](https://github.com/swiftlang/swift-build/issues/1786)
 from failing CI, as it did once for Honeydo. The agent decided how on
 2027-01-01, in [issue #366](https://github.com/jubishop/project-starter/issues/366):
 
 - **It runs Swift again after that crash alone,** up to 3 times in all. Building
   with `--build-system native`, which avoids it, was rejected: Swift 6.4.4 calls
-  that deprecated, and CI would build another way than the Mac does.
+  that deprecated, and CI would build another way than the Mac does. So was
+  pinning CI to 6.4.3, which has the crash's fix, since
+  [toolchains stay at their latest release](../../starter/docs/foundation/engineering-policy.md#runtime-and-toolchain-versions).
 - **It looks for libdispatch's `_dispatch_event_loop_drain` in the thread that
   crashed,** since the report shows every thread, and one waits for events in that
   function whatever crashed.
 - **It counts a crash only before the build starts,** which a finished task's
   count shows, since SwiftPM may leave out `[Starting]`.
-- **Swift 6.5 needs it no longer:** its Swift Build reads pipes without
-  libdispatch, as its `release/6.5.x` branch did that day, and `release/6.4.x`
-  didn't. `test_run_swift.py` fails once the Swift on GitHub's Ubuntu image,
-  where `bin/check` runs it, reaches 6.5. Then remove the command and its test,
+- **The release after 6.4.4 should need it no longer:** 6.4.2 and 6.4.3 had
+  [libdispatch's fix](https://github.com/swiftlang/swift-corelibs-libdispatch/pull/971),
+  and 6.4.4 was made without it, but the `release/6.4.x` and `release/6.5.x`
+  branches had it that day. `test_run_swift.py` fails once the Swift on GitHub's
+  Ubuntu image, where `bin/check` runs it, is newer than 6.4.4. If that release
+  lacks the fix too, raise `FIXED_IN`. Otherwise remove the command and its test,
   have `bin/build-server`, the workflow, and `test-linux` run `swift`, and give
   Groceries and Honeydo a follow-up to do the same in `bin/check-application`.
 

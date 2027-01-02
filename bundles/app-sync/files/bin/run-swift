@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Run swift, and run it again when SwiftPM crashes as Swift 6.4's now and then does on Linux while it plans a build.
+"""Run swift, and run it again when SwiftPM crashes as Swift 6.4.4's now and then does on Linux as it plans a build.
 
 Usage: bin/run-swift ARGUMENT ...
 
 It runs swift with these arguments, such as `bin/run-swift test --package-path server`, prints on its standard output
 all that swift prints, and ends with swift's status, or 128 plus the number of the signal that ended it.
 
-As Swift 6.4's SwiftPM plans a build, it reads other programs' output through libdispatch, which on Linux can use memory
-it has freed. SwiftPM then dies of signal 11 before it compiles or tests anything
+As Swift 6.4.4's SwiftPM plans a build, it reads other programs' output through libdispatch, which on Linux can use
+memory it has freed. SwiftPM then dies of signal 11 before it compiles or tests anything
 (https://github.com/swiftlang/swift-build/issues/1786). After that crash alone, this says so and runs swift again, 3
 times in all. A compile error, a failed test, or any other crash, such as one in the tests, ends it at once.
 """
@@ -16,9 +16,10 @@ import signal
 import subprocess
 import sys
 
-# The first Swift release whose SwiftPM reads that output without libdispatch, so nothing needs this command from then
-# on. Project Starter's test_run_swift.py fails once Linux has it.
-FIXED_IN = (6, 5)
+# The next Swift release, from which on nothing should need this command: 6.4.2 and 6.4.3 had libdispatch's fix,
+# https://github.com/swiftlang/swift-corelibs-libdispatch/pull/971, 6.4.4 was made without it, and the release/6.4.x
+# branch has it. Project Starter's test_run_swift.py fails once Linux has that release.
+FIXED_IN = (6, 4, 5)
 RUNS = 3
 # How a line begins that SwiftPM prints only once it has planned a build: "[Starting]", which it may leave out, or a
 # count of finished tasks, such as "[208 / 1494] Logging", with thin spaces. Before, a word precedes the count, as in

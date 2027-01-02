@@ -8,13 +8,14 @@ follow-up it cannot apply. See [releases](docs/releases.md).
 ### Synced
 
 In the `app-sync` bundle, the new **`bin/run-swift` keeps a crash of SwiftPM from failing CI on Linux**
-([issue #366](https://github.com/jubishop/project-starter/issues/366)). Swift 6.4's SwiftPM now and
+([issue #366](https://github.com/jubishop/project-starter/issues/366)). Swift 6.4.4's SwiftPM now and
 then dies of signal 11 there while it plans a build, before it compiles anything
 ([swift-build#1786](https://github.com/swiftlang/swift-build/issues/1786)). The command runs `swift`
 with the arguments it is given, and after that crash alone says so and runs it again, up to 3 times in
 all. A compile error, a failed test, or any other crash fails at once. `bin/build-server` now builds
-through it. Swift 6.5 has the fix, and a test here fails once Linux has that release, so that a later
-one of Project Starter removes the command.
+through it. Swift 6.4.2 and 6.4.3 had the fix, and 6.4.4 was made without it. The next release should
+have it again, and a test here fails once Linux has that one, so that a later one of Project Starter
+removes the command.
 
 In the `ios-app` bundle, **`bin/check-ios` no longer fails when SwiftPM empties its full manifest
 cache** ([issue #365](https://github.com/jubishop/project-starter/issues/365)), nor does `app-sync`'s
@@ -47,7 +48,7 @@ Routines, and Screenr; every other adopter takes the
   `bin/check-ios`, `bin/check-server`, and `bin/build-server` failed.
 - **Linux:** in Swift 6.4.4's container, `test-linux` ran the shared and server packages' tests, and
   built both sample apps' static servers, through `bin/run-swift`, and the servers passed their smoke
-  tests. The test that waits for Swift 6.5 passed there, and failed when told to wait for 6.4.
+  tests. The test that waits for Swift 6.4.5 passed there, and failed when told to wait for 6.4.4.
 - **A real crash:** with a library that hands libdispatch a freed event, a real SwiftPM 6.4.4 died as it
   did in Honeydo's CI. `bin/run-swift` ran it again when it crashed as it planned, gave up after 3
   such crashes, and failed at once when it crashed as it built. The crash hasn't come up by itself

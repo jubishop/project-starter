@@ -110,8 +110,8 @@ class RunSwiftTests(unittest.TestCase):
                 self.assertIn(text, result.stdout)
 
     def stop(self, script):
-        """Stop a command once its swift, which runs this shell script, prints "Building". Return what it prints from then
-        on, and its status."""
+        """Stop a command once its swift, which runs this shell script, prints "Building". Return what it prints after
+        that, and its status."""
         swift = self.work / "swift"
         swift.write_text("#!/bin/sh\n" + script)
         swift.chmod(0o755)
@@ -137,10 +137,12 @@ class RunSwiftTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux" and shutil.which("swift"), "only Linux's Swift crashes so")
     def test_linuxs_swift_still_needs_it(self):
         version = subprocess.run(["swift", "--version"], check=True, text=True, capture_output=True).stdout
-        found = tuple(map(int, re.search(r"Swift version (\d+)\.(\d+)", version).groups()))
+        found = tuple(map(int, re.search(r"Swift version (\d+(?:\.\d+)*)", version)[1].split(".")))
         self.assertLess(found, runpy.run_path(str(COMMAND))["FIXED_IN"],
-                        "Linux's Swift no longer crashes as it plans a build. Remove bin/run-swift and this test, and "
-                        "have what runs it, in this repository and its adopters, run swift itself.")
+                        "Linux's Swift should no longer crash as it plans a build. If src/event/event_epoll.c at its "
+                        "release's tag in swiftlang/swift-corelibs-libdispatch has pull request 971's change, remove "
+                        "bin/run-swift and this test, and have what runs it, in this repository and its adopters, run "
+                        "swift itself. If not, raise FIXED_IN.")
 
 
 if __name__ == "__main__":
