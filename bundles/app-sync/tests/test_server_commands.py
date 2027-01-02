@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-from test_run_swift import CRASH, PLANNING
+from test_run_swift import CRASH, CRASHES, PLANNING
 
 ROOT = Path(__file__).resolve().parents[3]
 BUNDLE = ROOT / "bundles/app-sync"
@@ -193,6 +193,7 @@ class ServerCommandTests(unittest.TestCase):
         self.assertIn("The build failed with status 1.", both.stderr)
         self.assertFalse(scratch.exists())
 
+    @CRASHES
     def test_it_builds_though_swiftpm_crashes_once_as_it_plans_and_once_as_it_names_the_folder(self):
         self.commit()
         crashes = self.work / "crashes.json"

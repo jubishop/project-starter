@@ -42,6 +42,8 @@ Registers:
 """
 CRASH = REPORT.format(crashed=EVENTS, other=WORK)
 OTHER_CRASH = REPORT.format(crashed=WORK, other=EVENTS)
+# For a test whose stand-in dies of SIGSEGV or SIGABRT.
+CRASHES = unittest.skipUnless(sys.platform == "linux", "macOS would write a crash report at each run")
 # A swift that adds its arguments to the file calls.json, and then does the next of runs.json, or its last one again:
 # prints its text and ends with its status, by a signal if that is negative.
 SWIFT = """#!{python}
@@ -80,6 +82,14 @@ class RunSwiftTests(unittest.TestCase):
                                 text=True, capture_output=True)
         return result, json.loads((self.work / "calls.json").read_text())
 
+    def assert_fail_at_once(self, *failures):
+        for name, text, status in failures:
+            with self.subTest(name):
+                result, calls = self.run_swift((text, status))
+                self.assertEqual((result.returncode, len(calls)), (128 - status if status < 0 else status, 1))
+                self.assertIn(text, result.stdout)
+
+    @CRASHES
     def test_it_runs_swift_again_when_swiftpm_crashes_as_it_plans_a_build(self):
         result, calls = self.run_swift((PLANNING + CRASH, -signal.SIGSEGV), (BUILDING + "Build complete!", 0))
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -90,24 +100,25 @@ class RunSwiftTests(unittest.TestCase):
         # Callers that fail on warnings look for this.
         self.assertNotIn("warning:", result.stdout)
 
+    @CRASHES
     def test_it_gives_up_after_three_crashes(self):
         result, calls = self.run_swift((PLANNING + CRASH, -signal.SIGSEGV))
         self.assertEqual((result.returncode, len(calls)), (128 + signal.SIGSEGV, 3), result.stdout)
 
-    def test_any_other_failure_fails_at_once(self):
-        for name, text, status in (
-                ("a compile error", BUILDING + "main.swift:1:1: error: cannot find 'x' in scope", 1),
-                ("a failed test", BUILDING + "Build complete!\nExecuted 3 tests, with 1 failure", 1),
-                ("a crash in the tests", BUILDING + "Build complete!\n" + CRASH
-                 + "error: Exited with unexpected signal code 11", 1),
-                ("another crash as it plans", PLANNING + OTHER_CRASH, -signal.SIGSEGV),
-                ("another signal as it plans", PLANNING + CRASH, -signal.SIGABRT),
-                ("a crash as the build starts", STARTING + CRASH, -signal.SIGSEGV),
-                ("a crash as it builds", BUILDING + CRASH, -signal.SIGSEGV)):
-            with self.subTest(name):
-                result, calls = self.run_swift((text, status))
-                self.assertEqual((result.returncode, len(calls)), (128 - status if status < 0 else status, 1))
-                self.assertIn(text, result.stdout)
+    def test_a_failed_build_or_test_fails_at_once(self):
+        self.assert_fail_at_once(
+            ("a compile error", BUILDING + "main.swift:1:1: error: cannot find 'x' in scope", 1),
+            ("a failed test", BUILDING + "Build complete!\nExecuted 3 tests, with 1 failure", 1),
+            ("a crash in the tests", BUILDING + "Build complete!\n" + CRASH
+             + "error: Exited with unexpected signal code 11", 1))
+
+    @CRASHES
+    def test_any_other_crash_of_swiftpm_fails_at_once(self):
+        self.assert_fail_at_once(
+            ("another crash as it plans", PLANNING + OTHER_CRASH, -signal.SIGSEGV),
+            ("another signal as it plans", PLANNING + CRASH, -signal.SIGABRT),
+            ("a crash as the build starts", STARTING + CRASH, -signal.SIGSEGV),
+            ("a crash as it builds", BUILDING + CRASH, -signal.SIGSEGV))
 
     def stop(self, script):
         """Stop a command once its swift, which runs this shell script, prints "Building". Return what it prints after
@@ -127,6 +138,7 @@ class RunSwiftTests(unittest.TestCase):
         self.assertEqual(self.stop("trap 'echo Stopping; echo Stopped; exit 7' TERM\necho Building\n"
                                    "while :; do sleep 0.1; done\n"), ("Stopping\nStopped\n", 7))
 
+    @CRASHES
     def test_it_runs_swift_no_more_after_a_stop_that_comes_as_swiftpm_crashes(self):
         (self.work / "swift.crash").write_text(PLANNING + CRASH)
         # A second run would pass.

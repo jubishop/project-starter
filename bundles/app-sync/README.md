@@ -257,7 +257,9 @@ their tables.
   for a server whose people read different feeds, `fake_server.py`, and has the
   smoke test catch each thing that server can get wrong.
 - **`test_run_swift.py`** runs `bin/run-swift` on a stand-in for Swift that prints
-  what a real crash did, and on Linux checks that Swift still needs it.
+  what a real crash did. Only on Linux does the stand-in crash, since macOS would
+  write a crash report each time, and there it checks that Swift still needs the
+  command.
 - **`test_check_server.py`** runs `bin/check-server` in the `ios-app` tests' fixture
   adopter, with their fake Swift and Xcode.
 - **`smoke-samples`** builds both apps' real servers, the programs in
