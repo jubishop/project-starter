@@ -55,8 +55,9 @@ Routines, and Screenr; every other adopter takes the
   the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before the code, the test of the
   count failed.
 - **Crash text:** those Swift tests crash a real Release program on the Mac with 9.38.0 and search all
-  it sends. With `.drop`, none of a crash's text arrived. The SDK's code for MetricKit's own crash
-  reports, which that test can't make, is the same in both versions.
+  it sends. With `.drop`, none of a crash's text arrived. That test can't make MetricKit's own crash
+  reports, but the SDK's `SentryMXCrashDiagnosticProcessor.swift`, which writes their text, is the
+  same in both versions.
 - **The follow-up:** in disposable clones of the six apps, synced to this change, its commands moved
   only sentry-cocoa.
 - **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
