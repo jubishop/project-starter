@@ -625,6 +625,14 @@ names them and runs only what failed so once more, on the build it has
   that it never grants leaves the same text, so the test runs again, as a stopped
   one does, only when the UI test runner's session log
   [shows the grant](#late-background-assertions).
+- **A late word of an app's end** fails a UI test with "Failed to terminate
+  com.example.App:97401: Failed to terminate com.example.App:0", when a launch
+  first ends the app that the last one left running, and the Simulator takes over
+  XCTest's 60 seconds to say that it ended, as one on a starved Mac can
+  ([issue #363](https://github.com/jubishop/project-starter/issues/363)). An app
+  that keeps running leaves the same text, so the test runs again, as a stopped
+  one does, only when the UI test runner's session log
+  [shows that the app had exited](#late-word-of-an-apps-end).
 - **An unready VoiceOver** fails a UI test with "Failed to send … command" and
   the code 3 of `AXVoiceOverAutomationErrorDomain`, as one did on a Simulator
   that was [still setting itself up](#simulators-that-have-just-booted). The
@@ -807,6 +815,38 @@ Mac's load averages were 238, 343, and 370. The same day, a small app on Xcode
 them, was paused for 13 seconds just after the launch. An app killed during such a
 pause failed its test with "com.example.App crashed" instead, and the Simulator's
 answer was "acquired: NO".
+
+#### Late word of an app's end
+
+`bin/check-swift-results` runs such a test again only when the session log has,
+for the process the failure names and in that test:
+
+1. **XCTest's request,** "Monitor: termination is being tracked for
+   com.example.App (pid:97401)". The last one before the failure counts, since
+   XCTest also logs that as a test ends, when it only watches the app.
+2. **The app's exit,** after that: "Automation session connection to pid 97401
+   interrupted".
+3. **XCTest giving up,** after that: "Failed to terminate com.example.App:97401
+   after 60.0s".
+
+A test that fails so twice needs all three for each. Otherwise the check fails,
+and says that no log shows it. The Simulator's word that the app isn't running
+proves nothing, since it can come after the failure for an app that kept running
+too.
+
+On 2027-01-01, drivers of PodHaven's on Xcode 27.3 settled these rules
+([jubishop/podhaven#1479](https://github.com/jubishop/podhaven/issues/1479)). In
+all 91 ends measured under load, the connection broke within 6 milliseconds of
+the request, while the Simulator took up to 58 seconds to report one. Pausing its
+`runningboardd`, which reports them, for 80 seconds left the text above, with the
+connection broken a millisecond after the request. Pausing its `launchd_sim`
+instead kept the app running and left the same text, but the connection broke only
+26 seconds after the failure.
+
+In the first of those runs, the next test failed as well, without a process ID,
+while the Simulator caught up. Its launch was by bundle ID, which logs no
+"Launched app", and no log shows that the app ran, so that test fails the check by
+the rules for a [launch](#late-word-of-a-launch).
 
 ### Evidence
 

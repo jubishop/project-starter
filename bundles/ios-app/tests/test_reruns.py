@@ -54,6 +54,8 @@ UNREPORTED = {**STOPPED, "failureText": "Application 'com.example.App' does not 
 # How a UI test fails when the Simulator hasn't granted its app a background assertion within 10 seconds.
 UNGRANTED = {**STOPPED, "failureText": "Failed to get background assertion for target app with pid 97401: Timed out "
                                        "while acquiring background assertion."}
+# How a UI test fails when the Simulator hasn't said within 60 seconds that the app the last launch left running ended.
+UNENDED = {**STOPPED, "failureText": "Failed to terminate com.example.App:97401: Failed to terminate com.example.App:0"}
 RUNNER_LOG, APP_LOG = "StandardOutputAndStandardError.txt", "StandardOutputAndStandardError-com.example.App.txt"
 SESSION_LOG = "Session-AppUITests-2026-12-27_160535-HZ7txM.log"
 SERIAL = ["-parallel-testing-enabled", "NO"]
@@ -101,10 +103,10 @@ def audit_failure(check, first=None, reason="Audit failed to complete in time"):
 
 
 def session_log(*events, test="testList"):
-    """Return a UI test runner's session log, cut down from Honeydo's of December 27 and 28, 2026, and Screenr's of
-    December 31, of a test that failed after these events of its audits, launches, and background assertions, and of the
-    next test's start, or of what an event after "ended" says came later. An event that isn't among those below is the
-    rest of a line."""
+    """Return a UI test runner's session log, cut down from Honeydo's of December 27 and 28, 2026, Screenr's of December
+    31, and PodHaven's of January 1, 2027, of a test that failed after these events of its audits, launches, background
+    assertions, and ends of the app, and of the next test's start, or of what an event after "ended" says came later. An
+    event that isn't among those below is the rest of a line."""
     audit = "running accessibility audit with config: <XCAXAuditConfiguration: 0x1060e6b20>"
     response = "Got accessibility audit response <XCAXAuditResultCollection: 0x10630f300>, error: "
     said = {"asked": f"Creating future for '{audit}' with timeout 65.00",
@@ -119,7 +121,10 @@ def session_log(*events, test="testList"):
             "reported": "com.example.App (pid:97401) application state Not Running (1) -> Running Foreground (4)",
             "requested": "Acquiring background assertion for com.example.App (pid:97401)",
             "ungranted": "<XCTWaiter: 0x1066f95f0> reporting timed out failure with acquiring background assertion",
-            "granted": "Got reply for background assertion for 97401, acquired: YES."}
+            "granted": "Got reply for background assertion for 97401, acquired: YES.",
+            "ending": "Monitor: termination is being tracked for com.example.App (pid:97401)",
+            "exited": "Automation session connection to pid 97401 interrupted",
+            "unended": "Failed to terminate com.example.App:97401 after 60.0s; state is still `Running Foreground`."}
     case = f"Test Case '-[AppUITests.ListTests {test}]'"
     lines = [f"{case} started."]
     for event in events:
@@ -521,6 +526,34 @@ class RerunTests(Reruns):
                 self.assertEqual(len(self.ran_tests()), 1)
         with self.subTest("a failure that only the summary gives"):
             result = self.check_with(1, Tests={"failures": [UNGRANTED, UNLAUNCHED],
+                                               "silent": [STOPPED["testIdentifierURL"]]})
+            self.assertIn(unshown, result.stderr)
+            self.assertEqual(len(self.ran_tests()), 1)
+
+    def test_reruns_a_ui_test_whose_simulator_reported_the_last_app_s_end_too_late(self):
+        text, late = UNENDED["failureText"], ("ending", "exited", "unended")
+        first = {"failures": [UNENDED], "logs": {SESSION_LOG: session_log(*late)}}
+        result = self.check_with(0, Tests=first)
+        self.assertEqual(self.ran_tests()[1:], [("test-without-building", SERIAL, [STOPPED_NAME])])
+        self.assertIn(f"so these run again:\n  {STOPPED_NAME}: {text}\n==>", result.stdout)
+        self.assertIn(f"after a rerun of what failed only from outside the tests: {STOPPED_NAME}. Evidence:",
+                      result.stdout)
+        cases = {
+            # As when the Simulator's launchd_sim was frozen, and the app did keep running.
+            "an exit after the failure": session_log("ending", "unended", "exited"),
+            "no exit": session_log("ending", "unended"),
+            "an exit before the request": session_log("ending", "exited", "ending", "unended"),
+            "another process's exit": session_log(
+                "ending", "Automation session connection to pid 97402 interrupted", "unended"),
+            "only the next test's exit": session_log("ending", "unended", "ended", *late)}
+        unshown = "No log shows that the app had exited by then.\n"
+        for case, log in cases.items():
+            with self.subTest(case):
+                result = self.check_with(1, Tests={**first, "logs": {SESSION_LOG: log}})
+                self.assertIn(f"{STOPPED_NAME} failed: {text}. {unshown}", result.stderr)
+                self.assertEqual(len(self.ran_tests()), 1)
+        with self.subTest("a failure that only the summary gives"):
+            result = self.check_with(1, Tests={"failures": [UNENDED, UNLAUNCHED],
                                                "silent": [STOPPED["testIdentifierURL"]]})
             self.assertIn(unshown, result.stderr)
             self.assertEqual(len(self.ran_tests()), 1)
