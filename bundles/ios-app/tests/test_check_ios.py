@@ -413,7 +413,7 @@ class CheckIOSTests(Fixture):
             os.kill(int((self.base / "terminated.started").read_text()), 0)
         self.assertEqual(self.left(), [])
 
-    def test_a_step_that_keeps_writing_prints_its_progress_with_the_tests_that_finished(self):
+    def test_a_step_that_keeps_writing_prints_its_progress_with_its_count_of_tests_when_that_grew(self):
         write_tool(self.tools, "swift", WRITING)
         tests, done = self.base / "tests", self.base / "done"
         by_themselves = '''\
@@ -431,15 +431,30 @@ Test Suite 'All tests' passed at 2026-12-27 08:44:33.725.
 Test case 'ListTests/shows(_:)' passed on 'Clone 1 of App - xctest (72027)' (0.000 seconds)
 Test case 'ListTests/shows(_:)' passed on 'Clone 2 of App - xctest (72028)' (0.000 seconds)
 '''
+        # What a parallel UI test writes as it starts. xcodebuild names it only once the last one ends.
+        launch = "IDELaunchParametersSnapshot: no debugger version\n"
+        at_the_end = "Test case 'ListUITests/testOpens()' passed on 'Clone 1 of App - Runner (72029)' (9.1 seconds)\n"
+        step = "Package tests in ios/AppKit: still running after"
+
+        def write(text):
+            with tests.open("a") as stream:
+                stream.write(text)
+
         tests.write_text("")
         process, output = self.start(FAKE_STEP=str(self.base), IOS_APP_CHECK_PROGRESS_MINUTES="0.002")
         for text, finished in ((by_themselves, 3), (in_parallel, 4)):
-            with tests.open("a") as stream:
-                stream.write(text)
+            write(text)
             self.wait_for_text(output, f"; tests finished: {finished}\n", process)
+        printed = output.read_text()
+        write(launch)
+        self.wait_for_text(output, printed + step, process)
+        write(at_the_end)
+        self.wait_for_text(output, "; tests finished: 5\n", process)
         done.touch()
         self.assertEqual(process.wait(timeout=HANG_GUARD), 0, output.read_text())
-        self.assertRegex(output.read_text(), r"\nPackage tests in ios/AppKit: still running after \d+ minutes; ")
+        # A count that stood still would look like a hang.
+        self.assertRegex(output.read_text(), rf"\n{step} \d+ minutes; tests finished: 4\n({step} \d+ minutes\n)+"
+                                             rf"{step} \d+ minutes; tests finished: 5\n")
 
     def test_each_step_has_the_same_open_file_limit_whatever_limit_the_check_starts_with(self):
         limits, hard = self.base / "open-files.jsonl", resource.getrlimit(resource.RLIMIT_NOFILE)[1]

@@ -3,6 +3,67 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.73.3 — 2027-01-01
+
+### Synced
+
+In the `ios-app` bundle, **AppTelemetry moves from sentry-cocoa 9.37.0 to 9.38.0**
+([issue #191](https://github.com/jubishop/project-starter/issues/191)), the first update Dependabot
+proposed here. The SDK's [release notes](https://github.com/getsentry/sentry-cocoa/releases) list
+every change. The main ones for an app on this package:
+
+- **No crash at startup** when a stored crash report or app state holds malformed Unicode escapes.
+- **No deadlock** between the parts of the SDK that suspend the app's threads to read their stacks.
+- **Crashes, watchdog terminations, and fatal hangs go out first,** before other reports that wait on
+  the device, and up to 100 wait there instead of 30.
+
+**`bin/check-ios` and `bin/test-ios` no longer repeat a count of finished tests that stands still**
+([issue #361](https://github.com/jubishop/project-starter/issues/361)). xcodebuild names the tests
+that it runs in parallel, such as UI tests, only once the last one ends, so a healthy step printed
+`tests finished: 384` every 10 minutes, which read as a hang. The line now gives the count only when
+it has grown since the last one.
+
+An adopter that doesn't enable `ios-app` receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+- **All seven:** AppTelemetry is one of the bundle's
+  [production files](docs/releases.md#production-files-in-bundles), so the sync goes through the app's
+  path for production code, with `bin/check --full`.
+- **Six track a `Package.resolved` that names 9.37.0,** so update it in the sync's commit, before the
+  checks. A file's `originHash` can change too, so let SwiftPM write it:
+  - **Groceries:** `swift package resolve` in `ios/GroceriesKit` and `harness`.
+  - **Honeydo:** the same in `ios/HoneydoKit` and `harness`.
+  - **Pantry Dates, Routines, and Screenr:** the same in `ios/PantryDatesKit`, `ios/RoutinesKit`, and
+    `ios/ScreenrKit`.
+  - **PodHaven:**
+
+    ```sh
+    xcodebuild -resolvePackageDependencies -project PodHaven.xcodeproj -scheme PodHaven \
+      -derivedDataPath .build/xcode/DerivedData
+    ```
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and the
+  `ios-app` bundle's Swift tests with Xcode 27.3 in the iOS 27.3 Simulator. `bin/check-linux` passed
+  the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before the code, the test of the
+  count failed.
+- **Crash text:** those Swift tests crash a real Release program on the Mac with 9.38.0 and search all
+  it sends. With `.drop`, none of a crash's text arrived. That test can't make MetricKit's own crash
+  reports, but the SDK's `SentryMXCrashDiagnosticProcessor.swift`, which writes their text, is the
+  same in both versions.
+- **The follow-up:** in disposable clones of the six apps, synced to this change, its commands moved
+  only sentry-cocoa.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. Pantry Dates and Routines
+  have none. No app was built with 9.38.0, and no adopter's whole check has run with it.
+
 ## 4.73.2 — 2027-01-01
 
 ### Synced

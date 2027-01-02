@@ -2145,7 +2145,7 @@ event lacks. These choices shaped it:
   though no live iOS 27 report here has confirmed it yet.
 - sentry-cocoa's code flattens every kind root first into the event's stack
   trace, which Sentry lists caller first, so its own crash and memory
-  exception events, which AppTelemetry's 9.37.0 doesn't send, would name the
+  exception events, which AppTelemetry has it leave off, would name the
   outermost frame as the one that crashed; the summary doesn't depend on that.
 - The `analyze-sentry-issue` skill runs it for the hang, CPU exception, and
   disk write exception events that AppTelemetry's sentry-cocoa sends, and for
