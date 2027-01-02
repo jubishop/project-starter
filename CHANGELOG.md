@@ -3,6 +3,61 @@
 Each release lists what `bin/sync` changes in adopters and the manual
 follow-up it cannot apply. See [releases](docs/releases.md).
 
+## 4.74.0 — 2027-01-01
+
+### Synced
+
+In the `ios-app` bundle, `bin/check-ios` and `bin/test-ios` now run a UI test once more when **the
+Simulator reported the end of the last app too late**, which XCTest reports as "Failed to terminate
+com.example.App:97401: Failed to terminate com.example.App:0"
+([issue #363](https://github.com/jubishop/project-starter/issues/363)). Each launch first ends the app
+that the last one left running and waits 60 seconds for the Simulator to say so, and a busy Mac can
+take longer, though the app exited at once. The test runs again only when its log shows
+[that exit](bundles/ios-app/README.md#late-word-of-an-apps-end) before XCTest gave up. Otherwise the
+check fails, and says so.
+
+In the `app-sync` bundle, **the server's `ServerApp.retiredTypes` is gone**
+([issue #362](https://github.com/jubishop/project-starter/issues/362)). It named record types that
+older builds still push, for the server to drop. Groceries was its only user, and retired its
+`member` records for good by raising its minimum build instead.
+
+An adopter that enables neither bundle receives only the new version.
+
+### Manual follow-up
+
+Only for the seven that enable `ios-app`: Groceries, Health, Honeydo, Pantry Dates, PodHaven,
+Routines, and Screenr; every other adopter takes the
+[sync-only](docs/releases.md#sync-only-releases) path.
+
+- **All seven:** the sync changes `bin/check-ios` and `bin/check-swift-results`,
+  [checked files](docs/releases.md#checked-files-in-bundles), so run `bin/check --full` on the sync's
+  commit before pushing it.
+- **Groceries and Honeydo:** it also changes the server's package, one of `app-sync`'s
+  [production files](docs/releases.md#production-files-in-bundles), so it goes through the app's path
+  for production code and deploys the server. Leave out any trailers that skip a deployment. Neither
+  names `retiredTypes` in its own code.
+- **PodHaven:** in `docs/writing-tests.md`, "An app reported ended too late" has the reader check the
+  log and run the test again. Say there that the checks now do both, and keep the steps for a
+  Simulator check, which doesn't.
+
+### Verified
+
+- **Full checks:** `bin/check` passed the maintainer, `app-sync`, `clip-art`, `ios-app`, and
+  `vps-service` suites on macOS 27.0.1 with Homebrew's Python 3.15.3 and Git 2.98.0, and the
+  `app-sync` bundle's Swift tests with Xcode 27.3, the phone's in the Simulator. `bin/check-linux`
+  passed the suites on Ubuntu 26.04.1 with Python 3.14.4 and Git 2.56.1. Before its code, the new test
+  failed.
+- **Real failures,** which PodHaven's drivers on Xcode 27.3 drew by pausing parts of the Simulator:
+  given their texts and session logs, `bin/check-swift-results`'s own rule excused the one whose app
+  had exited, and not the one whose app kept running. In the other 66 ends in those drivers' logs, the
+  app's exit followed the request, as the rule expects. No whole check has met the failure yet.
+- **Groceries and Honeydo:** in disposable clones synced to this change, `bin/check-server` built each
+  server without a warning and passed its smoke test, and the tests of the server, and of the phone
+  and server together, passed.
+- **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
+  this change, their own Python tests that name a managed script passed. No adopter's whole check
+  has run with it.
+
 ## 4.73.3 — 2027-01-01
 
 ### Synced
