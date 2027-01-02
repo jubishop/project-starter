@@ -4,10 +4,9 @@ import Foundation
 import SQLiteNIO
 import SampleApps
 
-// The market's server, which keeps the events phones send and drops a type older builds still push.
+// The market's server, which keeps the events phones send.
 struct MarketServer: ServerApp {
   let definition = market
-  let retiredTypes: Set<String> = ["coupon"]
   let migrations: [Migration] = [
     .syncTables,
     Migration(

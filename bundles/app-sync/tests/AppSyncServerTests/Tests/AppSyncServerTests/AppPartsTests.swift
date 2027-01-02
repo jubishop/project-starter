@@ -131,25 +131,6 @@ struct AppPartsTests {
     }
   }
 
-  // A rejection would have the older build delete its own copy.
-  @Test func aRetiredTypeIsDroppedAndNotRejected() async throws {
-    try await withServer { client in
-      let phone = Phone(client: client)
-      let before = try await phone.pull().headers[.eTag]
-      let coupon = WireRecord(
-        type: "coupon",
-        id: "anything",
-        fields: ["code": WireField(value: .string("X"), clock: "?")]
-      )
-      #expect(try await phone.push(wire: [coupon]).decode(PushResponse.self).rejections.isEmpty)
-      #expect(try await phone.pull().headers[.eTag] == before)
-      let store = WireRecord(Records.store(name: "Costco", clock: phone.clock(2_000)))
-      let both = try await phone.push(wire: [coupon, store])
-      #expect(try both.decode(PushResponse.self).rejections.isEmpty)
-      #expect(try await phone.pull().decode(PullResponse.self).changes.map(\.type) == ["store"])
-    }
-  }
-
   @Test func aRouteAnswersThroughTheSameChecks() async throws {
     try await withChores { phone, _ in
       _ = try await phone.push([

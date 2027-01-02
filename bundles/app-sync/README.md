@@ -34,7 +34,8 @@ The agent decided the rest on 2026-12-26, in
   Groceries' production database opens unchanged, and an app with a rule pays
   for its entries alone.
 - **What Groceries alone needs stays out,** such as the `member` records that
-  older builds push. It names them in `retiredTypes`, which the server drops.
+  older builds pushed. It retired them by raising its minimum build, which answers
+  such a build with 426 and keeps its records and queue for the update.
 - **A phone changes feeds only through a sync,** `SyncEngine.change`, since
   nothing on the phone shows that a restored server lacks what it holds.
 - **A phone reconciles until a pull gives it a cursor.** The server takes a push
