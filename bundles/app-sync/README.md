@@ -181,6 +181,9 @@ from failing CI, as it did once for Honeydo. The agent decided how on
   function whatever crashed.
 - **It counts a crash only before the build starts,** which a finished task's
   count shows, since SwiftPM may leave out `[Starting]`.
+- **`bin/build-server` also finds the built binary through it:**
+  `swift build --show-bin-path` reads other programs' output through libdispatch
+  too, as `swift --version`, `swift sdk list`, and `swift sdk install` don't.
 - **The release after 6.4.4 should need it no longer:** 6.4.2 and 6.4.3 had
   [libdispatch's fix](https://github.com/swiftlang/swift-corelibs-libdispatch/pull/971),
   and 6.4.4 was made without it, but the `release/6.4.x` and `release/6.5.x`

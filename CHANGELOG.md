@@ -13,9 +13,9 @@ then dies of signal 11 there while it plans a build, before it compiles anything
 ([swift-build#1786](https://github.com/swiftlang/swift-build/issues/1786)). The command runs `swift`
 with the arguments it is given, and after that crash alone says so and runs it again, up to 3 times in
 all. A compile error, a failed test, or any other crash fails at once. `bin/build-server` now builds
-through it. Swift 6.4.2 and 6.4.3 had the fix, and 6.4.4 was made without it. The next release should
-have it again, and a test here fails once Linux has that one, so that a later one of Project Starter
-removes the command.
+through it, and finds the built binary through it, since that step can crash the same way. Swift 6.4.2
+and 6.4.3 had the fix, and 6.4.4 was made without it. The next release should have it again, and a test
+here fails once Linux has that one, so that a later one of Project Starter removes the command.
 
 In the `ios-app` bundle, **`bin/check-ios` no longer fails when SwiftPM empties its full manifest
 cache** ([issue #365](https://github.com/jubishop/project-starter/issues/365)), nor does `app-sync`'s
@@ -51,13 +51,16 @@ Routines, and Screenr; every other adopter takes the
   tests. The test that waits for Swift 6.4.5 passed there, and failed when told to wait for 6.4.4.
 - **A real crash:** with a library that hands libdispatch a freed event, a real SwiftPM 6.4.4 died as it
   did in Honeydo's CI. `bin/run-swift` ran it again when it crashed as it planned, gave up after 3
-  such crashes, and failed at once when it crashed as it built. The crash hasn't come up by itself
-  since.
+  such crashes, and failed at once when it crashed as it built. It also ran
+  `swift build --show-bin-path` again, which crashed as well. The crash hasn't come up by itself since.
+- **A full manifest cache:** given a full one of its own, a real SwiftPM 6.4.4 on a Mac printed the
+  warning, and `bin/check-ios`'s rule left it out. `xcodebuild` added nothing to that cache and printed
+  none.
 - **Groceries and Honeydo:** in disposable clones synced to this change, with the follow-up applied,
   `bin/check-application` passed in Swift's container, and so did Groceries' own tests of it.
 - **Adopters:** in disposable clones of Groceries, Health, Honeydo, PodHaven, and Screenr, synced to
   this change, their own Python tests that name a managed script passed. No adopter's whole check
-  has run with it, and no check has yet met a full manifest cache.
+  has run with it.
 
 ## 4.74.0 — 2027-01-01
 

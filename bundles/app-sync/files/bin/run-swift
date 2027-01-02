@@ -74,7 +74,7 @@ def main():
         if not rerun:
             break
         again = f"Running it again ({number + 1} of {RUNS})." if number < RUNS else f"It has now done so {RUNS} times."
-        print("SwiftPM crashed in libdispatch as it planned the build, before it compiled anything "
+        print("SwiftPM crashed in libdispatch before it started to build "
               f"(https://github.com/swiftlang/swift-build/issues/1786). {again}", flush=True)
     return 128 - status if status < 0 else status
 

@@ -22,7 +22,9 @@ XCODE = "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)\nTarge
 SWIFT = """#!{python}
 import json, os, pathlib, signal, sys
 arguments, scratch = sys.argv[1:], pathlib.Path(".build/server-static")
-installed = pathlib.Path(__file__).with_name("installed.json")
+installed, crashes = (pathlib.Path(__file__).with_name(name) for name in ("installed.json", "crashes.json"))
+# How many more times to crash, by the last argument of the command that does, and the text to print first.
+left = json.loads(crashes.read_text()) if crashes.exists() else {{}}
 if arguments == ["--version"]:
     print(os.environ["FAKE_SWIFT_VERSION"], end="")
 elif arguments == ["sdk", "list"]:
@@ -30,13 +32,13 @@ elif arguments == ["sdk", "list"]:
 elif arguments[:2] == ["sdk", "install"]:
     # It can't download, so a URL fails here.
     installed.write_text(json.dumps([arguments[2], pathlib.Path(arguments[2]).read_text()]))
+elif left.get(arguments[-1]):
+    left[arguments[-1]] -= 1
+    crashes.write_text(json.dumps(left))
+    print(left["text"], flush=True)
+    os.kill(os.getpid(), signal.SIGSEGV)
 elif "--show-bin-path" in arguments:
     print(scratch.resolve() / "release")
-elif (crash := pathlib.Path(os.environ.get("FAKE_SWIFT_CRASH", ""))).is_file():
-    # Only once.
-    print(crash.read_text(), flush=True)
-    crash.unlink()
-    os.kill(os.getpid(), signal.SIGSEGV)
 else:
     (scratch / "release").mkdir(parents=True, exist_ok=True)
     (scratch / "release" / arguments[arguments.index("--product") + 1]).write_text(json.dumps(arguments))
@@ -191,13 +193,18 @@ class ServerCommandTests(unittest.TestCase):
         self.assertIn("The build failed with status 1.", both.stderr)
         self.assertFalse(scratch.exists())
 
-    def test_it_builds_though_swiftpm_crashes_once_as_it_plans(self):
+    def test_it_builds_though_swiftpm_crashes_once_as_it_plans_and_once_as_it_names_the_folder(self):
         self.commit()
-        crash = self.work / "crash"
-        crash.write_text(PLANNING + CRASH)
-        built = self.build(FAKE_SWIFT_CRASH=str(crash))
-        self.assertFalse(crash.exists())
+        crashes = self.work / "crashes.json"
+        crashes.write_text(json.dumps({"text": PLANNING + CRASH, "--strip-debug": 1, "--show-bin-path": 1}))
+        built = self.build()
         self.assertEqual(built.returncode, 0, built.stderr)
+        self.assertEqual(built.stdout.count("Running it again (2 of 3)."), 2, built.stdout)
+        self.assertTrue((self.repo / ".build/server/chores-server").exists())
+        crashes.write_text(json.dumps({"text": PLANNING + CRASH, "--show-bin-path": 3}))
+        failed = self.build()
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn(CRASH, failed.stderr)
 
     def test_it_downloads_a_missing_sdk_for_swift_to_install(self):
         self.commit()
