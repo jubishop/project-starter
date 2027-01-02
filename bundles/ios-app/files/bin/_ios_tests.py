@@ -167,10 +167,11 @@ def run(label, command, log, minutes, builds=None):
         watch(simulators.PROGRESS_MINUTES * 60, progress)
         try:
             for line in process.stdout:
-                last_line = time.monotonic()
                 if builds and app.build_warning_lines(line):
                     app.warned(builds).touch()
                 stream.write(line)
+                # Only once the log has the line, or progress() could take it as reported without counting its test.
+                last_line = time.monotonic()
             status = process.wait()
         except BaseException:
             # Without the lock, which a limit's stop holds while it waits for the result bundle: this ends that wait.
